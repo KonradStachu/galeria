@@ -151,6 +151,10 @@ object Extras {
         val dao = dao(context)
         index(context, paths).values.distinct().forEach { key ->
             dao.putTags(add.map { TagRow(key, it, TAG_FROM_USER) })
+            add.forEach { dao.allow(key, it) }
+            // both a lesson for the agent and a promise that the tag will not come back
+            val here = dao.tagsFor(key).map { it.tag }.toSet()
+            dao.reject(remove.filter { it in here }.map { RejectedTag(key, it) })
             remove.forEach { dao.deleteTag(key, it) }
         }
     }
@@ -257,6 +261,7 @@ object Extras {
             .put("version", 2)
             .put("likedTags", JSONArray(dao.likedTags()))
             .put("mainTags", JSONArray(dao.mainTags()))
+            .put("rejected", JSONArray().apply { dao.rejected().forEach { put(JSONArray().put(it.ckey).put(it.tag)) } })
             .put("folderTypes", JSONArray().apply { dao.folderTypes().forEach { put(JSONArray().put(it.path).put(it.type)) } })
             .put("photoOrder", JSONArray().apply { dao.allPhotoOrders().forEach { put(JSONArray().put(it.folder).put(it.name).put(it.position)) } })
             .put("tags", JSONArray().apply { dao.allTags().forEach { put(JSONArray().put(it.ckey).put(it.tag).put(it.source)) } })
@@ -293,6 +298,7 @@ object Extras {
         // not in files saved by the first version
         val liked = json.optJSONArray("likedTags")?.let { list -> (0 until list.length()).map { LikedTag(list.getString(it)) } }.orEmpty()
         val main = json.optJSONArray("mainTags")?.let { list -> (0 until list.length()).map { MainTag(list.getString(it)) } }.orEmpty()
+        val rejected = json.optJSONArray("rejected")?.arrays().orEmpty().map { RejectedTag(it.getString(0), it.getString(1)) }
         val types = json.optJSONArray("folderTypes")?.arrays().orEmpty().map { FolderType(it.getString(0), it.getInt(1)) }
         val orders = json.optJSONArray("photoOrder")?.arrays().orEmpty().map { PhotoOrder(it.getString(0), it.getString(1), it.getInt(2)) }
 
@@ -303,6 +309,7 @@ object Extras {
             dao.addTags(tags)
             dao.likeTags(liked)
             dao.addMainTags(main)
+            dao.reject(rejected)
             dao.putFolderTypes(types)
             dao.putPhotoOrder(orders)
             val newer = dao.allReactions().associateBy { it.ckey }

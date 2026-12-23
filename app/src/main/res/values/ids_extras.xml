@@ -4,4 +4,7 @@
     <item name="story_name" type="id" />
     <item name="tags_field" type="id" />
     <item name="tags_arrow" type="id" />
+    <item name="agent_status" type="id" />
+    <item name="agent_details" type="id" />
+    <item name="agent_undo" type="id" />
 </resources>

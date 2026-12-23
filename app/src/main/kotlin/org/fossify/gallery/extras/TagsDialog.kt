@@ -21,6 +21,8 @@ class TagsDialog(private val activity: BaseSimpleActivity, private val paths: Li
     private val before = LinkedHashMap<String, State>()
     private val now = LinkedHashMap<String, State>()
     private val fromAgent = HashSet<String>()
+    // tapped twice: a guess of the agent confirmed by hand
+    private val confirmed = HashSet<String>()
 
     init {
         activity.load({ Extras.tagsOf(activity, paths) to Extras.dao(activity).tagCounts() }) { (tags, counts) ->
@@ -70,7 +72,10 @@ class TagsDialog(private val activity: BaseSimpleActivity, private val paths: Li
 
     private fun addTyped() {
         // "samurai, sword" adds both
-        binding.tagsInput.text.toString().split(',').map(::cleanTag).filter { it.isNotEmpty() }.forEach { now[it] = State.ALL }
+        binding.tagsInput.text.toString().split(',').map(::cleanTag).filter { it.isNotEmpty() }.forEach {
+            now[it] = State.ALL
+            if (fromAgent.remove(it)) confirmed.add(it)
+        }
         binding.tagsInput.setText("")
         draw()
     }
@@ -87,7 +92,7 @@ class TagsDialog(private val activity: BaseSimpleActivity, private val paths: Li
             val chip = activity.makeChip(if (state == State.SOME) "– $tag" else tag, look)
             chip.setOnClickListener {
                 now[tag] = if (now[tag] == State.ALL) State.NONE else State.ALL
-                fromAgent.remove(tag)
+                if (fromAgent.remove(tag)) confirmed.add(tag)
                 draw()
             }
             binding.tagsChips.addView(chip)
@@ -97,7 +102,7 @@ class TagsDialog(private val activity: BaseSimpleActivity, private val paths: Li
 
     private fun save() {
         addTyped()
-        val add = now.filter { it.value == State.ALL && before[it.key] != State.ALL }.keys.toSet()
+        val add = now.filter { it.value == State.ALL && (before[it.key] != State.ALL || it.key in confirmed) }.keys.toSet()
         val remove = now.filter { it.value == State.NONE && before[it.key] != null && before[it.key] != State.NONE }.keys.toSet()
         activity.load({ Extras.changeTags(activity, paths, add, remove) }) { callback() }
     }

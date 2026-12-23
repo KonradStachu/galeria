@@ -182,4 +182,25 @@ class LogicTest {
         assertEquals(key, contentKey(moved))
         assertNull(contentKey(file))
     }
+
+    @Test
+    fun learningIsQuickAndFindsTheFeature() {
+        val random = kotlin.random.Random(5)
+        fun photo(isYes: Boolean) = unpackFeatures(packFeatures(FloatArray(768) { random.nextFloat() - 0.5f + if (isYes && it < 40) 0.8f else 0f }))
+        val examples = List(30) { Example(photo(true), 0f, true) } + List(300) { Example(photo(false), 0f, false) } +
+            List(300) { Example(photo(it < 60), 0f, false, 0.3f) }
+        val started = System.nanoTime()
+        val rule = learnTag(examples, false)
+        println("LEARNED in ${(System.nanoTime() - started) / 1_000_000} ms")
+        val found = (1..200).count { rule.score(photo(true), 0f) > rule.threshold }
+        val mistaken = (1..200).count { rule.score(photo(false), 0f) > rule.threshold }
+        assertTrue("found $found, mistaken $mistaken", found > 100 && mistaken < 4)
+    }
+
+    @Test
+    fun knownTagKeepsTheOpinionOfTheModel() {
+        val nothing = FloatArray(0)
+        assertTrue(TagRule.known().score(nothing, logit(0.5f)) > 0)
+        assertTrue(TagRule.known().score(nothing, logit(0.2f)) < 0)
+    }
 }

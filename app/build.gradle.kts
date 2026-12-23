@@ -132,6 +132,8 @@ android {
     androidResources {
         @Suppress("UnstableApiUsage")
         generateLocaleConfig = true
+        // read straight from the app, without unpacking
+        noCompress += "onnx"
     }
 
     tasks.withType<KotlinCompile> {
@@ -151,6 +153,8 @@ android {
     }
 
     packaging {
+        // the agent needs a 64-bit phone, elsewhere it says so and the gallery works as usual
+        jniLibs.excludes += listOf("lib/x86/libonnx*", "lib/x86_64/libonnx*", "lib/armeabi-v7a/libonnx*")
         resources {
             excludes += "META-INF/library_release.kotlin_module"
         }
@@ -221,6 +225,9 @@ dependencies {
     implementation(libs.bundles.room)
     ksp(libs.androidx.room.compiler)
     detektPlugins(libs.compose.detekt)
+
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.26.0")
+    testImplementation("com.microsoft.onnxruntime:onnxruntime:1.26.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16")

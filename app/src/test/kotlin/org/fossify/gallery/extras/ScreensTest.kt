@@ -403,6 +403,82 @@ class ScreensTest {
         assertTrue("back closes the tags first", !screen.isFinishing && chip(screen, "samurai") == null)
     }
 
+    /** Sees "sword" as the model would, and something of its own in every photo from the Ninja folder. */
+    private class FakeEyes(private val names: List<String>, private val seen: ArrayList<String>) : Eyes {
+        override fun look(path: String): Sight? {
+            seen.add(File(path).name)
+            if (path.endsWith("rynek_01.png")) return null
+            val random = kotlin.random.Random(path.hashCode())
+            val isNinja = path.contains("Ninja")
+            val features = FloatArray(768) { random.nextFloat() - 0.5f + if (it < 60 && isNinja) 1.5f else 0f }
+            val scores = FloatArray(names.size)
+            scores[names.indexOf("sword")] = if (path.contains("zbroja")) 0.9f else 0.1f
+            scores[names.indexOf("armor")] = if (path.contains("zbroja")) 0.8f else 0f
+            scores[names.indexOf("1girl")] = 0.99f
+            return Sight(features, scores)
+        }
+
+        override fun close() = Unit
+    }
+
+    @Test
+    fun agentLearnsFromOwnTagsAndRemembersRefusals() {
+        (1..12).forEach { picture("DCIM/Ninja/n$it.png", it, 60, 60) }
+        (1..12).forEach { picture("DCIM/Inne/i$it.png", 20 + it, 60, 61) }
+        background { fillGalleryCache() }
+        val seen = ArrayList<String>()
+        val names = knownTags(app).map { it.name }
+        fun tags(name: String) = background { Extras.tagsOf(app, listOf(path(name))).values.flatten() }.associate { it.tag to it.source }
+        fun run() = background { Agent.work(app) { FakeEyes(names, seen) } }.also { assertEquals(Agent.state.error, Agent.Phase.DONE, Agent.state.phase) }
+        background {
+            Extras.changeTags(app, (1..6).map { path("Ninja/n$it.png") }, setOf("moi ninja"), emptySet())
+            Extras.changeTags(app, listOf(path("Samuraje/zbroja 1.png")), setOf("sword"), emptySet())
+            Extras.changeTags(app, listOf(path("Inne/i1.png")), setOf("rzadkie"), emptySet())
+        }
+        run()
+        val count = seen.size
+        assertTrue("photos with own tags are looked at first: $seen", seen.take(8).all { it.startsWith("n") || it == "i1.png" || it == "zbroja 1.png" })
+        assertEquals("a tag the model has never heard of", TAG_FROM_AGENT, tags("Ninja/n9.png")["moi ninja"])
+        assertTrue("${tags("Inne/i5.png")}", "moi ninja" !in tags("Inne/i5.png"))
+        assertEquals(TAG_FROM_USER, tags("Samuraje/zbroja 1.png")["sword"])
+        assertEquals(mapOf("sword" to TAG_FROM_AGENT, "armor" to TAG_FROM_AGENT), tags("Samuraje/zbroja 2.png"))
+        val report = Agent.state.report!!
+        assertEquals(listOf("moi ninja"), report.learned)
+        assertEquals(listOf(TagCount("rzadkie", 1)), report.waiting)
+        val screen = open(AgentNotesActivity::class.java)
+        shoot(screen, "agent_done")
+
+        background { Extras.changeTags(app, listOf(path("Samuraje/zbroja 2.png")), emptySet(), setOf("sword")) }
+        background { Extras.dao(app).removeTag("armor") }
+        run()
+        assertEquals("nothing is looked at twice", count, seen.size)
+        assertEquals("refused on one photo and everywhere", emptyMap<String, Int>(), tags("Samuraje/zbroja 2.png"))
+        assertEquals(TAG_FROM_AGENT, tags("Samuraje/zbroja 10.png")["sword"])
+
+        background { Agent.undo(app) }
+        assertEquals("back to the first run, without what was removed by hand", null, tags("Samuraje/zbroja 10.png")["armor"])
+        assertEquals(TAG_FROM_AGENT, tags("Ninja/n9.png")["moi ninja"])
+        assertEquals(TAG_FROM_USER, tags("Ninja/n1.png")["moi ninja"])
+    }
+
+    @Test
+    fun realModelRuns() {
+        ModelEyes(app).use { eyes ->
+            assertEquals(null, eyes.look(path("nie ma.png")))
+            val sight = eyes.look(path("rynek_01.png"))!!
+            assertEquals(768, sight.features.size)
+            assertEquals(knownTags(app).size, sight.scores.size)
+            assertTrue(sight.scores.all { it in 0f..1f })
+            // pictures and answers from outside the repository, for checking by hand
+            val folder = System.getenv("AGENT_CHECK") ?: return
+            File(folder, "list.txt").readLines().forEach { line ->
+                val names = knownTags(app).map { it.name }
+                val scores = eyes.look(line)!!.scores
+                println("SEEN " + line.substringAfterLast('/') + " " + scores.indices.filter { scores[it] > 0.35f }.sortedByDescending { scores[it] }.joinToString(",") { names[it] })
+            }
+        }
+    }
+
     @Test
     fun addingToAStoryNeedsNoNames() {
         makeStoryAndTags()
@@ -579,7 +655,7 @@ class ScreensTest {
         ExtrasDatabase.closeForTests()
         val file = app.getDatabasePath("extras.db").path
         android.database.sqlite.SQLiteDatabase.openDatabase(file, null, 0).use { db ->
-            listOf("folder_types", "photo_order", "liked_tags", "main_tags").forEach { db.execSQL("DROP TABLE $it") }
+            listOf("folder_types", "photo_order", "liked_tags", "main_tags", "looks", "rejected_tags", "agent_before").forEach { db.execSQL("DROP TABLE $it") }
             db.version = 1
         }
         background {

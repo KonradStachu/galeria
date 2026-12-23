@@ -58,6 +58,18 @@ data class LikedTag(@PrimaryKey val tag: String)
 @Entity(tableName = "main_tags")
 data class MainTag(@PrimaryKey val tag: String)
 
+/** What the model saw in a photo or comic: [features] for learning own tags, [guesses] as "tag number:percent;". Empty when unreadable. */
+@Entity(tableName = "looks")
+class Look(@PrimaryKey val ckey: String, val features: ByteArray, val guesses: String)
+
+/** A tag taken off a photo never comes back from the agent. ckey "*" stands for every photo. */
+@Entity(tableName = "rejected_tags", primaryKeys = ["ckey", "tag"])
+data class RejectedTag(val ckey: String, val tag: String)
+
+/** Tags of the agent from before its last run, for undoing it. */
+@Entity(tableName = "agent_before", primaryKeys = ["ckey", "tag"])
+data class AgentBefore(val ckey: String, val tag: String)
+
 data class StoryPhoto(val storyId: String, val name: String, val path: String)
 
 data class TagCount(val tag: String, val cnt: Int)
@@ -133,6 +145,7 @@ abstract class ExtrasDao {
         deleteTagEverywhere(tag)
         unlikeTag(tag)
         removeMainTag(tag)
+        reject(listOf(RejectedTag("*", tag)))
     }
 
     @Query("SELECT * FROM folder_types")
@@ -230,14 +243,72 @@ abstract class ExtrasDao {
         if (reactionFor(newKey) == null) reactionFor(oldKey)?.let { putReactions(listOf(it.copy(ckey = newKey))) }
         if (viewFor(newKey) == null) viewFor(oldKey)?.let { putViews(listOf(it.copy(ckey = newKey))) }
         putStoryItems(storyItemsWith(oldKey).map { it.copy(ckey = newKey) })
+        reject(rejectedFor(oldKey).map { it.copy(ckey = newKey) })
+    }
+
+    // ---- the agent ----
+
+    @Query("SELECT ckey FROM looks")
+    abstract fun lookedAt(): List<String>
+
+    @Query("SELECT * FROM looks LIMIT :count OFFSET :from")
+    abstract fun looks(from: Int, count: Int): List<Look>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract fun putLooks(rows: List<Look>)
+
+    @Query("SELECT * FROM rejected_tags")
+    abstract fun rejected(): List<RejectedTag>
+
+    @Query("SELECT * FROM rejected_tags WHERE ckey = :key")
+    abstract fun rejectedFor(key: String): List<RejectedTag>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    abstract fun reject(rows: List<RejectedTag>)
+
+    @Query("DELETE FROM rejected_tags WHERE tag = :tag AND ckey IN (:key, '*')")
+    abstract fun allow(key: String, tag: String)
+
+    @Query("SELECT * FROM tags WHERE source = 1")
+    abstract fun agentTags(): List<TagRow>
+
+    @Query("DELETE FROM tags WHERE source = 1")
+    abstract fun clearAgentTags()
+
+    @Query("SELECT * FROM agent_before")
+    abstract fun agentBefore(): List<AgentBefore>
+
+    @Query("DELETE FROM agent_before")
+    abstract fun clearAgentBefore()
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract fun putAgentBefore(rows: List<AgentBefore>)
+
+    /** Tags given by hand are never touched: the agent only replaces its own, and never writes over an existing one. */
+    @Transaction
+    open fun replaceAgentTags(rows: List<TagRow>) {
+        clearAgentBefore()
+        // the extra row tells that there is something to undo, even after the first run
+        putAgentBefore(agentTags().map { AgentBefore(it.ckey, it.tag) } + AgentBefore("*", "*"))
+        clearAgentTags()
+        rows.chunked(5000).forEach(::addTags)
+    }
+
+    @Transaction
+    open fun undoAgent() {
+        val before = agentBefore().filter { it.ckey != "*" }
+        clearAgentTags()
+        addTags(before.map { TagRow(it.ckey, it.tag, TAG_FROM_AGENT) })
+        clearAgentBefore()
     }
 }
 
 /** Separate from gallery.db on purpose: that one is a cache which may be wiped on upgrades. */
 @Database(
     entities = [MediaKey::class, TagRow::class, Story::class, StoryItem::class, Reaction::class, ViewStat::class,
-        FolderType::class, PhotoOrder::class, LikedTag::class, MainTag::class],
-    version = 3,
+        FolderType::class, PhotoOrder::class, LikedTag::class, MainTag::class,
+        Look::class, RejectedTag::class, AgentBefore::class],
+    version = 4,
     exportSchema = false
 )
 abstract class ExtrasDatabase : RoomDatabase() {
@@ -249,7 +320,7 @@ abstract class ExtrasDatabase : RoomDatabase() {
 
         fun get(context: Context): ExtrasDatabase = db ?: synchronized(this) {
             db ?: Room.databaseBuilder(context.applicationContext, ExtrasDatabase::class.java, "extras.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build().also { db = it }
         }
 
@@ -264,6 +335,14 @@ abstract class ExtrasDatabase : RoomDatabase() {
         private val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE IF NOT EXISTS `main_tags` (`tag` TEXT NOT NULL, PRIMARY KEY(`tag`))")
+            }
+        }
+
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `looks` (`ckey` TEXT NOT NULL, `features` BLOB NOT NULL, `guesses` TEXT NOT NULL, PRIMARY KEY(`ckey`))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `rejected_tags` (`ckey` TEXT NOT NULL, `tag` TEXT NOT NULL, PRIMARY KEY(`ckey`, `tag`))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `agent_before` (`ckey` TEXT NOT NULL, `tag` TEXT NOT NULL, PRIMARY KEY(`ckey`, `tag`))")
             }
         }
 

@@ -28,3 +28,9 @@ Klucza nie wolno zgubić ani zmienić, bo Android nie zainstaluje nowej wersji n
 ## Licencja
 
 GPL-3.0, tak jak oryginał. Autorami oryginalnej aplikacji są twórcy Fossify i Simple Mobile Tools.
+
+## AI agent
+
+Tags photos on the phone, only when started by hand. The app has no internet permission.
+The model is [WD ViT Tagger v3](https://huggingface.co/SmilingWolf/wd-vit-tagger-v3) by SmilingWolf, Apache License 2.0,
+changed here: weights rounded to 8 bits and a second output with the image features. It runs on ONNX Runtime (MIT).

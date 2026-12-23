@@ -1,0 +1,135 @@
+package org.fossify.gallery.extras
+
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.ln
+import kotlin.math.sqrt
+
+/** One lesson: [x] is what the model saw, [prior] how sure it was of this tag itself, [isYes] what the owner says. */
+class Example(val x: FloatArray, val prior: Float, val isYes: Boolean, val weight: Float = 1f)
+
+/**
+ * Recognises a single tag. For a tag the model knows, learning starts from the model's own opinion and only bends it.
+ * For a made-up tag it starts from nothing, so it needs examples.
+ */
+class TagRule(private val w: FloatArray, private val trust: Float, private val bias: Float, val threshold: Float) {
+    fun score(x: FloatArray, prior: Float) = dot(w, x) * SCALE + trust * prior + bias
+
+    companion object {
+        const val SCALE = 4f
+        const val MIN_EXAMPLES = 5
+
+        /** The model's opinion alone. */
+        fun known() = TagRule(FloatArray(0), 1f, -logit(KNOWN_FROM), 0f)
+    }
+}
+
+private const val KNOWN_FROM = 0.35f
+private const val STEPS = 150
+
+fun logit(p: Float): Float = p.coerceIn(0.02f, 0.98f).let { ln(it / (1 - it)) }
+
+private fun dot(a: FloatArray, b: FloatArray): Float {
+    var sum = 0f
+    for (i in a.indices) sum += a[i] * b[i]
+    return sum
+}
+
+/**
+ * Examples with a weight below 1 come from photos nobody has tagged yet. Some of them do show the tag, so those that look
+ * like the real examples are left out before the final lesson.
+ */
+fun learnTag(all: List<Example>, isKnown: Boolean): TagRule {
+    val first = unseenScores(all, isKnown)
+    val typical = all.indices.filter { all[it].isYes }.map { first[it] }.sorted().let { it[it.size / 4] }
+    val examples = all.filterIndexed { i, e -> e.weight >= 1f || first[i] < typical }
+    val scores = if (examples.size == all.size) first else unseenScores(examples, isKnown)
+
+    val yes = examples.count { it.isYes }
+    val order = examples.indices.sortedByDescending { scores[it] }
+    var right = 0f
+    var wrong = 0f
+    var best = -1f
+    var threshold = Float.MAX_VALUE
+    order.forEachIndexed { at, i ->
+        if (examples[i].isYes) right++ else wrong += examples[i].weight
+        val precision = right / (right + wrong + 1)
+        val recall = right / yes
+        // being right counts more than finding everything
+        val value = 1.25f * precision * recall / (0.25f * precision + recall + 1e-6f)
+        if (value > best) {
+            best = value
+            threshold = order.getOrNull(at + 1)?.let { (scores[i] + scores[it]) / 2 } ?: scores[i]
+        }
+    }
+    // a made-up tag has nothing but these examples behind it, so it must beat every sure counterexample
+    if (!isKnown) examples.indices.filter { !examples[it].isYes && examples[it].weight >= 1f }.maxOfOrNull { scores[it] }?.let { threshold = maxOf(threshold, it) }
+    return fit(examples, isKnown, threshold)
+}
+
+/** Every example is judged by a rule that has not seen it, that shows how sure is sure enough. */
+private fun unseenScores(examples: List<Example>, isKnown: Boolean): FloatArray {
+    val folds = 5
+    val seen = intArrayOf(0, 0)
+    val fold = examples.map { seen[if (it.isYes) 1 else 0]++ % folds }
+    val scores = FloatArray(examples.size)
+    for (f in 0 until folds) {
+        val rule = fit(examples.filterIndexed { i, _ -> fold[i] != f }, isKnown, 0f)
+        examples.forEachIndexed { i, e -> if (fold[i] == f) scores[i] = rule.score(e.x, e.prior) }
+    }
+    return scores
+}
+
+/** Logistic regression, pulled towards the starting point. */
+private fun fit(examples: List<Example>, isKnown: Boolean, threshold: Float): TagRule {
+    val size = examples.first().x.size
+    val w = FloatArray(size)
+    val trust0 = if (isKnown) 1f else 0f
+    val bias0 = if (isKnown) -logit(KNOWN_FROM) else -1f
+    var trust = trust0
+    var bias = bias0
+    val yes = examples.filter { it.isYes }.sumOf { it.weight.toDouble() }.toFloat().coerceAtLeast(1e-6f)
+    val no = examples.filter { !it.isYes }.sumOf { it.weight.toDouble() }.toFloat().coerceAtLeast(1e-6f)
+    val slope = FloatArray(size)
+    repeat(STEPS) {
+        slope.fill(0f)
+        var forTrust = 0f
+        var forBias = 0f
+        for (e in examples) {
+            val p = 1 / (1 + exp(-(dot(w, e.x) * TagRule.SCALE + trust * e.prior + bias)))
+            // few examples of a tag weigh as much as the many without it
+            val error = (p - if (e.isYes) 1f else 0f) * e.weight * 0.5f / (if (e.isYes) yes else no)
+            if (abs(error) < 1e-7f) continue
+            for (i in 0 until size) slope[i] += error * e.x[i]
+            forTrust += error * e.prior
+            forBias += error
+        }
+        for (i in 0 until size) w[i] -= 6f * (slope[i] + 0.02f * w[i])
+        trust -= 0.1f * (forTrust + 0.05f * (trust - trust0))
+        bias -= 0.5f * (forBias + 0.05f * (bias - bias0))
+    }
+    return TagRule(w, trust, bias, threshold)
+}
+
+// ---- compact storing ----
+
+fun packFeatures(x: FloatArray): ByteArray {
+    val most = x.maxOf { abs(it) }.coerceAtLeast(1e-9f)
+    return ByteArray(x.size) { Math.round(x[it] / most * 127).toByte() }
+}
+
+/** Only the direction matters, so length and scale are dropped. */
+fun unpackFeatures(bytes: ByteArray, mean: FloatArray? = null): FloatArray {
+    val x = FloatArray(bytes.size) { bytes[it].toFloat() }
+    normalize(x)
+    if (mean != null) {
+        for (i in x.indices) x[i] -= mean[i]
+        normalize(x)
+    }
+    return x
+}
+
+private fun normalize(x: FloatArray) {
+    val length = sqrt(dot(x, x)).coerceAtLeast(1e-9f)
+    for (i in x.indices) x[i] /= length
+}
