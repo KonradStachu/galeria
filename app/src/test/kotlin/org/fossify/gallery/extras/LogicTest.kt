@@ -44,6 +44,15 @@ class LogicTest {
     }
 
     @Test
+    fun pathAboveAFolder() {
+        assertEquals(listOf("DCIM" to "$root/DCIM", "Anime" to "$root/DCIM/Anime"), ancestorsOf("$root/DCIM/Anime/Ninja", listOf(root, "")))
+        assertEquals(emptyList<Pair<String, String>>(), ancestorsOf("$root/DCIM", listOf(root)))
+        assertTrue(FolderTree.isAbove("$root/DCIM", "$root/DCIM/Anime"))
+        assertTrue(!FolderTree.isAbove("$root/DCIM/Anime", "$root/DCIM"))
+        assertTrue(!FolderTree.isAbove("$root/DCIM", ""))
+    }
+
+    @Test
     fun similarNamesAreNotMixedUp() {
         val top = level("", dir("$root/DCIM"), dir("$root/DCIM2"), dir("$root/DCIM 3/x"))
         assertEquals(3, top.size)

@@ -16,4 +16,8 @@
     </style>
 
     <style name="FullScreenTheme" parent="FullScreenTheme.Base" />
+
+    <style name="CircleShape" parent="">
+        <item name="cornerSize">50%</item>
+    </style>
 </resources>

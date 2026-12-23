@@ -90,7 +90,7 @@ import org.fossify.gallery.extensions.getCachedDirectories
 import org.fossify.gallery.extensions.getDirsToShow
 import org.fossify.gallery.extras.*
 import org.fossify.gallery.models.Directory
-import org.fossify.gallery.models.ThumbnailFolder
+import org.fossify.gallery.models.ThumbnailFolders
 import org.fossify.gallery.helpers.DIRECTORY
 import org.fossify.gallery.helpers.GET_ANY_INTENT
 import org.fossify.gallery.helpers.GET_IMAGE_INTENT
@@ -146,6 +146,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     // mMedia is shared by all open folder screens, this one is ours
     private var mOwnMedia: ArrayList<ThumbnailItem>? = null
     private var mIsStartFolder = false
+    private var mAreFoldersExpanded = false
+    private val mTitleBar by lazy { TitleBar(binding.mediaMenu, ::goTo) }
 
     private var mStoredAnimateGifs = true
     private var mStoredCropThumbnails = true
@@ -189,7 +191,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         storeStateVariables()
         setupEdgeToEdge(
             padTopSystem = listOf(binding.mediaMenu),
-            padBottomImeAndSystem = listOf(binding.mediaGrid)
+            padBottomImeAndSystem = listOf(binding.mediaGrid, binding.bottomBar.root)
         )
 
         if (mShowAll) {
@@ -343,7 +345,9 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 refreshItems()
             }
         }
-        if (requestCode == PICK_FROM_SUBFOLDER && resultCode == RESULT_OK) {
+        if (resultCode == RESULT_GO_TO) {
+            goTo(resultData?.getStringExtra(GO_TO).orEmpty())
+        } else if (requestCode == PICK_FROM_SUBFOLDER && resultCode == RESULT_OK) {
             setResult(RESULT_OK, resultData)
             finish()
         }
@@ -362,7 +366,6 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             findItem(R.id.restore_all_files).isVisible = mPath == RECYCLE_BIN
 
             val isNormal = mPath != RECYCLE_BIN && !mIsGetImageIntent && !mIsGetVideoIntent && !mIsGetAnyIntent && !isSetWallpaperIntent()
-            findItem(R.id.shuffle).isVisible = isNormal
             findItem(R.id.tags).isVisible = isNormal && mPath != FAVORITES
             findItem(R.id.duplicates).isVisible = isNormal && mPath != FAVORITES
             findItem(R.id.arrange_folders).isVisible = isNormal && mSubfolders.size > 1
@@ -419,7 +422,6 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 R.id.set_as_default_folder -> setAsDefaultFolder()
                 R.id.unset_as_default_folder -> unsetAsDefaultFolder()
                 R.id.slideshow -> startSlideshow()
-                R.id.shuffle -> RandomActivity.startRandom(this, if (mShowAll) "" else mPath)
                 R.id.tags -> TagsActivity.start(this, if (mShowAll) "" else mPath)
                 R.id.duplicates -> DuplicatesActivity.start(this, if (mShowAll) "" else mPath)
                 R.id.arrange_folders -> arrangeFolders()
@@ -448,6 +450,30 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
     private fun updateMenuColors() {
         binding.mediaMenu.updateColors()
+        updateTitle()
+        val isPicking = mIsGetImageIntent || mIsGetVideoIntent || mIsGetAnyIntent || isSetWallpaperIntent()
+        binding.bottomBar.root.beVisibleIf(!isPicking && mPath != RECYCLE_BIN)
+        binding.bottomBar.setup(this, home = { goTo("") }, scope = { if (mShowAll) "" else mPath })
+    }
+
+    private fun updateTitle() {
+        val name = when {
+            mShowAll -> getString(R.string.photos_home)
+            mPath == FAVORITES -> getString(org.fossify.commons.R.string.favorites)
+            mPath == RECYCLE_BIN -> getString(org.fossify.commons.R.string.recycle_bin)
+            else -> getHumanizedFilename(mPath)
+        }
+        mTitleBar.show(name, if (mShowAll) "" else mPath, hasArrow = !mShowAll && !mIsStartFolder)
+    }
+
+    /** Closes folders until the one that shows [target]. An empty target is the first screen. */
+    private fun goTo(target: String) {
+        if (mShowAll || (target.isEmpty() && mIsStartFolder) || (target.isNotEmpty() && FolderTree.isAbove(mPath, target))) {
+            binding.mediaGrid.scrollToPosition(0)
+            return
+        }
+        setResult(RESULT_GO_TO, Intent().putExtra(GO_TO, target))
+        finish()
     }
 
     private fun storeStateVariables() {
@@ -547,10 +573,14 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             ) {
                 if (it is Medium && !isFinishing) {
                     itemClicked(it.path)
-                } else if (it is ThumbnailFolder && !isFinishing) {
-                    openSubfolder(it.directory)
                 }
             }.apply {
+                onFolderClick = { if (!isFinishing) openSubfolder(it) }
+                onFolderLongClick = { if (mSubfolders.size > 1) arrangeFolders() }
+                onFoldersToggle = {
+                    mAreFoldersExpanded = !mAreFoldersExpanded
+                    setupAdapter()
+                }
                 setupZoomListener(mZoomListener)
                 binding.mediaGrid.adapter = this
             }
@@ -576,11 +606,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     private fun getItemsToShow(): ArrayList<ThumbnailItem> {
         val items = ArrayList<ThumbnailItem>()
         if (mSubfolders.isNotEmpty()) {
-            mSubfolders.mapTo(items) { ThumbnailFolder(it) }
-            // the title starts a new row, without it photos would continue the row of folders
-            if (mMedia.firstOrNull() is Medium) {
-                items.add(ThumbnailSection(getString(R.string.photos_in_folder)))
-            }
+            items.add(ThumbnailFolders(mSubfolders, mAreFoldersExpanded))
             var position = 0
             mMedia.forEach {
                 if (it is Medium) it.gridPosition = position++ else position = 0
@@ -636,7 +662,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     }
 
     private fun arrangeFolders() {
-        startActivity(Intent(this, MainActivity::class.java).putExtra(MANAGE_FOLDER, mPath))
+        startActivityForResult(Intent(this, MainActivity::class.java).putExtra(MANAGE_FOLDER, mPath), PICK_FROM_SUBFOLDER)
     }
 
     private fun setupScrollDirection() {
@@ -912,7 +938,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         val adapter = getMediaAdapter()
         layoutManager.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
             override fun getSpanSize(position: Int): Int {
-                return if (adapter?.isASectionTitle(position) == true) {
+                return if (adapter?.isFullWidth(position) == true) {
                     layoutManager.spanCount
                 } else {
                     1
@@ -937,7 +963,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         if (viewType == VIEW_TYPE_GRID) {
             val spanCount = config.mediaColumnCnt
             val spacing = config.thumbnailSpacing
-            val useGridPosition = media.firstOrNull() is ThumbnailSection || media.firstOrNull() is ThumbnailFolder
+            val useGridPosition = media.firstOrNull() is ThumbnailSection || media.firstOrNull() is ThumbnailFolders
 
             var currentGridDecoration: GridSpacingItemDecoration? = null
             if (binding.mediaGrid.itemDecorationCount > 0) {

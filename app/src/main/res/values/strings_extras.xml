@@ -49,7 +49,6 @@
     <string name="duplicates_removed">Removed %d copies</string>
     <string name="duplicates_group">%1$d identical, %2$s each</string>
     <string name="arrange_folders">Arrange subfolders</string>
-    <string name="photos_in_folder">Photos in this folder</string>
     <string name="nothing_to_shuffle">No photos to show here</string>
     <string name="extras_data">Stories, tags and hearts: backup</string>
     <string name="extras_export">Save to a file</string>
@@ -65,6 +64,10 @@
     <string name="views_cleared">Viewing history cleared</string>
     <string name="feed_empty">Nothing to show yet. Open the main screen once so the gallery can find your photos.</string>
     <string name="feed_end">That is everything for now</string>
+    <string name="folders_home">Folders</string>
+    <string name="photos_home">Photos</string>
+    <string name="folders_show_all">Show all (%d)</string>
+    <string name="folders_show_fewer">Show fewer</string>
     <plurals name="story_photos">
         <item quantity="one">%d photo</item>
         <item quantity="other">%d photos</item>

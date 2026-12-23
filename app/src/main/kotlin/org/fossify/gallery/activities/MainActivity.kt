@@ -97,6 +97,7 @@ import org.fossify.gallery.extensions.getCachedDirectories
 import org.fossify.gallery.extensions.getCachedMedia
 import org.fossify.gallery.extensions.getDirectorySortingValue
 import org.fossify.gallery.extensions.getDirsToShow
+import org.fossify.gallery.extensions.getHumanizedFilename
 import org.fossify.gallery.extensions.getDistinctPath
 import org.fossify.gallery.extensions.getFavoritePaths
 import org.fossify.gallery.extensions.getNoMediaFoldersSync
@@ -189,6 +190,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private var mStartPrefix = ""
     private var mWasStartFolderOpened = false
     private var mWereExtrasRefreshed = false
+    private val mTitleBar by lazy { TitleBar(binding.mainMenu, ::goTo) }
 
     private val exportExtras = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         uri?.let { ExtrasTransfer.export(this, it) }
@@ -248,7 +250,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         refreshMenuItems()
 
         setupEdgeToEdge(
-            padBottomImeAndSystem = listOf(binding.directoriesGrid)
+            padBottomImeAndSystem = listOf(binding.directoriesGrid, binding.bottomBar.root)
         )
 
         binding.directoriesRefreshLayout.setOnRefreshListener { getDirectories() }
@@ -366,6 +368,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         } else {
             binding.mainMenu.updateHintText(getString(org.fossify.commons.R.string.search_folders))
         }
+        updateTitle()
+        binding.bottomBar.root.beVisibleIf(!mIsThirdPartyIntent)
+        binding.bottomBar.setup(this, home = { goTo("") }, scope = { mCurrentPathPrefix })
     }
 
     override fun onPause() {
@@ -432,7 +437,43 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
     }
 
+    private fun updateTitle() {
+        val name = if (mCurrentPathPrefix.isEmpty()) getString(R.string.folders_home) else getHumanizedFilename(mCurrentPathPrefix)
+        val hasArrow = mCurrentPathPrefix != mStartPrefix || intent.hasExtra(MANAGE_FOLDER)
+        mTitleBar.show(name, mCurrentPathPrefix, hasArrow)
+        binding.mainMenu.toggleForceArrowBackIcon(hasArrow)
+        binding.mainMenu.onNavigateBackClickListener = { onBackPressedDispatcher.onBackPressed() }
+    }
+
+    /** Goes up to the folder that shows [target]. An empty target is the first screen. */
+    private fun goTo(target: String) {
+        val before = mCurrentPathPrefix
+        while (mCurrentPathPrefix != mStartPrefix && !FolderTree.isAbove(mCurrentPathPrefix, target)) {
+            mOpenedSubfolders.removeAt(mOpenedSubfolders.lastIndex)
+            mCurrentPathPrefix = mOpenedSubfolders.last()
+        }
+
+        if (intent.hasExtra(MANAGE_FOLDER) && !FolderTree.isAbove(mCurrentPathPrefix, target)) {
+            setResult(RESULT_GO_TO, Intent().putExtra(GO_TO, target))
+            finish()
+            return
+        }
+
+        // the folder opened at start may itself be deeper than the target
+        if (target.isNotEmpty() && mStartPrefix.isNotEmpty() && !FolderTree.isAbove(mStartPrefix, target)) {
+            openAllFolders()
+        } else if (mCurrentPathPrefix != before) {
+            setupAdapter(mDirs)
+            refreshMenuItems()
+        } else {
+            binding.directoriesGrid.scrollToPosition(0)
+        }
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, resultData: Intent?) {
+        if (resultCode == RESULT_GO_TO) {
+            goTo(resultData?.getStringExtra(GO_TO).orEmpty())
+        }
         if (resultCode == RESULT_OK) {
             if (requestCode == PICK_MEDIA && resultData != null) {
                 val resultIntent = Intent()
@@ -468,6 +509,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     }
 
     private fun refreshMenuItems() {
+        updateTitle()
         if (!mIsThirdPartyIntent) {
             binding.mainMenu.requireToolbar().menu.apply {
                 findItem(R.id.column_count).isVisible = config.viewTypeFolders == VIEW_TYPE_GRID
@@ -530,9 +572,6 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 R.id.column_count -> changeColumnCount()
                 R.id.set_as_default_folder -> setAsDefaultFolder()
                 R.id.more_apps_from_us -> launchMoreAppsFromUsIntent()
-                R.id.feed -> startActivity(Intent(this, FeedActivity::class.java))
-                R.id.shuffle -> RandomActivity.startRandom(this, mCurrentPathPrefix)
-                R.id.stories -> startActivity(Intent(this, StoriesActivity::class.java))
                 R.id.tags -> TagsActivity.start(this, mCurrentPathPrefix)
                 R.id.duplicates -> DuplicatesActivity.start(this, mCurrentPathPrefix)
                 R.id.extras_data -> showExtrasData()
@@ -547,6 +586,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
     private fun updateMenuColors() {
         binding.mainMenu.updateColors()
+        updateTitle()
     }
 
     private fun getRecyclerAdapter() = binding.directoriesGrid.adapter as? DirectoryAdapter

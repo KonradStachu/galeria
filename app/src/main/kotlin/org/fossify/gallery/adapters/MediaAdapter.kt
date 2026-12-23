@@ -79,12 +79,14 @@ import org.fossify.gallery.extensions.updateDBMediaPath
 import org.fossify.gallery.extensions.updateFavorite
 import org.fossify.gallery.extensions.updateFavoritePaths
 import android.widget.TextView
-import org.fossify.gallery.databinding.SubfolderItemGridBinding
-import org.fossify.gallery.databinding.SubfolderItemListBinding
+import org.fossify.gallery.databinding.SubfolderCircleBinding
+import org.fossify.gallery.databinding.SubfolderStripBinding
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import org.fossify.gallery.extras.StoryEditActivity
 import org.fossify.gallery.extras.TagsDialog
 import org.fossify.gallery.models.Directory
-import org.fossify.gallery.models.ThumbnailFolder
+import org.fossify.gallery.models.ThumbnailFolders
 import org.fossify.gallery.helpers.PATH
 import org.fossify.gallery.helpers.RECYCLE_BIN
 import org.fossify.gallery.helpers.ROUNDED_CORNERS_BIG
@@ -144,11 +146,7 @@ class MediaAdapter(
         val binding = if (viewType == ITEM_SECTION) {
             ThumbnailSectionBinding.inflate(layoutInflater, parent, false)
         } else if (viewType == ITEM_FOLDER) {
-            if (isListViewType) {
-                SubfolderItemListBinding.inflate(layoutInflater, parent, false)
-            } else {
-                SubfolderItemGridBinding.inflate(layoutInflater, parent, false)
-            }
+            SubfolderStripBinding.inflate(layoutInflater, parent, false)
         } else {
             if (isListViewType) {
                 if (viewType == ITEM_MEDIUM_PHOTO) {
@@ -170,11 +168,11 @@ class MediaAdapter(
     override fun onBindViewHolder(holder: MyRecyclerViewAdapter.ViewHolder, position: Int) {
         val tmbItem = media.getOrNull(position) ?: return
         val allowLongPress = (!isAGetIntent || allowMultiplePicks) && tmbItem is Medium
-        holder.bindView(tmbItem, tmbItem is Medium || tmbItem is ThumbnailFolder, allowLongPress) { itemView, adapterPosition ->
+        holder.bindView(tmbItem, tmbItem is Medium, allowLongPress) { itemView, adapterPosition ->
             if (tmbItem is Medium) {
                 setupThumbnail(itemView, tmbItem)
-            } else if (tmbItem is ThumbnailFolder) {
-                setupFolder(itemView, tmbItem.directory)
+            } else if (tmbItem is ThumbnailFolders) {
+                setupFolders(itemView, tmbItem)
             } else {
                 setupSection(itemView, tmbItem as ThumbnailSection)
             }
@@ -188,7 +186,7 @@ class MediaAdapter(
         val tmbItem = media[position]
         return when {
             tmbItem is ThumbnailSection -> ITEM_SECTION
-            tmbItem is ThumbnailFolder -> ITEM_FOLDER
+            tmbItem is ThumbnailFolders -> ITEM_FOLDER
             (tmbItem as Medium).isVideo() || tmbItem.isPortrait() -> ITEM_MEDIUM_VIDEO_PORTRAIT
             else -> ITEM_MEDIUM_PHOTO
         }
@@ -281,6 +279,8 @@ class MediaAdapter(
 
     fun isASectionTitle(position: Int) = media.getOrNull(position) is ThumbnailSection
 
+    fun isFullWidth(position: Int) = isASectionTitle(position) || media.getOrNull(position) is ThumbnailFolders
+
     private fun checkHideBtnVisibility(menu: Menu, selectedItems: ArrayList<Medium>) {
         val isInRecycleBin = selectedItems.firstOrNull()?.getIsInRecycleBin() == true
         menu.findItem(R.id.cab_hide).isVisible = (!isRPlus() || isExternalStorageManager()) && !isInRecycleBin && selectedItems.any { !it.isHidden() }
@@ -306,22 +306,52 @@ class MediaAdapter(
         }
     }
 
-    private fun setupFolder(view: View, directory: Directory) {
-        view.findViewById<TextView>(R.id.subfolder_name).text = directory.name
-        view.findViewById<TextView>(R.id.subfolder_count).text = directory.subfoldersMediaCount.toString()
-        if (isListViewType) {
-            view.findViewById<TextView>(R.id.subfolder_name).setTextColor(textColor)
-            view.findViewById<TextView>(R.id.subfolder_count).setTextColor(textColor)
-        }
+    var onFolderClick: (Directory) -> Unit = {}
+    var onFolderLongClick: () -> Unit = {}
+    var onFoldersToggle: () -> Unit = {}
 
-        val thumbnail = view.findViewById<ImageView>(R.id.medium_thumbnail)
-        if (config.isFolderProtected(directory.path)) {
-            Glide.with(activity).clear(thumbnail)
-            thumbnail.scaleType = ImageView.ScaleType.CENTER
-            thumbnail.setImageResource(org.fossify.commons.R.drawable.ic_lock_vector)
-        } else {
-            thumbnail.scaleType = ImageView.ScaleType.CENTER_CROP
-            Glide.with(activity).load(directory.tmb).signature(directory.getKey()).centerCrop().into(thumbnail)
+    /** Round folders in rows of four. Two rows at first, so that photos stay close even with many folders. */
+    private fun setupFolders(view: View, item: ThumbnailFolders) {
+        val widthDp = resources.configuration.screenWidthDp
+        val columns = (widthDp / 92).coerceIn(4, 10)
+        val collapsed = columns * 2
+        val isLong = item.directories.size > collapsed
+        SubfolderStripBinding.bind(view).apply {
+            stripFolders.layoutManager = GridLayoutManager(activity, columns)
+            stripFolders.adapter = FoldersAdapter(if (isLong && !item.isExpanded) item.directories.take(collapsed) else item.directories)
+            stripToggle.beVisibleIf(isLong)
+            stripToggle.setTextColor(textColor)
+            stripToggle.text = if (item.isExpanded) {
+                activity.getString(R.string.folders_show_fewer)
+            } else {
+                activity.getString(R.string.folders_show_all, item.directories.size)
+            }
+            stripToggle.setOnClickListener { onFoldersToggle() }
+        }
+    }
+
+    private inner class FolderHolder(val views: SubfolderCircleBinding) : RecyclerView.ViewHolder(views.root)
+
+    private inner class FoldersAdapter(private val folders: List<Directory>) : RecyclerView.Adapter<FolderHolder>() {
+        override fun getItemCount() = folders.size
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
+            FolderHolder(SubfolderCircleBinding.inflate(layoutInflater, parent, false))
+
+        override fun onBindViewHolder(holder: FolderHolder, position: Int) = with(holder.views) {
+            val folder = folders[position]
+            circleName.text = folder.name
+            circleName.setTextColor(textColor)
+            circlePhoto.setBackgroundColor(0x22888888)
+            if (config.isFolderProtected(folder.path)) {
+                circlePhoto.scaleType = ImageView.ScaleType.CENTER
+                circlePhoto.setImageResource(org.fossify.commons.R.drawable.ic_lock_vector)
+            } else {
+                circlePhoto.scaleType = ImageView.ScaleType.CENTER_CROP
+                Glide.with(activity).load(folder.tmb).signature(folder.getKey()).centerCrop().into(circlePhoto)
+            }
+            circleHolder.setOnClickListener { onFolderClick(folder) }
+            circleHolder.setOnLongClickListener { onFolderLongClick(); true }
         }
     }
 
@@ -824,7 +854,7 @@ class MediaAdapter(
 
     override fun onChange(position: Int): String {
         var realIndex = position
-        if (isASectionTitle(position)) {
+        if (isFullWidth(position)) {
             realIndex++
         }
 

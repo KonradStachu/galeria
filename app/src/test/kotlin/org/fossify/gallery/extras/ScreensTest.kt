@@ -134,6 +134,7 @@ class ScreensTest {
             "android.permission.READ_MEDIA_VISUAL_USER_SELECTED", "android.permission.READ_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE"
         )
         app.config.appRunCount = 5
+        applyDarkLook(app)
         app.config.avoidShowingAllFilesPrompt = true
         picture("DCIM/rynek_01.png", 1, 600, 800)
         picture("DCIM/rynek_02.png", 2, 800, 600)
@@ -263,14 +264,35 @@ class ScreensTest {
         val screen = open(MediaActivity::class.java, Intent(app, MediaActivity::class.java).putExtra(DIRECTORY, dcim.path).putExtra(SKIP_AUTHENTICATION, true))
         settle(2500)
         val grid = screen.findViewById<RecyclerView>(R.id.media_grid)
-        assertEquals("2 folders, a title and 2 photos", 5, grid.adapter!!.itemCount)
+        assertEquals("the folders and 2 photos", 3, grid.adapter!!.itemCount)
         val shown = texts(grid)
         assertTrue("$shown", "Ninja" in shown && "Samuraje" in shown)
         shoot(screen, "folder")
-        find(grid, TextView::class.java) { it.text == "Ninja" }!!.let { (it.parent.parent as View).performClick() }
+        find(grid, TextView::class.java) { it.text == "Ninja" }!!.let { (it.parent as View).performClick() }
         settle()
         val next = shadowOf(screen).nextStartedActivity
         assertEquals(path("Ninja"), next.getStringExtra(DIRECTORY))
+    }
+
+    @Test
+    fun manyNestedFoldersStayTidyAndThePathLeadsBack() {
+        (1..14).forEach { picture("DCIM/Anime/Seria $it/a.png", it, 300, 300) }
+        picture("DCIM/Anime/okladka.png", 20, 300, 400)
+        background { fillGalleryCache() }
+        val anime = path("Anime")
+        val screen = open(MediaActivity::class.java, Intent(app, MediaActivity::class.java).putExtra(DIRECTORY, anime).putExtra(SKIP_AUTHENTICATION, true))
+        settle(2500)
+        val strip = screen.findViewById<RecyclerView>(R.id.strip_folders)
+        assertEquals(8, strip.adapter!!.itemCount)
+        assertEquals("Anime", screen.findViewById<TextView>(R.id.gallery_title).text.toString())
+        shoot(screen, "nested")
+        screen.findViewById<View>(R.id.strip_toggle).performClick()
+        settle(500)
+        assertEquals(14, screen.findViewById<RecyclerView>(R.id.strip_folders).adapter!!.itemCount)
+        find(screen.window.decorView, TextView::class.java) { it.text.startsWith("DCIM") }!!.performClick()
+        assertTrue(screen.isFinishing)
+        assertEquals(RESULT_GO_TO, shadowOf(screen).resultCode)
+        assertEquals(dcim.path, shadowOf(screen).resultIntent.getStringExtra(GO_TO))
     }
 
     @Test

@@ -592,6 +592,10 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getBoolean("remember_views", true)
         set(rememberViews) = prefs.edit().putBoolean("remember_views", rememberViews).apply()
 
+    var wasDarkLookApplied: Boolean
+        get() = prefs.getBoolean("dark_look_applied", false)
+        set(wasDarkLookApplied) = prefs.edit().putBoolean("dark_look_applied", wasDarkLookApplied).apply()
+
     var slideshowSeconds: Int
         get() = prefs.getInt("random_slideshow_seconds", 5)
         set(slideshowSeconds) = prefs.edit().putInt("random_slideshow_seconds", slideshowSeconds).apply()

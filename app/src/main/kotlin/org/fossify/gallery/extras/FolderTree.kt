@@ -65,6 +65,9 @@ object FolderTree {
         return saved.filterNot { it.isEmpty() || it in moved } + level
     }
 
+    /** Is [target] shown inside [folder]? The main screen, an empty path, is above everything. */
+    fun isAbove(folder: String, target: String) = folder.isEmpty() || (target.isNotEmpty() && target.isInside(folder))
+
     private fun Directory.single() = copy(subfoldersCount = 1, subfoldersMediaCount = mediaCnt, containsMediaFilesDirectly = true)
 
     private fun childOf(path: String, base: String): String {
