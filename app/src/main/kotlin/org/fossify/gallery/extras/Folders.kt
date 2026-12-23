@@ -73,14 +73,16 @@ object Folders {
     }
 
     /** Without a type set by hand, a folder with photos is a photo set and one with only folders is a photo folder. */
-    fun effectiveKind(folder: Directory): Int {
+    fun effectiveKind(folder: Directory) = effectiveKind(folder.path, folder.containsMediaFilesDirectly)
+
+    fun effectiveKind(path: String, hasPhotos: Boolean): Int {
         val known = types.orEmpty()
-        val own = known[folder.path.lowercase()]
-        val kind = own ?: kindOf(folder.path, known)
+        val own = known[path.lowercase()]
+        val kind = own ?: kindOf(path, known)
         return when {
             own != null -> kind
-            kind == COMIC -> if (folder.containsMediaFilesDirectly) COMIC else COMIC_SET
-            else -> if (folder.containsMediaFilesDirectly) PHOTOS else PHOTO_SET
+            kind == COMIC -> if (hasPhotos) COMIC else COMIC_SET
+            else -> if (hasPhotos) PHOTOS else PHOTO_SET
         }
     }
 
@@ -138,6 +140,12 @@ object Folders {
 
     fun storyGroups(context: Context) = Extras.dao(context).storyPhotos().groupBy { it.storyId }
         .map { (id, rows) -> StoryGroup(id, rows[0].name, rows.map { it.path }.distinct()) }
+
+    /** Gives the photos lying directly in each folder a new random order, kept until another sorting is chosen. */
+    fun shuffleOrder(context: Context, folders: List<String>) = folders.forEach { folder ->
+        val names = Extras.visibleMedia(context, folder, withVideos = true).filter { it.parentPath.equals(folder, true) }.map { it.name }
+        Extras.dao(context).savePhotoOrder(folder, names.shuffled())
+    }
 
     /** Which group each path is shown in. A photo in two stories stays with the older one. */
     fun claim(paths: List<String>, groups: List<List<String>>): Map<String, Int> {

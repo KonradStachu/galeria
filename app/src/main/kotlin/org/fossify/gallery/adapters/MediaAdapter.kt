@@ -208,6 +208,12 @@ class MediaAdapter(
             // pages of a comic have no tags or stories of their own
             val isNormal = !isInRecycleBin && !isAGetIntent && !Folders.isComicLoaded(selectedItems.first().parentPath)
             findItem(R.id.cab_create_story).isVisible = isNormal
+            // the bar paints all its icons in one color, this one keeps its violet frame
+            val storyIcon = androidx.core.content.ContextCompat.getDrawable(activity, R.drawable.ic_story_vector)?.mutate()
+            storyIcon?.clearColorFilter()
+            storyIcon?.setTintList(null)
+            findItem(R.id.cab_create_story).icon = storyIcon
+            findItem(R.id.cab_create_story_text).isVisible = isNormal
             findItem(R.id.cab_tags).isVisible = isNormal
             findItem(R.id.cab_add_comic).isVisible = isNormal && selectedItems.size > 1
             findItem(R.id.cab_add_to_favorites).isVisible = !isInRecycleBin
@@ -229,7 +235,7 @@ class MediaAdapter(
         when (id) {
             R.id.cab_confirm_selection -> confirmSelection()
             R.id.cab_properties -> showProperties()
-            R.id.cab_create_story -> createStory()
+            R.id.cab_create_story, R.id.cab_create_story_text -> createStory()
             R.id.cab_tags -> editTags()
             R.id.cab_add_comic -> addComic()
             R.id.cab_rename -> checkMediaManagementAndRename()

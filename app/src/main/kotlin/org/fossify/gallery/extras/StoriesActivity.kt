@@ -11,6 +11,7 @@ import androidx.recyclerview.widget.RecyclerView
 import org.fossify.commons.dialogs.ConfirmationDialog
 import org.fossify.commons.extensions.applyColorFilter
 import org.fossify.commons.extensions.beVisibleIf
+import org.fossify.commons.extensions.getFilenameFromPath
 import org.fossify.commons.extensions.getProperTextColor
 import org.fossify.gallery.R
 import org.fossify.gallery.databinding.ItemStoryBinding
@@ -18,6 +19,7 @@ import org.fossify.gallery.databinding.ItemStoryBinding
 /** Every story as a strip of its photos. Also used to choose the story that photos are added to. */
 class StoriesActivity : ExtrasListActivity() {
     private val added by lazy { intent.getStringArrayListExtra(ADDED).orEmpty() }
+    private val folder by lazy { intent.getStringExtra(SCOPE_FOLDER).orEmpty() }
     private val photoPool = RecyclerView.RecycledViewPool()
     private var stories = emptyList<ResolvedStory>()
     private val storiesAdapter = StoriesAdapter()
@@ -27,7 +29,7 @@ class StoriesActivity : ExtrasListActivity() {
         binding.extrasToolbar.setTitle(if (added.isEmpty()) R.string.stories else R.string.add_to_story)
         binding.extrasList.layoutManager = LinearLayoutManager(this)
         binding.extrasList.adapter = storiesAdapter
-        binding.extrasPlaceholder.setText(R.string.stories_empty)
+        if (folder.isNotEmpty()) binding.extrasToolbar.title = "${getString(R.string.stories)}: ${folder.getFilenameFromPath()}"
     }
 
     override fun onResume() {
@@ -36,10 +38,13 @@ class StoriesActivity : ExtrasListActivity() {
     }
 
     private fun reload() = load({
-        val media = Extras.visibleMedia(this)
-        Extras.stories(this, media, Extras.index(this, media.map { it.path }))
-    }) {
+        val media = (Extras.visibleMedia(this) + if (folder.isEmpty()) emptyList() else Extras.visibleMedia(this, folder)).distinctBy { it.path }
+        val all = Extras.stories(this, media, Extras.index(this, media.map { it.path }))
+        // a story spread over two folders is listed in both
+        all.filter { story -> folder.isEmpty() || story.paths.any { with(FolderTree) { it.isInside(folder) } } } to all.isEmpty()
+    }) { (it, areNone) ->
         stories = it
+        binding.extrasPlaceholder.setText(if (areNone) R.string.stories_empty else R.string.stories_empty_here)
         storiesAdapter.notifyDataSetChanged()
         binding.extrasPlaceholder.beVisibleIf(it.isEmpty())
     }
@@ -119,6 +124,10 @@ class StoriesActivity : ExtrasListActivity() {
 
     companion object {
         private const val ADDED = "added"
+
+        /** Stories from [folder] and everything below it, or all of them. */
+        fun start(context: Context, folder: String) =
+            context.startActivity(Intent(context, StoriesActivity::class.java).putExtra(SCOPE_FOLDER, folder))
 
         fun choose(context: Context, paths: List<String>) =
             context.startActivity(Intent(context, StoriesActivity::class.java).putStringArrayListExtra(ADDED, ArrayList(paths)))

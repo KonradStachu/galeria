@@ -4,7 +4,7 @@
     <string name="refresh_feed">New mix</string>
     <string name="shuffle_photos">Shuffle photos</string>
     <string name="stories">Stories</string>
-    <string name="create_story">Create story</string>
+    <string name="create_story">Join into a story</string>
     <string name="new_story">New story</string>
     <string name="add_to_story">Add to a story</string>
     <string name="edit_story">Edit story</string>
@@ -14,7 +14,7 @@
     <string name="story_delete_question">Delete this story? The photos stay on your phone.</string>
     <string name="story_hint">Hold and drag a photo to change the order. Tap × to take it out of the story.</string>
     <string name="story_too_long">A story can have up to %d photos</string>
-    <string name="stories_empty">No stories yet. Open a folder, select photos in the order you want and choose “Create story”.</string>
+    <string name="stories_empty">No stories yet. Open a folder, select photos in the order you want and choose “Join into a story”.</string>
     <string name="story_missing_photos">%1$d photos, %2$d not on this phone</string>
     <string name="story_missing">This photo is not on this phone</string>
     <string name="skip_story">Skip story</string>
@@ -73,7 +73,7 @@
     <string name="type_comic_set">Comic folder</string>
     <string name="type_comic">Comic</string>
     <string name="comic_tags">Comic tags</string>
-    <string name="add_comic">Add as a comic</string>
+    <string name="add_comic">Move to comics</string>
     <string name="comic_name">Folder name</string>
     <string name="comic_hint">Photos will be moved to a new folder and numbered from 1. Hold and drag to change the order.</string>
     <string name="comic_put_into">Comic folder: %s (change)</string>
@@ -121,6 +121,7 @@
     <string name="agent_undo">Undo the last tagging</string>
     <string name="agent_undo_question">Take off the tags from the last run? Your own tags stay.</string>
     <string name="agent_undone">Undone</string>
+    <string name="stories_empty_here">No stories in this folder.</string>
     <plurals name="story_photos">
         <item quantity="one">%d photo</item>
         <item quantity="other">%d photos</item>

@@ -342,6 +342,8 @@ class ScreensTest {
         val tags = open(TagsActivity::class.java)
         assertEquals("all photos at first", 8, shownNames(tags).size)
         shoot(tags, "tags_all")
+        assertEquals("8", tags.findViewById<TextView>(R.id.tags_count).text.toString())
+        assertTrue("the keyboard must not open by itself", !tags.findViewById<View>(R.id.tags_field).hasFocus())
         tags.findViewById<View>(R.id.bar_home).performClick()
         assertTrue(tags.isFinishing)
     }
@@ -477,6 +479,43 @@ class ScreensTest {
                 println("SEEN " + line.substringAfterLast('/') + " " + scores.indices.filter { scores[it] > 0.35f }.sortedByDescending { scores[it] }.joinToString(",") { names[it] })
             }
         }
+    }
+
+    @Test
+    fun storiesDependOnTheFolder() {
+        background {
+            fun story(vararg names: String) = Extras.index(app, names.map(::path)).let { keys -> Extras.saveStory(app, null, "", names.map { keys.getValue(path(it)) }) }
+            story("Samuraje/zbroja 1.png", "Samuraje/zbroja 2.png")
+            story("Samuraje/zbroja 10.png", "Ninja/dach.png")
+        }
+        fun count(folder: String): Int {
+            val screen = open(StoriesActivity::class.java, Intent(app, StoriesActivity::class.java).putExtra(SCOPE_FOLDER, folder))
+            if (folder.endsWith("Samuraje")) shoot(screen, "stories_folder")
+            return screen.findViewById<RecyclerView>(R.id.extras_list).adapter!!.itemCount
+        }
+        assertEquals(listOf(2, 2, 2, 1), listOf("", dcim.path, path("Samuraje"), path("Ninja")).map(::count))
+        val folder = open(MediaActivity::class.java, Intent(app, MediaActivity::class.java).putExtra(DIRECTORY, path("Ninja")).putExtra(SKIP_AUTHENTICATION, true))
+        settle(1500)
+        folder.findViewById<org.fossify.commons.views.MySearchMenu>(R.id.media_menu).requireToolbar().menu.performIdentifierAction(R.id.stories, 0)
+        assertEquals(path("Ninja"), shadowOf(folder).nextStartedActivity.getStringExtra(SCOPE_FOLDER))
+    }
+
+    @Test
+    fun orderCanBeShuffledInsideTheFolder() {
+        (1..12).forEach { picture("DCIM/Anime/$it.png", it, 100, 100) }
+        background { fillGalleryCache() }
+        val screen = open(MediaActivity::class.java, Intent(app, MediaActivity::class.java).putExtra(DIRECTORY, path("Anime")).putExtra(SKIP_AUTHENTICATION, true))
+        settle(2500)
+        fun names() = (screen.findViewById<RecyclerView>(R.id.media_grid).adapter as org.fossify.gallery.adapters.MediaAdapter).media.filterIsInstance<Medium>().map { it.name }
+        val before = names()
+        val menu = screen.findViewById<org.fossify.commons.views.MySearchMenu>(R.id.media_menu).requireToolbar().menu
+        assertTrue(menu.findItem(R.id.shuffle_order).isVisible)
+        menu.performIdentifierAction(R.id.shuffle_order, 0)
+        settle(2500)
+        assertTrue("${names()}", names() != before && names().toSet() == before.toSet())
+        val again = names()
+        val saved = background { Extras.dao(app).photoOrder(path("Anime")) }.sortedBy { it.position }.map { it.name }
+        assertEquals(saved, again)
     }
 
     @Test
@@ -681,6 +720,10 @@ class ScreensTest {
             settle(300)
         }
         shoot(screen, "selection")
+        val menu = adapter.actMode()!!.menu
+        val shown = (0 until menu.size()).map(menu::getItem).filter { it.isVisible }.map { it.title.toString() }
+        assertEquals("$shown", 2, shown.count { it == "Połącz w historię" })
+        assertTrue("$shown", "Przenieś do komiksów" in shown)
         val expected = order.map { (adapter.media[it] as Medium).path }
         adapter.actionItemPressed(R.id.cab_create_story)
         settle()

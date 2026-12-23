@@ -65,7 +65,7 @@ class RandomActivity : SimpleActivity() {
             hide(WindowInsetsCompat.Type.statusBars())
             isAppearanceLightNavigationBars = false
         }
-        listOf(binding.randomBack, binding.randomAuto, binding.randomLike, binding.randomTags, binding.randomStory)
+        listOf(binding.randomBack, binding.randomAuto, binding.randomLike, binding.randomTags)
             .forEach { it.applyColorFilter(Color.WHITE) }
 
         binding.randomPager.adapter = pagesAdapter

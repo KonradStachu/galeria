@@ -48,6 +48,10 @@
         android:title="@string/properties"
         app:showAsAction="ifRoom" />
     <item
+        android:id="@+id/cab_create_story_text"
+        android:title="@string/create_story"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/cab_add_comic"
         android:title="@string/add_comic"
         app:showAsAction="never" />

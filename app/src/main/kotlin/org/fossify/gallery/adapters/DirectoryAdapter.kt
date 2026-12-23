@@ -319,12 +319,7 @@ class DirectoryAdapter(
 
     private fun shuffleOrder() {
         val paths = getSelectedPaths()
-        activity.load({
-            paths.forEach { path ->
-                val names = Extras.visibleMedia(activity, path, withVideos = true).filter { it.parentPath.equals(path, true) }.map { it.name }
-                Extras.dao(activity).savePhotoOrder(path, names.shuffled())
-            }
-        }) {
+        activity.load({ Folders.shuffleOrder(activity, paths) }) {
             activity.toast(R.string.shuffle_order_done)
             finishActMode()
             listener?.refreshItems()

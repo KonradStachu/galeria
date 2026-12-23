@@ -4,7 +4,7 @@
     <string name="refresh_feed">Nowy zestaw</string>
     <string name="shuffle_photos">Losuj zdjęcia</string>
     <string name="stories">Historie</string>
-    <string name="create_story">Stwórz historię</string>
+    <string name="create_story">Połącz w historię</string>
     <string name="new_story">Nowa historia</string>
     <string name="add_to_story">Dodaj do historii</string>
     <string name="edit_story">Edytuj historię</string>
@@ -14,7 +14,7 @@
     <string name="story_delete_question">Usunąć tę historię? Zdjęcia zostaną w telefonie.</string>
     <string name="story_hint">Przytrzymaj zdjęcie i przeciągnij, aby zmienić kolejność. Stuknij ×, aby wyjąć je z historii.</string>
     <string name="story_too_long">Historia może mieć najwyżej %d zdjęć</string>
-    <string name="stories_empty">Nie masz jeszcze historii. Wejdź w folder, zaznacz zdjęcia w wybranej kolejności i wybierz „Stwórz historię”.</string>
+    <string name="stories_empty">Nie masz jeszcze historii. Wejdź w folder, zaznacz zdjęcia w wybranej kolejności i wybierz „Połącz w historię”.</string>
     <string name="story_missing_photos">%1$d zdjęć, z czego %2$d brak w tym telefonie</string>
     <string name="story_missing">Tego zdjęcia nie ma w tym telefonie</string>
     <string name="skip_story">Pomiń historię</string>
@@ -73,7 +73,7 @@
     <string name="type_comic_set">Folder Komiksów</string>
     <string name="type_comic">Komiks</string>
     <string name="comic_tags">Tagi komiksu</string>
-    <string name="add_comic">Dodaj jako komiks</string>
+    <string name="add_comic">Przenieś do komiksów</string>
     <string name="comic_name">Nazwa folderu</string>
     <string name="comic_hint">Zdjęcia zostaną przeniesione do nowego folderu i ponumerowane od 1. Przytrzymaj i przeciągnij, aby zmienić kolejność.</string>
     <string name="comic_put_into">Folder komiksów: %s (zmień)</string>
@@ -121,6 +121,7 @@
     <string name="agent_undo">Cofnij ostatnie tagowanie</string>
     <string name="agent_undo_question">Zdjąć tagi z ostatniego uruchomienia? Twoje tagi zostaną.</string>
     <string name="agent_undone">Cofnięte</string>
+    <string name="stories_empty_here">W tym folderze nie ma historii.</string>
     <plurals name="story_photos">
         <item quantity="one">%d zdjęcie</item>
         <item quantity="few">%d zdjęcia</item>

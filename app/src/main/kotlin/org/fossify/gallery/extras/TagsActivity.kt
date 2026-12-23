@@ -70,6 +70,7 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
     private val frames by lazy { StoryFrames(this) }
     private lateinit var input: MyEditText
     private lateinit var arrow: ImageView
+    private lateinit var count: MyTextView
     private lateinit var chosen: ChipGroup
     private lateinit var panel: ScrollView
     private lateinit var panelContent: LinearLayout
@@ -86,7 +87,6 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
         savedInstanceState?.getStringArrayList(EXCLUDE)?.let(exclude::addAll)
         seed = savedInstanceState?.getLong(SEED) ?: 0L
 
-        binding.extrasToolbar.setTitle(R.string.photos_home)
         binding.extrasToolbar.inflateMenu(R.menu.menu_tag_results)
         binding.extrasToolbar.setOnMenuItemClickListener {
             when (it.itemId) {
@@ -147,11 +147,17 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
             setPadding(margin * 3 / 4, margin * 3 / 4, margin * 3 / 4, margin * 3 / 4)
             setOnClickListener { expand(!isExpanded) }
         }
-        val size = (48 * resources.displayMetrics.density).toInt()
+        count = MyTextView(this).apply {
+            id = R.id.tags_count
+            alpha = 0.6f
+            setPadding(margin / 4, 0, margin / 4, 0)
+        }
+        val size = (44 * resources.displayMetrics.density).toInt()
         val row = LinearLayout(this).apply {
             gravity = android.view.Gravity.CENTER_VERTICAL
             addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             addView(arrow, LinearLayout.LayoutParams(size, size))
+            addView(count, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         chosen = ChipGroup(this).apply { beGone() }
         panelContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -162,14 +168,15 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
         panel.addView(panelContent)
         panel.beGone()
         with(binding.extrasHeader) {
-            // without this the field takes the focus, and the keyboard, at once
-            isFocusableInTouchMode = true
-            addView(row, wide().apply { setMargins(margin, 0, margin / 4, 0) })
             addView(chosen, wide().apply { setMargins(margin, 0, margin, margin / 4) })
             addView(panel, wide().apply { setMargins(margin, 0, margin, margin / 2) })
             beVisible()
-            requestFocus()
         }
+        // the first thing in the bar, in place of a title
+        binding.extrasToolbar.addView(row, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        // without this the field takes the focus, and the keyboard, at once
+        binding.extrasCoordinator.isFocusableInTouchMode = true
+        binding.extrasCoordinator.requestFocus()
     }
 
     override fun onResume() {
@@ -177,6 +184,7 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
         if (!isFromFeed) binding.extrasToolbar.navigationIcon = null
         input.setColors(getProperTextColor(), getProperPrimaryColor(), getProperBackgroundColor())
         arrow.applyColorFilter(getProperTextColor())
+        count.setTextColor(getProperTextColor())
         reload()
     }
 
@@ -238,8 +246,7 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
         val byPath = found.associateBy { it.path }
         results = Folders.gather(found.map { it.path }, groups.map { it.paths }).map(byPath::getValue)
         frames.update(results.map { it.path }, groups)
-        binding.extrasToolbar.subtitle = null
-        binding.extrasToolbar.title = "${getString(R.string.photos_home)}  ${results.size}"
+        count.text = results.size.toString()
         binding.extrasToolbar.menu.findItem(R.id.order_newest).isVisible = seed != 0L
         binding.extrasToolbar.menu.findItem(R.id.clear_tags).isVisible = include.isNotEmpty() || exclude.isNotEmpty()
         binding.extrasPlaceholder.setText(R.string.tags_no_results)

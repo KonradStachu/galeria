@@ -8,6 +8,10 @@
         android:title="@string/comic_tags"
         app:showAsAction="never" />
     <item
+        android:id="@+id/shuffle_order"
+        android:title="@string/shuffle_order"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/stories"
         android:title="@string/stories"
         app:showAsAction="never" />

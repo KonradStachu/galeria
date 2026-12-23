@@ -365,6 +365,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             // pages always go by their numbers
             findItem(R.id.sort).isVisible = !isComic
             findItem(R.id.stories).isVisible = isNormal && !isComic
+            findItem(R.id.shuffle_order).isVisible = isNormal && !mShowAll && mPath != FAVORITES && Folders.effectiveKind(mPath, hasPhotos = true) == Folders.PHOTOS
+                    && mMedia.any { it is Medium }
             findItem(R.id.duplicates).isVisible = isNormal && mPath != FAVORITES
             findItem(R.id.arrange_folders).isVisible = isNormal && mSubfolders.size > 1
 
@@ -402,7 +404,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 R.id.create_new_folder -> createNewFolder()
                 R.id.column_count -> changeColumnCount()
                 R.id.comic_tags -> TagsDialog(this, listOf(mPath)) {}
-                R.id.stories -> startActivity(Intent(this, StoriesActivity::class.java))
+                R.id.stories -> StoriesActivity.start(this, if (mShowAll || mPath == FAVORITES) "" else mPath)
+                R.id.shuffle_order -> shuffleOrder()
                 R.id.duplicates -> DuplicatesActivity.start(this, if (mShowAll) "" else mPath)
                 R.id.arrange_folders -> arrangeFolders()
                 R.id.settings -> launchSettings()
@@ -411,6 +414,13 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             }
             return@setOnMenuItemClickListener true
         }
+    }
+
+    private fun shuffleOrder() = load({ Folders.shuffleOrder(this, listOf(mPath)) }) {
+        toast(R.string.shuffle_order_done)
+        mLoadedInitialPhotos = false
+        binding.mediaGrid.adapter = null
+        getMedia()
     }
 
     private fun updateMenuColors() {
