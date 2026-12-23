@@ -315,7 +315,7 @@ class ScreensTest {
             settle(500)
             val menu = screen.findViewById<RecyclerView>(R.id.directories_grid).adapter!!.actMode()!!.menu
             val shown = (0 until menu.size()).map(menu::getItem).filter { it.isVisible }.map { it.title.toString() }
-            assertTrue("$shown", "Typ folderu" in shown && "Tagi komiksu" !in shown && shown.none { it.startsWith("Ukryj") || it.startsWith("Przypnij") })
+            assertTrue("$shown", "Typ folderu" in shown && "Nadaj tagi AI" in shown && "Tagi komiksu" !in shown && shown.none { it.startsWith("Ukryj") || it.startsWith("Przypnij") })
             assertEquals("$shown", when (name) {
                 "Samuraje" -> photoOnly
                 "Anime" -> setOf("Tagi folderu")
@@ -431,7 +431,7 @@ class ScreensTest {
         val seen = ArrayList<String>()
         val names = knownTags(app).map { it.name }
         fun tags(name: String) = background { Extras.tagsOf(app, listOf(path(name))).values.flatten() }.associate { it.tag to it.source }
-        fun run() = background { Agent.work(app) { FakeEyes(names, seen) } }.also { assertEquals(Agent.state.error, Agent.Phase.DONE, Agent.state.phase) }
+        fun run() = background { Agent.work(app, null) { FakeEyes(names, seen) } }.also { assertEquals(Agent.state.error, Agent.Phase.DONE, Agent.state.phase) }
         background {
             Extras.changeTags(app, (1..6).map { path("Ninja/n$it.png") }, setOf("moi ninja"), emptySet())
             Extras.changeTags(app, listOf(path("Samuraje/zbroja 1.png")), setOf("sword"), emptySet())
@@ -461,6 +461,55 @@ class ScreensTest {
         assertEquals("back to the first run, without what was removed by hand", null, tags("Samuraje/zbroja 10.png")["armor"])
         assertEquals(TAG_FROM_AGENT, tags("Ninja/n9.png")["moi ninja"])
         assertEquals(TAG_FROM_USER, tags("Ninja/n1.png")["moi ninja"])
+    }
+
+    @Test
+    fun agentCanTagOnlyChosenFoldersOrPhotos() {
+        (1..12).forEach { picture("DCIM/Ninja/n$it.png", it, 60, 60) }
+        (1..4).forEach { picture("Download/zbroja n$it.png", 40 + it, 60, 62) }
+        background { fillGalleryCache() }
+        val seen = ArrayList<String>()
+        val names = knownTags(app).map { it.name }
+        val download = File(dcim.parentFile, "Download").path
+        fun all() = background { Extras.dao(app).agentTags() }.map { it.ckey to it.tag }.toSet()
+        fun tags(path: String) = background { Extras.tagsOf(app, listOf(path)).values.flatten() }.associate { it.tag to it.source }
+        fun run(vararg paths: String) = background { Agent.work(app, paths.toList()) { FakeEyes(names, seen) } }
+            .also { assertEquals(Agent.state.error, Agent.Phase.DONE, Agent.state.phase) }
+        background { Extras.changeTags(app, (1..6).map { path("Ninja/n$it.png") }, setOf("moi ninja"), emptySet()) }
+
+        run(download)
+        assertEquals("only the folder and the lessons are looked at", 10, seen.size)
+        assertEquals(setOf("sword", "armor"), tags("$download/zbroja n1.png").keys)
+        assertEquals("nothing outside gets tags", emptyMap<String, Int>(), tags(path("Samuraje/zbroja 1.png")) + tags(path("Ninja/n9.png")))
+        assertEquals(4, background { Agent.lastTagged(app) }.size)
+
+        val first = all()
+        run(path("Ninja/n9.png"))
+        assertEquals("the other photos keep theirs", first, all().filter { it.second != "moi ninja" }.toSet())
+        assertEquals("learned from the whole gallery", TAG_FROM_AGENT, tags(path("Ninja/n9.png"))["moi ninja"])
+        background { Agent.undo(app) }
+        assertEquals(first, all())
+
+        run(download)
+        val screen = open(AgentReviewActivity::class.java)
+        settle(800)
+        shoot(screen, "agent_review")
+        fun tap(name: String) {
+            chip(screen, name)!!.performClick()
+            settle(500)
+        }
+        val shown = background { Agent.lastTagged(app) }.first()
+        tap("armor")
+        assertEquals(mapOf("sword" to TAG_FROM_AGENT), tags(shown))
+        tap("✕ armor")
+        assertEquals("brought back as an own tag", TAG_FROM_USER, tags(shown)["armor"])
+
+        val folder = open(MediaActivity::class.java, Intent(app, MediaActivity::class.java).putExtra(DIRECTORY, download).putExtra(SKIP_AUTHENTICATION, true))
+        settle(1500)
+        folder.findViewById<RecyclerView>(R.id.media_grid).findViewHolderForAdapterPosition(0)!!.itemView.performLongClick()
+        settle()
+        val menu = folder.findViewById<RecyclerView>(R.id.media_grid).adapter!!.actMode()!!.menu
+        assertTrue(menu.findItem(R.id.cab_agent_tags).isVisible)
     }
 
     @Test

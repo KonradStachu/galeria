@@ -275,6 +275,9 @@ abstract class ExtrasDao {
     @Query("DELETE FROM tags WHERE source = 1")
     abstract fun clearAgentTags()
 
+    @Query("DELETE FROM tags WHERE source = 1 AND ckey IN (:keys)")
+    abstract fun clearAgentTagsOf(keys: List<String>)
+
     @Query("SELECT * FROM agent_before")
     abstract fun agentBefore(): List<AgentBefore>
 
@@ -286,17 +289,19 @@ abstract class ExtrasDao {
 
     /** Tags given by hand are never touched: the agent only replaces its own, and never writes over an existing one. */
     @Transaction
-    open fun replaceAgentTags(rows: List<TagRow>) {
+    open fun replaceAgentTags(keys: Collection<String>, rows: List<TagRow>) {
         clearAgentBefore()
         // the extra row tells that there is something to undo, even after the first run
         putAgentBefore(agentTags().map { AgentBefore(it.ckey, it.tag) } + AgentBefore("*", "*"))
-        clearAgentTags()
+        keys.chunked(500).forEach(::clearAgentTagsOf)
         rows.chunked(5000).forEach(::addTags)
     }
 
     @Transaction
     open fun undoAgent() {
-        val before = agentBefore().filter { it.ckey != "*" }
+        // what was taken off by hand since then stays off
+        val refused = rejected().toHashSet()
+        val before = agentBefore().filter { it.ckey != "*" && RejectedTag(it.ckey, it.tag) !in refused && RejectedTag("*", it.tag) !in refused }
         clearAgentTags()
         addTags(before.map { TagRow(it.ckey, it.tag, TAG_FROM_AGENT) })
         clearAgentBefore()

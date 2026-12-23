@@ -151,6 +151,12 @@
             android:label="@string/tags" />
 
         <activity
+            android:name=".extras.AgentReviewActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/agent_review" />
+
+        <activity
             android:name=".extras.AgentNotesActivity"
             android:configChanges="orientation"
             android:exported="false"

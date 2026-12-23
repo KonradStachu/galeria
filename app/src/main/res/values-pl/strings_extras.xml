@@ -103,7 +103,7 @@
     <string name="order_newest">Od najnowszych</string>
     <string name="tags_expand">Pokaż tagi</string>
     <string name="agent">Agent AI</string>
-    <string name="agent_start">Otaguj zdjęcia</string>
+    <string name="agent_start">Otaguj całą galerię</string>
     <string name="agent_stop">Zatrzymaj</string>
     <string name="agent_ready">Gotowy do tagowania</string>
     <string name="agent_preparing">Przygotowuję się…</string>
@@ -122,6 +122,13 @@
     <string name="agent_undo_question">Zdjąć tagi z ostatniego uruchomienia? Twoje tagi zostaną.</string>
     <string name="agent_undone">Cofnięte</string>
     <string name="stories_empty_here">W tym folderze nie ma historii.</string>
+    <string name="agent_tag_these">Nadaj tagi AI</string>
+    <string name="agent_no_photos">Nie ma tu zdjęć do otagowania</string>
+    <string name="agent_is_busy">Agent jeszcze pracuje</string>
+    <string name="agent_started">Agent ruszył, postęp zobaczysz w powiadomieniu</string>
+    <string name="agent_review">Przejrzyj tagi</string>
+    <string name="agent_review_help">Stuknij błędny tag AI, żeby go usunąć. Drugie stuknięcie przywraca go już jako Twój.</string>
+    <string name="agent_review_empty">Nie ma czego przeglądać</string>
     <plurals name="story_photos">
         <item quantity="one">%d zdjęcie</item>
         <item quantity="few">%d zdjęcia</item>

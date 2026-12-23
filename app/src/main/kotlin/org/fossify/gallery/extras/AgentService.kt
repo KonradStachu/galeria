@@ -70,10 +70,12 @@ class AgentService : Service() {
 
     private fun notification() = NotificationCompat.Builder(this, CHANNEL).apply {
         val state = Agent.state
+        val isTagged = state.phase == Agent.Phase.DONE && (state.report?.photos ?: 0) > 0
+        val screen = if (isTagged) AgentReviewActivity::class.java else AgentNotesActivity::class.java
         setSmallIcon(R.drawable.ic_bell_plain_vector)
         setContentTitle(getString(R.string.agent))
         setContentText(describe(this@AgentService, state))
-        setContentIntent(PendingIntent.getActivity(this@AgentService, 0, Intent(this@AgentService, AgentNotesActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+        setContentIntent(PendingIntent.getActivity(this@AgentService, if (isTagged) 2 else 0, Intent(this@AgentService, screen), PendingIntent.FLAG_IMMUTABLE))
         setOnlyAlertOnce(true)
         if (state.phase == Agent.Phase.DONE) {
             setAutoCancel(true)

@@ -83,6 +83,7 @@ import org.fossify.gallery.databinding.SubfolderCircleBinding
 import org.fossify.gallery.databinding.SubfolderStripBinding
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import org.fossify.gallery.extras.Agent
 import org.fossify.gallery.extras.AddComicActivity
 import org.fossify.gallery.extras.Folders
 import org.fossify.gallery.extras.StoryEditActivity
@@ -215,6 +216,7 @@ class MediaAdapter(
             findItem(R.id.cab_create_story).icon = storyIcon
             findItem(R.id.cab_create_story_text).isVisible = isNormal
             findItem(R.id.cab_tags).isVisible = isNormal
+            findItem(R.id.cab_agent_tags).isVisible = isNormal
             findItem(R.id.cab_add_comic).isVisible = isNormal && selectedItems.size > 1
             findItem(R.id.cab_add_to_favorites).isVisible = !isInRecycleBin
             findItem(R.id.cab_move_to).isVisible = !isInRecycleBin
@@ -237,6 +239,10 @@ class MediaAdapter(
             R.id.cab_properties -> showProperties()
             R.id.cab_create_story, R.id.cab_create_story_text -> createStory()
             R.id.cab_tags -> editTags()
+            R.id.cab_agent_tags -> {
+                Agent.startFor(activity, getSelectedItems().filter { it.isImage() || it.isGIF() }.map { it.path })
+                finishActMode()
+            }
             R.id.cab_add_comic -> addComic()
             R.id.cab_rename -> checkMediaManagementAndRename()
             R.id.cab_edit -> editFile()

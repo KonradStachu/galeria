@@ -2,7 +2,11 @@ package org.fossify.gallery.extras
 
 import android.content.Context
 import android.content.Intent
+import android.widget.Toast
 import androidx.core.content.ContextCompat
+import org.fossify.commons.activities.BaseSimpleActivity
+import org.fossify.commons.extensions.toast
+import org.fossify.gallery.R
 import java.io.File
 import kotlin.math.ln
 import kotlin.random.Random
@@ -15,7 +19,10 @@ object Agent {
     enum class Phase { IDLE, LOOKING, TAGGING, DONE, FAILED }
 
     /** Own tags waiting for more photos, with how many they have. */
-    class Report(val photos: Int, val tags: Int, val top: List<TagCount>, val learned: List<String>, val waiting: List<TagCount>)
+    class Report(
+        val photos: Int, val tags: Int, val top: List<TagCount>, val learned: List<String>, val waiting: List<TagCount>,
+        val seenKeys: Set<String> = emptySet(), val taggedKeys: Set<String> = emptySet()
+    )
 
     class State(
         val phase: Phase = Phase.IDLE, val done: Int = 0, val total: Int = 0, val secondsLeft: Long = -1,
@@ -31,8 +38,13 @@ object Agent {
     @Volatile
     private var isStopped = false
 
-    fun start(context: Context) {
+    /** Folders and photos to tag, null for the whole gallery. */
+    @Volatile
+    private var scope: List<String>? = null
+
+    fun start(context: Context, only: List<String>? = null) {
         if (state.isBusy) return
+        scope = only
         state = State(Phase.LOOKING)
         ContextCompat.startForegroundService(context, Intent(context, AgentService::class.java))
     }
@@ -42,16 +54,31 @@ object Agent {
         isStopped = true
     }
 
-    fun work(context: Context, open: () -> Eyes = { ModelEyes(context) }) {
+    /** Started from a folder or from chosen photos. */
+    fun startFor(activity: BaseSimpleActivity, paths: List<String>) = when {
+        paths.isEmpty() -> activity.toast(R.string.agent_no_photos)
+        state.isBusy -> activity.toast(R.string.agent_is_busy)
+        else -> activity.handleNotificationPermission {
+            start(activity.applicationContext, paths)
+            activity.toast(R.string.agent_started, Toast.LENGTH_LONG)
+        }
+    }
+
+    fun work(context: Context, only: List<String>? = scope, open: () -> Eyes = { ModelEyes(context) }) {
         isStopped = false
         state = State(Phase.LOOKING)
         state = try {
-            val subjects = subjects(context)
-            look(context, subjects, open)
+            val everything = subjects(context, only)
+            val targets = if (only == null) everything else everything.filterValues { it.isTarget }
+            // photos tagged by hand are the lessons, so they are looked at even when only others get tags
+            look(context, everything.filterValues { it.isTarget || it.isLesson }.mapValues { it.value.files }, open)
             state = State(Phase.TAGGING, state.done, state.total)
-            State(Phase.DONE, report = tag(context, subjects.keys))
+            val report = tag(context, everything.keys, targets.keys)
+            val shown = if (only == null) report.taggedKeys else report.seenKeys
+            lastFile(context).writeText(targets.filterKeys(shown::contains).values.joinToString("\n") { it.path })
+            State(Phase.DONE, report = report)
         } catch (e: UnsatisfiedLinkError) {
-            State(Phase.FAILED, error = context.getString(org.fossify.gallery.R.string.agent_unsupported))
+            State(Phase.FAILED, error = context.getString(R.string.agent_unsupported))
         } catch (e: OutOfMemoryError) {
             State(Phase.FAILED, error = e.toString())
         } catch (e: Exception) {
@@ -59,19 +86,30 @@ object Agent {
         }
     }
 
-    /** What to look at under each key: a photo, or several pages of a comic. */
-    private fun subjects(context: Context): Map<String, List<String>> {
-        val photos = Extras.visibleMedia(context).map { it.path }
+    /** A photo, or a comic with several of its pages to look at. */
+    private class Subject(val path: String, val files: List<String>, val isTarget: Boolean, val isLesson: Boolean)
+
+    private fun subjects(context: Context, only: List<String>?): Map<String, Subject> {
+        val folders = only.orEmpty().filter { File(it).isDirectory }
+        val chosen = only.orEmpty().toHashSet()
+        fun isTarget(path: String) = only == null || path in chosen || folders.any { with(FolderTree) { path.isInside(it) } }
+        val media = Extras.visibleMedia(context) + folders.flatMap { Extras.visibleMedia(context, it) }
+        val photos = (media.map { it.path } + (chosen - folders.toSet())).distinct()
         val comics = Extras.comics(context)
         val keys = Extras.index(context, photos + comics.map { it.path })
-        val result = LinkedHashMap<String, List<String>>()
+        val result = LinkedHashMap<String, Subject>()
         // photos with own tags first, so that stopping early still leaves something to learn from
         val tagged = Extras.dao(context).allTags().filter { it.source == TAG_FROM_USER }.map { it.ckey }.toHashSet()
-        photos.sortedBy { keys[it] !in tagged }.forEach { path -> keys[path]?.let { result.putIfAbsent(it, listOf(path)) } }
+        fun add(path: String, files: List<String>) {
+            val key = keys[path] ?: return
+            // the same photo can lie in two folders
+            if (result[key]?.isTarget != true) result[key] = Subject(path, files, isTarget(path), key in tagged)
+        }
+        photos.sortedBy { keys[it] !in tagged }.forEach { add(it, listOf(it)) }
         comics.forEach { comic ->
             val pages = comic.pages.map(File::getPath)
-            val chosen = (0 until PAGES).map { pages[it * (pages.size - 1) / (PAGES - 1)] }.distinct()
-            keys[comic.path]?.let { result.putIfAbsent(it, chosen) }
+            val some = (0 until PAGES).map { pages[it * (pages.size - 1) / (PAGES - 1)] }.distinct()
+            add(comic.path, some)
         }
         return result
     }
@@ -116,7 +154,8 @@ object Agent {
 
     private class Rule(val tag: String, val index: Int?, val rule: TagRule, val most: Int)
 
-    private fun tag(context: Context, present: Set<String>): Report {
+    /** Learns from everything in [present], gives tags only to [targets]. */
+    private fun tag(context: Context, present: Set<String>, targets: Set<String>): Report {
         val dao = Extras.dao(context)
         val vocabulary = knownTags(context)
         val byName = vocabulary.associateBy { it.name }
@@ -148,9 +187,10 @@ object Agent {
             }
         }
 
+        val chosen = photos.filter { it.key in targets }
         val found = ArrayList<TagRow>()
         val scored = rules.map { ArrayList<Pair<Float, String>>() }
-        photos.forEach { photo ->
+        chosen.forEach { photo ->
             val x = unpackFeatures(photo.packed, mean)
             rules.forEachIndexed { i, rule ->
                 val score = rule.rule.score(x, priorOf(photo, rule.index))
@@ -160,11 +200,14 @@ object Agent {
         rules.forEachIndexed { i, rule ->
             scored[i].sortedByDescending { it.first }.take(rule.most).forEach { found.add(TagRow(it.second, rule.tag, TAG_FROM_AGENT)) }
         }
-        found.addAll(proposals(photos, vocabulary, main.toSet(), own, refused))
+        val inUse = rows.filter { it.source == TAG_FROM_AGENT && it.ckey !in targets }.mapTo(HashSet()) { it.tag }
+        found.addAll(proposals(chosen, vocabulary, main.toSet(), own, refused, inUse))
 
-        dao.replaceAgentTags(found)
+        val seen = chosen.mapTo(HashSet()) { it.key }
+        dao.replaceAgentTags(seen, found)
         val counts = found.groupingBy { it.tag }.eachCount().map { TagCount(it.key, it.value) }.sortedByDescending { it.cnt }
-        return Report(found.distinctBy { it.ckey }.size, found.size, counts, learned, waiting.sortedByDescending { it.cnt })
+        val taggedKeys = found.mapTo(HashSet()) { it.ckey }
+        return Report(taggedKeys.size, found.size, counts, learned, waiting.sortedByDescending { it.cnt }, seen, taggedKeys)
     }
 
     private fun isFree(key: String, tag: String, own: Map<String, Set<String>>, refused: Map<String, Set<String>>) =
@@ -172,7 +215,8 @@ object Agent {
 
     /** The strongest and most telling things in each photo, as long as they come up more than once or twice. */
     private fun proposals(
-        photos: List<Photo>, vocabulary: List<KnownTag>, main: Set<String>, own: Map<String, Set<String>>, refused: Map<String, Set<String>>
+        photos: List<Photo>, vocabulary: List<KnownTag>, main: Set<String>, own: Map<String, Set<String>>, refused: Map<String, Set<String>>,
+        inUse: Set<String>
     ): List<TagRow> {
         val all = photos.flatMap { photo ->
             photo.guesses.mapNotNull { (index, sure) -> vocabulary.getOrNull(index)?.let { it to sure } }
@@ -184,7 +228,7 @@ object Agent {
         }
         val counts = all.groupingBy { it.tag }.eachCount()
         val least = if (photos.size < 200) 1 else 3
-        val kept = counts.filterValues { it >= least }.entries.sortedByDescending { it.value }.take(MOST_PROPOSED).map { it.key }.toSet()
+        val kept = counts.filter { it.value >= least || it.key in inUse }.entries.sortedByDescending { it.value }.take(MOST_PROPOSED).map { it.key }.toSet()
         return all.filter { it.tag in kept }
     }
 
@@ -212,8 +256,14 @@ object Agent {
 
     fun undo(context: Context) {
         Extras.dao(context).undoAgent()
+        lastFile(context).delete()
         state = State()
     }
+
+    private fun lastFile(context: Context) = File(context.filesDir, "agent_last.txt")
+
+    /** Photos and comics from the last run, for going through their tags. */
+    fun lastTagged(context: Context): List<String> = lastFile(context).takeIf { it.exists() }?.readLines().orEmpty().filter { it.isNotEmpty() && File(it).exists() }
 
     private const val PAGES = 6
     private const val PAGE = 300

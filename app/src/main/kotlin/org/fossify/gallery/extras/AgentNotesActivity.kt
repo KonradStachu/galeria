@@ -39,6 +39,7 @@ class AgentNotesActivity : ExtrasListActivity() {
     private lateinit var details: MyTextView
     private lateinit var progress: LinearProgressIndicator
     private lateinit var undo: MaterialButton
+    private lateinit var review: MaterialButton
     private lateinit var chips: ChipGroup
     private var shownReport: Agent.Report? = null
     private var lastPhase: Agent.Phase? = null
@@ -71,11 +72,16 @@ class AgentNotesActivity : ExtrasListActivity() {
                 }
             }
         }
+        review = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            setTextColor(getProperTextColor())
+            setText(R.string.agent_review)
+            setOnClickListener { startActivity(android.content.Intent(this@AgentNotesActivity, AgentReviewActivity::class.java)) }
+        }
         chips = ChipGroup(this)
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(margin, margin, margin, margin)
-            listOf(status, progress, details, chips, undo).forEach {
+            listOf(status, progress, details, chips, review, undo).forEach {
                 addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = margin })
             }
         }
@@ -136,6 +142,7 @@ class AgentNotesActivity : ExtrasListActivity() {
     private fun showDetails(state: Agent.State) {
         chips.removeAllViews()
         undo.beGone()
+        review.beGone()
         details.setTextColor(getProperTextColor())
         val report = state.report
         details.text = when {
@@ -152,10 +159,11 @@ class AgentNotesActivity : ExtrasListActivity() {
         if (state.isBusy) return
         load({
             val dao = Extras.dao(this)
-            dao.agentBefore().isNotEmpty() to dao.mainTags().toSet()
-        }) { (canUndo, main) ->
+            Triple(dao.agentBefore().isNotEmpty(), Agent.lastTagged(this).isNotEmpty(), dao.mainTags().toSet())
+        }) { (canUndo, canReview, main) ->
             if (Agent.state.isBusy) return@load
             undo.beVisibleIf(canUndo)
+            review.beVisibleIf(canReview)
             chips.removeAllViews()
             report?.top?.take(60)?.forEach { row ->
                 chips.addView(makeChip("${row.tag}  ${row.cnt}", if (row.tag in main) ChipLook.OFF else ChipLook.AGENT).apply {

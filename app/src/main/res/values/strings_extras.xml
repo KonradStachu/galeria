@@ -103,7 +103,7 @@
     <string name="order_newest">Newest first</string>
     <string name="tags_expand">Show tags</string>
     <string name="agent">AI agent</string>
-    <string name="agent_start">Tag photos</string>
+    <string name="agent_start">Tag the whole gallery</string>
     <string name="agent_stop">Stop</string>
     <string name="agent_ready">Ready to tag your photos</string>
     <string name="agent_preparing">Preparing…</string>
@@ -122,6 +122,13 @@
     <string name="agent_undo_question">Take off the tags from the last run? Your own tags stay.</string>
     <string name="agent_undone">Undone</string>
     <string name="stories_empty_here">No stories in this folder.</string>
+    <string name="agent_tag_these">Add AI tags</string>
+    <string name="agent_no_photos">There are no photos to tag here</string>
+    <string name="agent_is_busy">The agent is still working</string>
+    <string name="agent_started">The agent has started, you will see it in the notifications</string>
+    <string name="agent_review">Check the tags</string>
+    <string name="agent_review_help">Tap a wrong AI tag to take it off. A second tap adds it back as your own.</string>
+    <string name="agent_review_empty">Nothing to check</string>
     <plurals name="story_photos">
         <item quantity="one">%d photo</item>
         <item quantity="other">%d photos</item>
