@@ -3,49 +3,38 @@
     android:id="@+id/story_holder"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="?attr/selectableItemBackground"
-    android:gravity="center_vertical"
-    android:orientation="horizontal"
+    android:orientation="vertical"
     android:paddingStart="@dimen/activity_margin"
     android:paddingTop="@dimen/medium_margin"
-    android:paddingEnd="@dimen/small_margin"
     android:paddingBottom="@dimen/medium_margin">
 
-    <ImageView
-        android:id="@+id/story_cover"
-        android:layout_width="84dp"
-        android:layout_height="112dp"
-        android:background="@drawable/placeholder_square"
-        android:contentDescription="@null"
-        android:scaleType="centerCrop" />
-
     <LinearLayout
-        android:layout_width="0dp"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_weight="1"
-        android:orientation="vertical"
-        android:paddingHorizontal="@dimen/activity_margin">
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
-        <org.fossify.commons.views.MyTextView
-            android:id="@+id/story_name"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:textSize="@dimen/big_text_size"
-            android:textStyle="bold" />
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/story_photos"
+            android:layout_width="0dp"
+            android:layout_height="112dp"
+            android:layout_weight="1"
+            android:overScrollMode="never" />
 
-        <org.fossify.commons.views.MyTextView
-            android:id="@+id/story_count"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:alpha="0.8" />
+        <ImageView
+            android:id="@+id/story_menu"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/edit_story"
+            android:padding="12dp"
+            android:src="@drawable/ic_three_dots_vector" />
     </LinearLayout>
 
-    <ImageView
-        android:id="@+id/story_menu"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
-        android:background="?attr/selectableItemBackgroundBorderless"
-        android:contentDescription="@string/edit_story"
-        android:padding="12dp"
-        android:src="@drawable/ic_three_dots_vector" />
+    <org.fossify.commons.views.MyTextView
+        android:id="@+id/story_count"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:alpha="0.7"
+        android:paddingTop="4dp" />
 </LinearLayout>

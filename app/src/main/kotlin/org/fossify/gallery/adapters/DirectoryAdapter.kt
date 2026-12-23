@@ -202,12 +202,12 @@ class DirectoryAdapter(
             val arePhotos = getSelectedItems().all { Folders.effectiveKind(it) == Folders.PHOTOS }
             findItem(R.id.cab_shuffle).isVisible = isOneItemSelected && (selectedPaths.first() == FAVORITES || (isPlainFolder && arePhotos))
             findItem(R.id.cab_shuffle_order).isVisible = isPlainFolder && arePhotos
-            findItem(R.id.cab_folder_tags).isVisible = isPlainFolder && isOneItemSelected && arePhotos
+            val kind = getSelectedItems().firstOrNull()?.let(Folders::effectiveKind)
+            findItem(R.id.cab_folder_tags).isVisible = isPlainFolder && isOneItemSelected && (kind == Folders.PHOTOS || kind == Folders.PHOTO_SET)
             findItem(R.id.cab_folder_type).isVisible = isPlainFolder
             findItem(R.id.cab_comic_tags).isVisible = isComic
 
             checkHideBtnVisibility(this, selectedPaths)
-            checkPinBtnVisibility(this, selectedPaths)
         }
     }
 
@@ -221,8 +221,6 @@ class DirectoryAdapter(
             R.id.cab_move_to_bottom -> moveSelectedItemsToBottom()
             R.id.cab_properties -> showProperties()
             R.id.cab_rename -> renameDir()
-            R.id.cab_pin -> pinFolders(true)
-            R.id.cab_unpin -> pinFolders(false)
             R.id.cab_change_order -> changeOrder()
             R.id.cab_empty_recycle_bin -> tryEmptyRecycleBin(true)
             R.id.cab_empty_disable_recycle_bin -> emptyAndDisableRecycleBin()
@@ -278,12 +276,6 @@ class DirectoryAdapter(
     private fun checkHideBtnVisibility(menu: Menu, selectedPaths: ArrayList<String>) {
         menu.findItem(R.id.cab_unhide).isVisible =
             (!isRPlus() || isExternalStorageManager()) && selectedPaths.any { it.doesThisOrParentHaveNoMedia(HashMap(), null) }
-    }
-
-    private fun checkPinBtnVisibility(menu: Menu, selectedPaths: ArrayList<String>) {
-        val pinnedFolders = config.pinnedFolders
-        menu.findItem(R.id.cab_pin).isVisible = selectedPaths.any { !pinnedFolders.contains(it) }
-        menu.findItem(R.id.cab_unpin).isVisible = selectedPaths.any { pinnedFolders.contains(it) }
     }
 
     private fun moveSelectedItemsToTop() {
@@ -543,18 +535,6 @@ class DirectoryAdapter(
                 finishActMode()
             }
         }
-    }
-
-    private fun pinFolders(pin: Boolean) {
-        if (pin) {
-            config.addPinnedFolders(getSelectedPaths().toHashSet())
-        } else {
-            config.removePinnedFolders(getSelectedPaths().toHashSet())
-        }
-
-        currentDirectoriesHash = 0
-        pinnedFolders = config.pinnedFolders
-        listener?.recheckPinnedFolders()
     }
 
     private fun changeOrder() {

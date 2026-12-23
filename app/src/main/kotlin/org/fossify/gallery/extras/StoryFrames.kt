@@ -3,13 +3,12 @@ package org.fossify.gallery.extras
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.RectF
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import org.fossify.gallery.adapters.MediaAdapter
 import org.fossify.gallery.models.Medium
 
-/** Draws one outline around the neighbouring photos of a story, with its name in the first of them. */
+/** Draws one outline around the neighbouring photos of a story. */
 class StoryFrames(private val context: Context) : RecyclerView.ItemDecoration() {
     private val dp = context.resources.displayMetrics.density
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -17,13 +16,9 @@ class StoryFrames(private val context: Context) : RecyclerView.ItemDecoration() 
         strokeWidth = 3 * dp
         strokeCap = Paint.Cap.SQUARE
     }
-    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 12 * context.resources.displayMetrics.scaledDensity }
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private var owner = emptyMap<String, Int>()
-    private var groups = emptyList<Folders.StoryGroup>()
 
     fun update(paths: List<String>, stories: List<Folders.StoryGroup>) {
-        groups = stories
         owner = Folders.claim(paths, stories.map { it.paths })
     }
 
@@ -61,20 +56,7 @@ class StoryFrames(private val context: Context) : RecyclerView.ItemDecoration() 
             if (!isDown) canvas.drawLine(x1, bottom, x2, bottom, line)
             if (!isLeft) canvas.drawLine(left, y1, left, y2, line)
             if (!isRight) canvas.drawLine(right, y1, right, y2, line)
-
-            if (position == 0 || storyAt(position - 1) != story) drawName(canvas, groups[story].name, left, top, right - left, color)
         }
-    }
-
-    private fun drawName(canvas: Canvas, name: String, x: Float, y: Float, width: Float, color: Int) {
-        val pad = 6 * dp
-        val length = label.breakText(name, true, width - 2 * pad, null)
-        val text = if (length < name.length) name.take((length - 1).coerceAtLeast(1)) + "…" else name
-        val height = label.textSize + pad
-        fill.color = color
-        canvas.drawRect(RectF(x, y, x + label.measureText(text) + 2 * pad, y + height), fill)
-        label.color = if (android.graphics.Color.luminance(color) > 0.5f) 0xFF111111.toInt() else 0xFFFFFFFF.toInt()
-        canvas.drawText(text, x + pad, y + height - pad * 0.8f, label)
     }
 
     private companion object {

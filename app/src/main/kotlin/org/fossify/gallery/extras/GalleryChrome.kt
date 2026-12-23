@@ -42,6 +42,7 @@ fun applyDarkLook(context: Context) {
         config.showAll = false
         config.displayFileNames = false
         config.defaultFolder = ""
+        config.pinnedFolders = emptySet()
         config.filterMedia = getDefaultFileFilter()
         config.viewTypeFolders = VIEW_TYPE_GRID
         config.viewTypeFiles = VIEW_TYPE_GRID
@@ -127,14 +128,18 @@ class TitleBar(private val menu: MySearchMenu, private val goTo: (String) -> Uni
     }
 }
 
-fun GalleryBottomBarBinding.setup(activity: Activity, home: () -> Unit, scope: () -> String) {
+/** The first icon swaps between the folders and all photos with tags. */
+fun GalleryBottomBarBinding.setup(activity: Activity, isTagView: Boolean = false, swap: () -> Unit) {
     val color = activity.getProperTextColor()
     root.setBackgroundColor(activity.getProperBackgroundColor())
     barHome.applyColorFilter(color)
-    listOf(barFeed, barShuffle, barTags, barAgent).forEach { it.applyColorFilter(color.adjustAlpha(0.65f)) }
-    barHome.setOnClickListener { home() }
+    barHome.setImageResource(if (isTagView) R.drawable.ic_folders_vector else R.drawable.ic_photo_plain_vector)
+    val name = activity.getString(if (isTagView) R.string.view_folders else R.string.view_tags)
+    barHome.contentDescription = name
+    androidx.appcompat.widget.TooltipCompat.setTooltipText(barHome, name)
+    listOf(barFeed, barTags, barAgent).forEach { it.applyColorFilter(color.adjustAlpha(0.65f)) }
+    barHome.setOnClickListener { swap() }
     barFeed.setOnClickListener { activity.startActivity(android.content.Intent(activity, FeedActivity::class.java)) }
-    barShuffle.setOnClickListener { ShuffleActivity.start(activity, scope().takeUnless(Folders::isComicLoaded).orEmpty()) }
     barAgent.setOnClickListener { activity.startActivity(android.content.Intent(activity, AgentNotesActivity::class.java)) }
     barTags.setOnClickListener { activity.startActivity(android.content.Intent(activity, TagManagerActivity::class.java)) }
 }

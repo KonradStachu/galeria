@@ -22,7 +22,7 @@ import java.io.File
 
 /** Moves chosen photos into a new folder of a comic set, as pages numbered from 1. */
 class AddComicActivity : StoryEditActivity() {
-    override val nameHint = R.string.comic_name
+    override val nameHint: Int? = R.string.comic_name
     override val hintText = R.string.comic_hint
     override val buttonText = R.string.add_comic
 

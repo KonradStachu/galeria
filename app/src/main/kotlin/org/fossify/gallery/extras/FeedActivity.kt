@@ -9,6 +9,7 @@ import androidx.exifinterface.media.ExifInterface
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.PagerSnapHelper
 import androidx.recyclerview.widget.RecyclerView
+import org.fossify.commons.extensions.adjustAlpha
 import org.fossify.commons.extensions.applyColorFilter
 import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.getFilenameFromPath
@@ -213,15 +214,17 @@ class FeedActivity : ExtrasListActivity() {
             val post = posts[position]
             val unit = post.item.unit
             val color = getProperTextColor()
-            val caption = unit.title ?: post.description
-            feedTitle.text = caption
-            feedHeader.beVisibleIf(caption.isNotEmpty())
+            feedTitle.text = post.description
+            feedHeader.beVisibleIf(post.description.isNotEmpty() || unit.isStory)
             feedTitle.setTextColor(color)
             feedPosition.setTextColor(color)
             feedTags.applyColorFilter(color)
             feedLess.applyColorFilter(color)
             val width = binding.extrasList.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
-            feedPages.layoutParams = feedPages.layoutParams.apply { height = (width * post.ratio.coerceIn(0.5f, 1.35f)).toInt() }
+            // the whole photo with its buttons fits on the screen, a very tall one just gets narrower
+            val most = (binding.extrasList.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels) * 0.8f
+            feedPages.layoutParams = feedPages.layoutParams.apply { height = (width * post.ratio).coerceIn(width * 0.2f, most).toInt() }
+            feedLine.setBackgroundColor(color.adjustAlpha(0.14f))
             feedPages.adapter = PhotosAdapter(post)
             if (post.page > 0) feedPages.scrollToPosition(post.page)
             holder.showLiked(post.liked)
@@ -256,10 +259,8 @@ class FeedActivity : ExtrasListActivity() {
         })
 
         override fun onBindViewHolder(holder: PhotoHolder, position: Int) {
-            val isStory = post.item.unit.isStory
-            // photos in a story differ in shape, so show each of them whole
-            holder.image.scaleType = if (isStory) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
-            holder.image.contentDescription = post.item.unit.title ?: post.item.folder.getFilenameFromPath()
+            holder.image.scaleType = ImageView.ScaleType.FIT_CENTER
+            holder.image.contentDescription = post.item.folder.getFilenameFromPath()
             holder.image.showPhoto(post.item.unit.paths[position])
             holder.image.setOnClickListener { openPost(post) }
         }

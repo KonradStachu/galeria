@@ -418,7 +418,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         updateTitle()
         val isPicking = mIsGetImageIntent || mIsGetVideoIntent || mIsGetAnyIntent || isSetWallpaperIntent()
         binding.bottomBar.root.beVisibleIf(!isPicking && mPath != RECYCLE_BIN)
-        binding.bottomBar.setup(this, home = { goTo("") }, scope = { if (mShowAll) "" else mPath })
+        binding.bottomBar.setup(this) { TagsActivity.start(this) }
     }
 
     private fun updateTitle() {

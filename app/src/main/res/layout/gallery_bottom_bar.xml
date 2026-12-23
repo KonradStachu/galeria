@@ -10,10 +10,9 @@
         android:layout_height="match_parent"
         android:layout_weight="1"
         android:background="?attr/selectableItemBackgroundBorderless"
-        android:contentDescription="@string/photos_home"
+        android:contentDescription="@string/view_tags"
         android:padding="16dp"
-        android:src="@drawable/ic_photo_plain_vector"
-        android:tooltipText="@string/photos_home" />
+        android:src="@drawable/ic_photo_plain_vector" />
 
     <ImageView
         android:id="@+id/bar_feed"
@@ -25,17 +24,6 @@
         android:padding="16dp"
         android:src="@drawable/ic_heart_outline_vector"
         android:tooltipText="@string/feed" />
-
-    <ImageView
-        android:id="@+id/bar_shuffle"
-        android:layout_width="0dp"
-        android:layout_height="match_parent"
-        android:layout_weight="1"
-        android:background="?attr/selectableItemBackgroundBorderless"
-        android:contentDescription="@string/shuffle_photos"
-        android:padding="16dp"
-        android:src="@drawable/ic_shuffle_vector"
-        android:tooltipText="@string/shuffle_photos" />
 
     <ImageView
         android:id="@+id/bar_tags"

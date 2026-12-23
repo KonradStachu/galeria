@@ -61,7 +61,9 @@ class RandomActivity : SimpleActivity() {
         setupEdgeToEdge(padTopSystem = listOf(binding.randomTop), padBottomSystem = listOf(binding.randomBottom))
         WindowCompat.getInsetsController(window, binding.root).apply {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            hide(WindowInsetsCompat.Type.systemBars())
+            // back, home and recent apps stay on the screen
+            hide(WindowInsetsCompat.Type.statusBars())
+            isAppearanceLightNavigationBars = false
         }
         listOf(binding.randomBack, binding.randomAuto, binding.randomLike, binding.randomTags, binding.randomStory)
             .forEach { it.applyColorFilter(Color.WHITE) }
@@ -95,11 +97,7 @@ class RandomActivity : SimpleActivity() {
                     paths.map { PlayUnit("p:$it", null, listOf(it)) }
                 }
 
-                else -> Extras.playUnits(
-                    this, folder.orEmpty(),
-                    intent.getStringArrayListExtra(INCLUDE).orEmpty().toSet(), intent.getStringArrayListExtra(EXCLUDE).orEmpty().toSet(),
-                    intent.getStringArrayListExtra(FOLDERS).orEmpty().toSet()
-                )
+                else -> Extras.playUnits(this, folder.orEmpty())
             }
         }) { units -> begin(units.filter { it.paths.isNotEmpty() }, isRandom = storyId == null && (paths == null || intent.getBooleanExtra(SHUFFLE, false))) }
     }
@@ -149,7 +147,7 @@ class RandomActivity : SimpleActivity() {
 
         val unit = page.unit
         binding.randomTitle.text = if (unit.isStory) {
-            "${unit.title}  ${page.index + 1}/${unit.paths.size}"
+            "${page.index + 1}/${unit.paths.size}"
         } else {
             page.path.getParentPath().getFilenameFromPath()
         }
@@ -334,25 +332,12 @@ class RandomActivity : SimpleActivity() {
         private const val PATHS = "paths"
         private const val START_AT = "start_at"
         private const val SHUFFLE = "shuffle"
-        private const val INCLUDE = "include"
-        private const val EXCLUDE = "exclude"
-        private const val FOLDERS = "folders"
         private const val MAX_SIDE = 2560
         private const val BARS_TIME = 3000L
         const val LIKED_COLOR = 0xFFFF4D5E.toInt()
 
         fun startRandom(context: Context, folder: String) =
             context.startActivity(Intent(context, RandomActivity::class.java).putExtra(SCOPE_FOLDER, folder))
-
-        /** Photos with every tag from [include] and none from [exclude]. Stories play whole. */
-        fun startTags(context: Context, folder: String, include: Collection<String>, exclude: Collection<String> = emptyList()) =
-            context.startActivity(
-                Intent(context, RandomActivity::class.java).putExtra(SCOPE_FOLDER, folder)
-                    .putStringArrayListExtra(INCLUDE, ArrayList(include)).putStringArrayListExtra(EXCLUDE, ArrayList(exclude))
-            )
-
-        fun startFolders(context: Context, folders: Collection<String>) =
-            context.startActivity(Intent(context, RandomActivity::class.java).putStringArrayListExtra(FOLDERS, ArrayList(folders)))
 
         fun startStory(context: Context, id: String) =
             context.startActivity(Intent(context, RandomActivity::class.java).putExtra(STORY_ID, id))

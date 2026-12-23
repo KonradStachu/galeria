@@ -371,7 +371,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
         updateTitle()
         binding.bottomBar.root.beVisibleIf(!mIsThirdPartyIntent)
-        binding.bottomBar.setup(this, home = { goTo("") }, scope = { mCurrentPathPrefix })
+        binding.bottomBar.setup(this) { TagsActivity.start(this) }
     }
 
     override fun onPause() {
@@ -1515,15 +1515,22 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private fun selectRequestedFolder() {
         val path = intent.getStringExtra(SELECT_FOLDER) ?: return
         intent.removeExtra(SELECT_FOLDER)
-        binding.directoriesGrid.post {
-            val adapter = getRecyclerAdapter() ?: return@post
-            val position = adapter.dirs.indexOfFirst { it.path == path }
-            if (position != -1) {
-                binding.directoriesGrid.scrollToPosition(position)
-                // the menu opens only from the folder itself, once it is on the screen
-                binding.directoriesGrid.post {
-                    binding.directoriesGrid.findViewHolderForAdapterPosition(position)?.itemView?.performLongClick()
-                }
+        holdFolder(path, 20)
+    }
+
+    /** The list can be sorted again at any moment, so the folder is looked up by its path right before it is held. */
+    private fun holdFolder(path: String, attempts: Int) {
+        if (attempts == 0 || isDestroyed) return
+        val grid = binding.directoriesGrid
+        grid.post {
+            val dirs = getRecyclerAdapter()?.dirs.orEmpty()
+            val holder = (0 until grid.childCount).map { grid.getChildViewHolder(grid.getChildAt(it)) }
+                .firstOrNull { dirs.getOrNull(it.bindingAdapterPosition)?.path == path }
+            if (holder != null && !grid.hasPendingAdapterUpdates()) {
+                holder.itemView.performLongClick()
+            } else {
+                dirs.indexOfFirst { it.path == path }.takeIf { it != -1 }?.let(grid::scrollToPosition)
+                grid.postDelayed({ holdFolder(path, attempts - 1) }, 50)
             }
         }
     }

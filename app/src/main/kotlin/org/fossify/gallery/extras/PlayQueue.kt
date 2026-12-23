@@ -21,6 +21,14 @@ fun buildUnits(scope: List<String>, stories: List<ResolvedStory>): List<PlayUnit
         scope.distinct().filterNot(taken::contains).map { PlayUnit("p:$it", null, listOf(it)) }
 }
 
+/** A stable random order: the same [seed] always puts the same photo in the same place, also after others are deleted. */
+fun shuffleKey(path: String, seed: Long): Long {
+    var x = path.hashCode().toLong() * -0x61c8864680b583ebL + seed
+    x = (x xor (x ushr 30)) * -0x40a7b892e31b1a47L
+    x = (x xor (x ushr 27)) * -0x6b2fb644ecceee15L
+    return x xor (x ushr 31)
+}
+
 /** Draws every unit once before anything repeats, and never the same one twice in a row. */
 class RandomBag(private val units: List<PlayUnit>, private val random: Random = Random.Default) {
     private val left = ArrayList<PlayUnit>()

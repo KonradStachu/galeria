@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <item name="gallery_title" type="id" />
-    <item name="shuffle_input" type="id" />
+    <item name="story_name" type="id" />
+    <item name="tags_field" type="id" />
+    <item name="tags_arrow" type="id" />
 </resources>

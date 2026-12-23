@@ -4,204 +4,397 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
+import androidx.activity.OnBackPressedCallback
+import androidx.core.widget.doAfterTextChanged
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
+import org.fossify.commons.extensions.applyColorFilter
+import org.fossify.commons.extensions.beGone
 import org.fossify.commons.extensions.beVisible
 import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.deleteFiles
-import org.fossify.commons.extensions.getFilenameFromPath
+import org.fossify.commons.extensions.getProperBackgroundColor
+import org.fossify.commons.extensions.getProperPrimaryColor
+import org.fossify.commons.extensions.getProperTextColor
+import org.fossify.commons.extensions.hideKeyboard
 import org.fossify.commons.extensions.recycleBinPath
 import org.fossify.commons.extensions.toast
 import org.fossify.commons.models.FileDirItem
+import org.fossify.commons.views.MyEditText
 import org.fossify.commons.views.MyGridLayoutManager
 import org.fossify.commons.views.MyTextView
 import org.fossify.gallery.R
+import org.fossify.gallery.activities.MediaActivity
+import org.fossify.gallery.activities.ViewPagerActivity
 import org.fossify.gallery.adapters.MediaAdapter
+import org.fossify.gallery.databinding.GalleryBottomBarBinding
+import org.fossify.gallery.databinding.TagsGridBinding
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extensions.deleteDBPath
 import org.fossify.gallery.extensions.movePathsInRecycleBin
+import org.fossify.gallery.helpers.DIRECTORY
+import org.fossify.gallery.helpers.GridSpacingItemDecoration
+import org.fossify.gallery.helpers.PATH
 import org.fossify.gallery.interfaces.MediaOperationsListener
 import org.fossify.gallery.models.Directory
 import org.fossify.gallery.models.Medium
 import org.fossify.gallery.models.ThumbnailFolders
 import org.fossify.gallery.models.ThumbnailItem
-import org.fossify.commons.helpers.VIEW_TYPE_GRID
 
-/** Every photo with the chosen tags, no matter which folder it is in. */
+/** All photos from every folder, narrowed down with tags. The other face of the gallery next to the folders. */
 class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
     private val include = LinkedHashSet<String>()
     private val exclude = LinkedHashSet<String>()
-    private var folder = ""
-    private var isLimitedToFolder = false
+    private var seed = 0L
+    private var isExpanded = false
+    private var isFromFeed = false
+
     private var media = emptyList<Medium>()
     private var tagsByPath = emptyMap<String, Set<String>>()
-    private var results = emptyList<Medium>()
+    private var groups = emptyList<Folders.StoryGroup>()
+    private var mainTags = emptySet<String>()
     private var comics = emptyList<Comic>()
-    private var foundComics = emptyList<Comic>()
+    private var results = emptyList<Medium>()
     private var areComicsExpanded = false
-    private lateinit var chips: ChipGroup
-    private lateinit var hint: MyTextView
+    private var isLoaded = false
+
+    private val gridBinding by lazy { TagsGridBinding.inflate(layoutInflater) }
+    private val grid get() = gridBinding.tagsGrid
+    private val frames by lazy { StoryFrames(this) }
+    private lateinit var input: MyEditText
+    private lateinit var arrow: ImageView
+    private lateinit var chosen: ChipGroup
+    private lateinit var panel: ScrollView
+    private lateinit var panelContent: LinearLayout
+
+    private val collapseOnBack = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = expand(false)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        folder = intent.getStringExtra(SCOPE_FOLDER).orEmpty()
-        isLimitedToFolder = savedInstanceState?.getBoolean(LIMITED) ?: (folder.isNotEmpty() && intent.getStringExtra(TAG) == null)
-        intent.getStringExtra(TAG)?.let(include::add)
+        isFromFeed = intent.getStringExtra(TAG) != null
+        intent.getStringExtra(TAG)?.takeIf { savedInstanceState == null }?.let(include::add)
         savedInstanceState?.getStringArrayList(INCLUDE)?.let(include::addAll)
         savedInstanceState?.getStringArrayList(EXCLUDE)?.let(exclude::addAll)
+        seed = savedInstanceState?.getLong(SEED) ?: 0L
 
-        binding.extrasToolbar.setTitle(R.string.tags_filter)
+        binding.extrasToolbar.setTitle(R.string.photos_home)
         binding.extrasToolbar.inflateMenu(R.menu.menu_tag_results)
         binding.extrasToolbar.setOnMenuItemClickListener {
-            if (it.itemId == R.id.shuffle) {
-                if (results.isEmpty()) {
-                    toast(R.string.nothing_to_shuffle)
-                } else {
-                    RandomActivity.startTags(this, if (isLimitedToFolder) folder else "", include, exclude)
+            when (it.itemId) {
+                R.id.shuffle -> reorder(System.nanoTime() or 1L)
+                R.id.order_newest -> reorder(0L)
+                else -> {
+                    include.clear()
+                    exclude.clear()
+                    show()
                 }
-            } else {
-                include.clear()
-                exclude.clear()
-                show()
             }
             true
         }
 
-        val margin = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.activity_margin)
-        hint = MyTextView(this).apply { setText(R.string.tags_hint) }
-        chips = ChipGroup(this)
-        val params = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        params.setMargins(margin, 0, margin, margin / 2)
-        binding.extrasHeader.addView(hint, params)
-        // a long list of tags scrolls inside a third of the screen, photos keep the rest
-        val scroll = object : android.widget.ScrollView(this) {
-            override fun onMeasure(width: Int, height: Int) =
-                super.onMeasure(width, MeasureSpec.makeMeasureSpec(resources.displayMetrics.heightPixels / 3, MeasureSpec.AT_MOST))
+        setupPanel()
+        binding.extrasList.beGone()
+        (binding.extrasList.parent as FrameLayout).addView(gridBinding.root, 0)
+        grid.addItemDecoration(frames)
+        grid.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrollStateChanged(list: RecyclerView, state: Int) {
+                // the photos need the room now
+                if (state == RecyclerView.SCROLL_STATE_DRAGGING) expand(false)
+            }
+        })
+        if (!isFromFeed) {
+            GalleryBottomBarBinding.inflate(layoutInflater, binding.extrasHolder, true).setup(this, isTagView = true) { finish() }
         }
-        scroll.addView(chips)
-        binding.extrasHeader.addView(scroll, LinearLayout.LayoutParams(params))
+        onBackPressedDispatcher.addCallback(this, collapseOnBack)
+    }
+
+    private fun setupPanel() {
+        val margin = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.activity_margin)
+        val wide = { LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT) }
+        input = MyEditText(this).apply {
+            id = R.id.tags_field
+            setHint(R.string.tags_field)
+            setSingleLine()
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            setOnFocusChangeListener { _, hasFocus -> if (hasFocus) expand(true) }
+            setOnClickListener { expand(true) }
+            doAfterTextChanged { if (isExpanded) showPanel() else if (it?.isNotEmpty() == true) expand(true) }
+            setOnEditorActionListener { _, _, _ ->
+                hideKeyboard()
+                true
+            }
+        }
+        arrow = ImageView(this).apply {
+            id = R.id.tags_arrow
+            setImageResource(R.drawable.ic_expand_plain_vector)
+            contentDescription = getString(R.string.tags_expand)
+            setPadding(margin * 3 / 4, margin * 3 / 4, margin * 3 / 4, margin * 3 / 4)
+            setOnClickListener { expand(!isExpanded) }
+        }
+        val size = (48 * resources.displayMetrics.density).toInt()
+        val row = LinearLayout(this).apply {
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(arrow, LinearLayout.LayoutParams(size, size))
+        }
+        chosen = ChipGroup(this).apply { beGone() }
+        panelContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        panel = object : ScrollView(this) {
+            override fun onMeasure(width: Int, height: Int) =
+                super.onMeasure(width, MeasureSpec.makeMeasureSpec(resources.displayMetrics.heightPixels * 2 / 5, MeasureSpec.AT_MOST))
+        }
+        panel.addView(panelContent)
+        panel.beGone()
+        with(binding.extrasHeader) {
+            // without this the field takes the focus, and the keyboard, at once
+            isFocusableInTouchMode = true
+            addView(row, wide().apply { setMargins(margin, 0, margin / 4, 0) })
+            addView(chosen, wide().apply { setMargins(margin, 0, margin, margin / 4) })
+            addView(panel, wide().apply { setMargins(margin, 0, margin, margin / 2) })
+            beVisible()
+            requestFocus()
+        }
     }
 
     override fun onResume() {
         super.onResume()
+        if (!isFromFeed) binding.extrasToolbar.navigationIcon = null
+        input.setColors(getProperTextColor(), getProperPrimaryColor(), getProperBackgroundColor())
+        arrow.applyColorFilter(getProperTextColor())
         reload()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putBoolean(LIMITED, isLimitedToFolder)
         outState.putStringArrayList(INCLUDE, ArrayList(include))
         outState.putStringArrayList(EXCLUDE, ArrayList(exclude))
+        outState.putLong(SEED, seed)
     }
 
-    private fun reload() = load({
-        val found = (Extras.visibleMedia(this, withVideos = true) + if (folder.isEmpty()) emptyList() else Extras.visibleMedia(this, folder, true))
-            .distinctBy { it.path }
-        val withComics = Extras.comics(this)
-        val tagged = Extras.tagsOf(this, found.map { it.path } + withComics.map { it.path })
-        Triple(found, withComics, tagged.mapValues { entry -> entry.value.map { it.tag }.toSet() })
-    }) { (found, withComics, tags) ->
-        comics = withComics
-        media = found.sortedByDescending { it.modified }
-        tagsByPath = tags
+    /** With thousands of photos their tags take a moment, so the photos themselves come first. */
+    private fun reload() {
+        load({ Extras.visibleMedia(this, withVideos = true).sortedByDescending { it.modified } }) { found ->
+            media = found
+            if (!isLoaded && include.isEmpty() && exclude.isEmpty()) show()
+            load({
+                val withComics = Extras.comics(this)
+                val own = Extras.tagsOf(this, found.map { it.path } + withComics.map { it.path })
+                    .mapValues { entry -> entry.value.mapTo(HashSet()) { it.tag } as Set<String> }
+                val stories = Folders.storyGroups(this)
+                Loaded(withComics, stories, withStories(own, found, stories), Extras.dao(this).mainTags().toSet())
+            }) {
+                comics = it.comics
+                groups = it.groups
+                tagsByPath = it.tags
+                mainTags = it.main
+                isLoaded = true
+                show()
+            }
+        }
+    }
+
+    private class Loaded(val comics: List<Comic>, val groups: List<Folders.StoryGroup>, val tags: Map<String, Set<String>>, val main: Set<String>)
+
+    /** A story is one whole: every photo in it answers to the tags of all of them. */
+    private fun withStories(own: Map<String, Set<String>>, media: List<Medium>, stories: List<Folders.StoryGroup>): Map<String, Set<String>> {
+        val hearts = media.filter { it.isFavorite }.mapTo(HashSet()) { it.path }
+        val owner = Folders.claim(media.map { it.path }, stories.map { it.paths })
+        val shared = owner.entries.groupBy({ it.value }, { it.key }).mapValues { (_, paths) -> marked(paths, own, hearts) }
+        return own.mapValues { (path, _) -> owner[path]?.let(shared::get) ?: marked(listOf(path), own, hearts) }
+    }
+
+    private fun marked(paths: List<String>, own: Map<String, Set<String>>, hearts: Set<String>): Set<String> {
+        val tags = paths.flatMapTo(HashSet()) { own[it].orEmpty() }
+        if (tags.isEmpty()) tags.add(NO_TAGS)
+        if (paths.any(hearts::contains)) tags.add(HEARTS)
+        return tags
+    }
+
+    private fun reorder(newSeed: Long) {
+        seed = newSeed
         show()
+        grid.scrollToPosition(0)
     }
 
     private fun show() {
-        val inFolder = media.filter { !isLimitedToFolder || with(FolderTree) { it.path.isInside(folder) } }
-        val counts = HashMap<String, Int>()
-        val comicsHere = comics.filter { !isLimitedToFolder || with(FolderTree) { it.path.isInside(folder) } }
-        (inFolder.map { it.path } + comicsHere.map { it.path }).forEach { path ->
-            tagsByPath[path].orEmpty().forEach { counts[it] = (counts[it] ?: 0) + 1 }
-        }
-        // a chosen tag whose last photo is gone must stay visible, otherwise it could not be turned off
-        (include + exclude).forEach { counts.putIfAbsent(it, 0) }
-
-        chips.removeAllViews()
-        if (folder.isNotEmpty()) {
-            val label = if (isLimitedToFolder) getString(R.string.tags_scope_here, folder.getFilenameFromPath()) else getString(R.string.tags_scope_all)
-            chips.addView(makeChip(label, ChipLook.AGENT).apply {
-                setOnClickListener {
-                    isLimitedToFolder = !isLimitedToFolder
-                    show()
-                }
-            })
-        }
-        counts.entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key }).forEach { (tag, count) ->
-            val look = if (tag in include) ChipLook.ON else if (tag in exclude) ChipLook.EXCLUDED else ChipLook.OFF
-            val label = if (tag in exclude) "✕ $tag" else "$tag  $count"
-            chips.addView(makeChip(label, look).apply {
-                setOnClickListener {
-                    when (tag) {
-                        in include -> { include.remove(tag); exclude.add(tag) }
-                        in exclude -> exclude.remove(tag)
-                        else -> include.add(tag)
-                    }
-                    show()
-                }
-            })
-        }
-
-        val hasTags = counts.isNotEmpty()
-        binding.extrasHeader.beVisibleIf(hasTags || folder.isNotEmpty())
-        hint.beVisibleIf(hasTags)
-        results = if (include.isEmpty() && exclude.isEmpty()) {
-            inFolder.filter { tagsByPath[it.path].orEmpty().isNotEmpty() }
-        } else {
-            inFolder.filter { matchesTags(tagsByPath[it.path].orEmpty(), include, exclude) }
-        }
-        foundComics = comicsHere.filter {
-            val tags = tagsByPath[it.path].orEmpty()
-            tags.isNotEmpty() && matchesTags(tags, include, exclude)
-        }
-        binding.extrasPlaceholder.setText(if (hasTags) R.string.tags_no_results else R.string.tags_empty)
-        binding.extrasPlaceholder.beVisibleIf(results.isEmpty() && foundComics.isEmpty())
+        val ordered = if (seed == 0L) media else media.sortedBy { shuffleKey(it.path, seed) }
+        val found = if (include.isEmpty() && exclude.isEmpty()) ordered else ordered.filter { matchesTags(tagsByPath[it.path].orEmpty(), include, exclude) }
+        val byPath = found.associateBy { it.path }
+        results = Folders.gather(found.map { it.path }, groups.map { it.paths }).map(byPath::getValue)
+        frames.update(results.map { it.path }, groups)
+        binding.extrasToolbar.subtitle = null
+        binding.extrasToolbar.title = "${getString(R.string.photos_home)}  ${results.size}"
+        binding.extrasToolbar.menu.findItem(R.id.order_newest).isVisible = seed != 0L
+        binding.extrasToolbar.menu.findItem(R.id.clear_tags).isVisible = include.isNotEmpty() || exclude.isNotEmpty()
+        binding.extrasPlaceholder.setText(R.string.tags_no_results)
+        binding.extrasPlaceholder.beVisibleIf(isLoaded && results.isEmpty() && foundComics().isEmpty())
+        showChosen()
+        if (isExpanded) showPanel()
         showGrid()
+    }
+
+    // ---- tags ----
+
+    private fun expand(value: Boolean) {
+        if (isExpanded == value) return
+        isExpanded = value
+        collapseOnBack.isEnabled = value
+        arrow.animate().rotation(if (value) 180f else 0f).setDuration(150).start()
+        panel.beVisibleIf(value)
+        if (value) {
+            showPanel()
+        } else {
+            input.setText("")
+            input.clearFocus()
+            hideKeyboard()
+        }
+        showChosen()
+    }
+
+    private fun label(tag: String) = when (tag) {
+        NO_TAGS -> getString(R.string.tag_none)
+        HEARTS -> "♥ ${getString(R.string.tag_hearts)}"
+        else -> tag
+    }
+
+    private fun tagChip(tag: String, count: Int): Chip {
+        val look = if (tag in include) ChipLook.ON else if (tag in exclude) ChipLook.EXCLUDED else ChipLook.OFF
+        return makeChip(if (tag in exclude) "✕ ${label(tag)}" else "${label(tag)}  $count", look).apply {
+            setOnClickListener {
+                when (tag) {
+                    in include -> {
+                        include.remove(tag)
+                        exclude.add(tag)
+                    }
+                    in exclude -> exclude.remove(tag)
+                    else -> include.add(tag)
+                }
+                show()
+                grid.scrollToPosition(0)
+            }
+        }
+    }
+
+    private fun countTags(): Map<String, Int> {
+        val counts = HashMap<String, Int>()
+        media.forEach { photo -> tagsByPath[photo.path].orEmpty().forEach { counts[it] = (counts[it] ?: 0) + 1 } }
+        return counts
+    }
+
+    /** With the panel closed only the tags in use are shown. */
+    private fun showChosen() {
+        chosen.removeAllViews()
+        val used = include + exclude
+        chosen.beVisibleIf(!isExpanded && used.isNotEmpty())
+        if (isExpanded || used.isEmpty()) return
+        val counts = countTags()
+        used.forEach { chosen.addView(tagChip(it, counts[it] ?: 0)) }
+    }
+
+    private fun showPanel() {
+        val counts = countTags()
+        val typed = cleanTag(input.text.toString())
+        // a chosen tag whose last photo is gone must stay visible, otherwise it could not be turned off
+        val all = (counts.keys + include + exclude).filter { it != NO_TAGS && it != HEARTS }
+            .filter { typed.isEmpty() || it.contains(typed) || it in include || it in exclude }
+            .sortedWith(compareByDescending<String> { counts[it] ?: 0 }.thenBy { it })
+        val (mine, agents) = all.partition { it in mainTags || it !in counts }
+
+        val scroll = panel.scrollY
+        panelContent.removeAllViews()
+        panelContent.addView(MyTextView(this).apply {
+            setText(R.string.tags_help)
+            alpha = 0.7f
+        })
+        if (typed.isEmpty()) section(null, listOf(HEARTS, NO_TAGS).filter { it in counts }.map { tagChip(it, counts[it] ?: 0) })
+        section(if (agents.isEmpty()) null else R.string.tags_mine, mine.take(MAX_CHIPS).map { tagChip(it, counts[it] ?: 0) })
+        section(R.string.tags_agent, agents.take(MAX_CHIPS).map { tag ->
+            tagChip(tag, counts[tag] ?: 0).apply {
+                setCloseIconResource(org.fossify.commons.R.drawable.ic_plus_vector)
+                isCloseIconVisible = true
+                closeIconTint = textColors
+                closeIconContentDescription = getString(R.string.tag_make_main)
+                setOnCloseIconClickListener { makeMain(tag) }
+            }
+        })
+        panel.post { panel.scrollTo(0, scroll) }
+    }
+
+    private fun section(title: Int?, items: List<Chip>) {
+        if (items.isEmpty()) return
+        if (title != null) panelContent.addView(MyTextView(this).apply {
+            setText(title)
+            setTextColor(getProperTextColor())
+            setPadding(0, (10 * resources.displayMetrics.density).toInt(), 0, 0)
+        })
+        panelContent.addView(ChipGroup(this).apply { items.forEach(::addView) })
+    }
+
+    private fun makeMain(tag: String) = load({ Extras.dao(this).addMainTags(listOf(MainTag(tag))) }) {
+        mainTags = mainTags + tag
+        toast(getString(R.string.tag_made_main, tag))
+        showPanel()
+    }
+
+    // ---- photos ----
+
+    /** Comics live in the folders, here they only answer to a chosen tag. */
+    private fun foundComics() = if (include.none { it != NO_TAGS && it != HEARTS }) emptyList() else comics.filter {
+        matchesTags(tagsByPath[it.path].orEmpty(), include, exclude)
     }
 
     private fun showGrid() {
         val items = ArrayList<ThumbnailItem>()
-        if (foundComics.isNotEmpty()) {
+        val found = foundComics()
+        if (found.isNotEmpty()) {
             // a comic is one cover here, its pages are not mixed with photos
-            items.add(ThumbnailFolders(foundComics.map { comic ->
+            items.add(ThumbnailFolders(found.map { comic ->
                 Directory(null, comic.path, comic.pages[0].path, comic.name, comic.pages.size, 0, 0, 0, 0, 0, "")
             }, areComicsExpanded))
         }
         items.addAll(results)
-        val current = binding.extrasList.adapter as? MediaAdapter
+        updateMediaGridDecoration(items)
+        (0 until grid.itemDecorationCount).map(grid::getItemDecorationAt).filterIsInstance<GridSpacingItemDecoration>().forEach(grid::removeItemDecoration)
+        grid.addItemDecoration(GridSpacingItemDecoration(
+            spanCount = config.mediaColumnCnt, spacing = config.thumbnailSpacing, isScrollingHorizontally = false,
+            addSideSpacing = config.fileRoundedCorners, items = items, useGridPosition = items.firstOrNull() is ThumbnailFolders
+        ))
+        val current = grid.adapter as? MediaAdapter
         if (current != null) {
             current.updateMedia(items)
+            grid.invalidateItemDecorations()
             return
         }
 
-        val isGrid = config.getFolderViewType("") == VIEW_TYPE_GRID
-        val adapter = MediaAdapter(this, items, this, false, false, "", binding.extrasList) { item ->
+        val adapter = MediaAdapter(this, items, this, false, false, "", grid) { item ->
             if (item is Medium) openItem(item)
         }
-        adapter.onFolderClick = {
-            startActivity(
-                Intent(this, org.fossify.gallery.activities.MediaActivity::class.java).putExtra(org.fossify.gallery.helpers.DIRECTORY, it.path)
-            )
-        }
+        adapter.onFolderClick = { startActivity(Intent(this, MediaActivity::class.java).putExtra(DIRECTORY, it.path)) }
         adapter.onFoldersToggle = {
             areComicsExpanded = !areComicsExpanded
             showGrid()
         }
-        val columns = if (isGrid) config.mediaColumnCnt else 1
-        binding.extrasList.layoutManager = MyGridLayoutManager(this, columns).apply {
-            spanSizeLookup = object : androidx.recyclerview.widget.GridLayoutManager.SpanSizeLookup() {
+        val columns = config.mediaColumnCnt
+        grid.layoutManager = MyGridLayoutManager(this, columns).apply {
+            spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
                 override fun getSpanSize(position: Int) = if (adapter.isFullWidth(position)) columns else 1
             }
         }
-        binding.extrasList.adapter = adapter
+        grid.adapter = adapter
     }
 
     private fun openItem(item: Medium) {
         if (item.isVideo()) {
-            startActivity(
-                Intent(this, org.fossify.gallery.activities.ViewPagerActivity::class.java)
-                    .putExtra(org.fossify.gallery.helpers.PATH, item.path)
-            )
+            startActivity(Intent(this, ViewPagerActivity::class.java).putExtra(PATH, item.path))
             return
         }
         val photos = results.filter { !it.isVideo() }.map { it.path }
@@ -218,16 +411,23 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
 
     override fun selectedPaths(paths: ArrayList<String>) {}
 
-    override fun updateMediaGridDecoration(media: ArrayList<ThumbnailItem>) {}
+    override fun updateMediaGridDecoration(media: ArrayList<ThumbnailItem>) {
+        var position = 0
+        media.forEach { if (it is Medium) it.gridPosition = position++ }
+    }
 
     companion object {
         private const val TAG = "tag"
-        private const val LIMITED = "limited"
         private const val INCLUDE = "include"
         private const val EXCLUDE = "exclude"
+        private const val SEED = "seed"
+        private const val MAX_CHIPS = 150
 
-        fun start(context: Context, folder: String = "", tag: String? = null) =
-            context.startActivity(Intent(context, TagsActivity::class.java).putExtra(SCOPE_FOLDER, folder).putExtra(TAG, tag))
+        // real tags never contain a colon at the start
+        private const val NO_TAGS = ":none"
+        private const val HEARTS = ":hearts"
+
+        fun start(context: Context, tag: String? = null) = context.startActivity(Intent(context, TagsActivity::class.java).putExtra(TAG, tag))
     }
 }
 

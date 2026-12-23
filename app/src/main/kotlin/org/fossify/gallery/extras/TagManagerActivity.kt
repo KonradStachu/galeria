@@ -18,9 +18,9 @@ import org.fossify.commons.views.MyEditText
 import org.fossify.gallery.R
 import org.fossify.gallery.databinding.ItemTagBinding
 
-/** Every tag with its number of photos. A liked tag comes first when shuffling and shows up more often in the feed. */
+/** Every tag with its number of photos, own ones before those of the agent. A liked tag comes first when shuffling and shows up more often in the feed. */
 class TagManagerActivity : ExtrasListActivity() {
-    private class Row(val tag: String, val count: Int, val isLiked: Boolean)
+    private class Row(val tag: String, val count: Int, val isLiked: Boolean, val isMain: Boolean)
 
     private var rows = emptyList<Row>()
     private val tagsAdapter = TagsAdapter()
@@ -28,11 +28,6 @@ class TagManagerActivity : ExtrasListActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding.extrasToolbar.setTitle(R.string.tags)
-        binding.extrasToolbar.inflateMenu(R.menu.menu_tag_manager)
-        binding.extrasToolbar.setOnMenuItemClickListener {
-            TagsActivity.start(this)
-            true
-        }
         binding.extrasList.layoutManager = LinearLayoutManager(this)
         binding.extrasList.adapter = tagsAdapter
         binding.extrasPlaceholder.setText(R.string.tags_empty)
@@ -46,11 +41,12 @@ class TagManagerActivity : ExtrasListActivity() {
     private fun reload() = load({
         val dao = Extras.dao(this)
         val liked = dao.likedTags().toSet()
+        val main = dao.mainTags().toSet()
         // only what is on this phone, a tag may also belong to photos deleted long ago
         val paths = Extras.visibleMedia(this, withVideos = true).map { it.path } + Extras.comics(this).map { it.path }
         val counts = Extras.tagsOf(this, paths).values.flatten().groupingBy { it.tag }.eachCount()
-        (dao.tagCounts().map { it.tag } + liked).distinct().map { Row(it, counts[it] ?: 0, it in liked) }
-            .sortedWith(compareByDescending<Row> { it.isLiked }.thenByDescending { it.count }.thenBy { it.tag })
+        (dao.tagCounts().map { it.tag } + liked + main).distinct().map { Row(it, counts[it] ?: 0, it in liked, it in main) }
+            .sortedWith(compareByDescending<Row> { it.isMain }.thenByDescending { it.isLiked }.thenByDescending { it.count }.thenBy { it.tag })
     }) {
         rows = it
         tagsAdapter.notifyDataSetChanged()
@@ -64,11 +60,16 @@ class TagManagerActivity : ExtrasListActivity() {
 
     private fun showMenu(view: View, row: Row) {
         PopupMenu(this, view).apply {
-            menu.add(0, 1, 0, org.fossify.commons.R.string.rename)
-            menu.add(0, 2, 1, org.fossify.commons.R.string.delete)
+            if (!row.isMain) menu.add(0, 3, 0, R.string.tag_make_main)
+            menu.add(0, 1, 1, org.fossify.commons.R.string.rename)
+            menu.add(0, 2, 2, org.fossify.commons.R.string.delete)
             setOnMenuItemClickListener {
-                if (it.itemId == 1) rename(row) else ConfirmationDialog(this@TagManagerActivity, getString(R.string.tag_delete_question, row.tag, row.count)) {
-                    load({ Extras.dao(this@TagManagerActivity).removeTag(row.tag) }) { reload() }
+                when (it.itemId) {
+                    1 -> rename(row)
+                    3 -> load({ Extras.dao(this@TagManagerActivity).addMainTags(listOf(MainTag(row.tag))) }) { reload() }
+                    else -> ConfirmationDialog(this@TagManagerActivity, getString(R.string.tag_delete_question, row.tag, row.count)) {
+                        load({ Extras.dao(this@TagManagerActivity).removeTag(row.tag) }) { reload() }
+                    }
                 }
                 true
             }
@@ -106,7 +107,7 @@ class TagManagerActivity : ExtrasListActivity() {
             val color = getProperTextColor()
             tagName.text = row.tag
             tagName.setTextColor(color)
-            tagCount.text = row.count.toString()
+            tagCount.text = if (row.isMain) row.count.toString() else "${row.count}  ·  AI"
             tagCount.setTextColor(color.adjustAlpha(0.7f))
             tagLike.setImageResource(if (row.isLiked) R.drawable.ic_heart_filled_vector else R.drawable.ic_heart_outline_vector)
             tagLike.applyColorFilter(if (row.isLiked) RandomActivity.LIKED_COLOR else color)

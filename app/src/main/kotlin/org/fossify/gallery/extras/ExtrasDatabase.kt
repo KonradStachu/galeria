@@ -54,6 +54,10 @@ data class PhotoOrder(val folder: String, val name: String, val position: Int)
 @Entity(tableName = "liked_tags")
 data class LikedTag(@PrimaryKey val tag: String)
 
+/** A tag of the agent that was accepted as one of the main ones. Tags given by hand are main without being listed here. */
+@Entity(tableName = "main_tags")
+data class MainTag(@PrimaryKey val tag: String)
+
 data class StoryPhoto(val storyId: String, val name: String, val path: String)
 
 data class TagCount(val tag: String, val cnt: Int)
@@ -105,12 +109,22 @@ abstract class ExtrasDao {
     @Query("DELETE FROM liked_tags WHERE tag = :tag")
     abstract fun unlikeTag(tag: String)
 
+    @Query("SELECT tag FROM main_tags UNION SELECT DISTINCT tag FROM tags WHERE source = 0")
+    abstract fun mainTags(): List<String>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    abstract fun addMainTags(tags: List<MainTag>)
+
+    @Query("DELETE FROM main_tags WHERE tag = :tag")
+    abstract fun removeMainTag(tag: String)
+
     /** Renaming to a tag that already exists merges the two. */
     @Transaction
     open fun renameTag(old: String, new: String) {
         if (old == new) return
         addTags(rowsWithTag(old).map { it.copy(tag = new) })
         if (old in likedTags()) likeTags(listOf(LikedTag(new)))
+        if (old in mainTags()) addMainTags(listOf(MainTag(new)))
         removeTag(old)
     }
 
@@ -118,6 +132,7 @@ abstract class ExtrasDao {
     open fun removeTag(tag: String) {
         deleteTagEverywhere(tag)
         unlikeTag(tag)
+        removeMainTag(tag)
     }
 
     @Query("SELECT * FROM folder_types")
@@ -221,8 +236,8 @@ abstract class ExtrasDao {
 /** Separate from gallery.db on purpose: that one is a cache which may be wiped on upgrades. */
 @Database(
     entities = [MediaKey::class, TagRow::class, Story::class, StoryItem::class, Reaction::class, ViewStat::class,
-        FolderType::class, PhotoOrder::class, LikedTag::class],
-    version = 2,
+        FolderType::class, PhotoOrder::class, LikedTag::class, MainTag::class],
+    version = 3,
     exportSchema = false
 )
 abstract class ExtrasDatabase : RoomDatabase() {
@@ -234,7 +249,7 @@ abstract class ExtrasDatabase : RoomDatabase() {
 
         fun get(context: Context): ExtrasDatabase = db ?: synchronized(this) {
             db ?: Room.databaseBuilder(context.applicationContext, ExtrasDatabase::class.java, "extras.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build().also { db = it }
         }
 
@@ -243,6 +258,12 @@ abstract class ExtrasDatabase : RoomDatabase() {
                 db.execSQL("CREATE TABLE IF NOT EXISTS `folder_types` (`path` TEXT NOT NULL, `type` INTEGER NOT NULL, PRIMARY KEY(`path`))")
                 db.execSQL("CREATE TABLE IF NOT EXISTS `photo_order` (`folder` TEXT NOT NULL, `name` TEXT NOT NULL, `position` INTEGER NOT NULL, PRIMARY KEY(`folder`, `name`))")
                 db.execSQL("CREATE TABLE IF NOT EXISTS `liked_tags` (`tag` TEXT NOT NULL, PRIMARY KEY(`tag`))")
+            }
+        }
+
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `main_tags` (`tag` TEXT NOT NULL, PRIMARY KEY(`tag`))")
             }
         }
 

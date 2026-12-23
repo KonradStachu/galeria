@@ -10,28 +10,27 @@ import android.widget.LinearLayout
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
-import org.fossify.commons.dialogs.RadioGroupDialog
 import org.fossify.commons.extensions.applyColorFilter
 import org.fossify.commons.extensions.beVisible
 import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.getFilenameFromPath
 import org.fossify.commons.extensions.toast
 import org.fossify.commons.helpers.AlphanumericComparator
-import org.fossify.commons.models.RadioItem
 import org.fossify.commons.views.MyEditText
 import org.fossify.commons.views.MyTextView
 import org.fossify.gallery.R
 import org.fossify.gallery.databinding.ItemStoryPhotoBinding
 import java.util.Collections
 
-/** Names a story and sets the order of its photos. Used for new and existing stories. */
+/** Sets the order of the photos in a new or existing story. Stories have no names, they only keep photos together. */
 open class StoryEditActivity : ExtrasListActivity() {
     protected class Photo(val key: String, val path: String?)
 
     protected val photos = ArrayList<Photo>()
     private val photosAdapter = PhotosAdapter()
     protected lateinit var name: MyEditText
-    protected open val nameHint = R.string.story_name
+    /** Only comics are named, after their folder. */
+    protected open val nameHint: Int? = null
     protected open val hintText = R.string.story_hint
     protected open val buttonText = R.string.save_story
     private var storyId: String? = null
@@ -49,7 +48,8 @@ open class StoryEditActivity : ExtrasListActivity() {
         val margin = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.activity_margin)
         name = MyEditText(this).apply {
             id = R.id.story_name
-            setHint(nameHint)
+            nameHint?.let(::setHint)
+            beVisibleIf(nameHint != null)
             setSingleLine()
         }
         val hint = MyTextView(this).apply { setText(hintText) }
@@ -113,12 +113,10 @@ open class StoryEditActivity : ExtrasListActivity() {
             return
         }
 
-        val typed = name.text.toString().trim()
         val keys = photos.map { it.key }
         binding.extrasButton.isEnabled = false
         load({
-            val title = typed.ifEmpty { "${getString(R.string.new_story)} ${Extras.dao(this).allStories().size + 1}" }
-            Extras.saveStory(this, storyId, title, keys)
+            Extras.saveStory(this, storyId, "", keys)
         }) {
             toast(R.string.story_saved)
             finish()
@@ -181,10 +179,12 @@ open class StoryEditActivity : ExtrasListActivity() {
         const val PATHS = "paths"
         private const val KEYS = "keys"
 
-        fun startEditing(context: Context, id: String) =
-            context.startActivity(Intent(context, StoryEditActivity::class.java).putExtra(STORY_ID, id))
+        fun startEditing(context: Context, id: String, added: List<String> = emptyList()) =
+            context.startActivity(
+                Intent(context, StoryEditActivity::class.java).putExtra(STORY_ID, id).putStringArrayListExtra(PATHS, ArrayList(added))
+            )
 
-        /** Asks whether to start a new story or extend an existing one, when there are any. */
+        /** When one of the photos is already in a story, the others join it. Otherwise they become a new one. */
         fun startWithPhotos(activity: org.fossify.commons.activities.BaseSimpleActivity, paths: List<String>) {
             if (paths.isEmpty()) return
             if (paths.size > MAX_STORY_PHOTOS) {
@@ -192,21 +192,17 @@ open class StoryEditActivity : ExtrasListActivity() {
                 return
             }
 
-            activity.load({ Extras.dao(activity).allStories() }) { stories ->
-                val open = { id: String? ->
-                    activity.startActivity(
-                        Intent(activity, StoryEditActivity::class.java).putExtra(STORY_ID, id).putStringArrayListExtra(PATHS, ArrayList(paths))
+            activity.load({
+                Extras.index(activity, paths)
+                Folders.storyGroups(activity).firstOrNull { group -> paths.any(group.paths::contains) }?.id to Extras.dao(activity).allStories().isNotEmpty()
+            }) { (own, areStories) ->
+                when {
+                    own != null -> startEditing(activity, own, paths)
+                    paths.size > 1 -> activity.startActivity(
+                        Intent(activity, StoryEditActivity::class.java).putStringArrayListExtra(PATHS, ArrayList(paths))
                     )
-                }
-                if (stories.isEmpty()) {
-                    open(null)
-                } else {
-                    val items = ArrayList<RadioItem>()
-                    items.add(RadioItem(0, activity.getString(R.string.new_story)))
-                    stories.forEachIndexed { i, story -> items.add(RadioItem(i + 1, story.name)) }
-                    RadioGroupDialog(activity, items, titleId = R.string.add_to_story) {
-                        open(stories.getOrNull(it as Int - 1)?.id)
-                    }
+                    areStories -> StoriesActivity.choose(activity, paths)
+                    else -> activity.toast(R.string.story_needs_two)
                 }
             }
         }

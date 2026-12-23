@@ -285,7 +285,7 @@ class ScreensTest {
 
     @Test
     fun onlyPhotoSetsCanBeShuffledAndTagged() {
-        picture("DCIM/Anime/Naruto/a.png", 11, 300, 300)
+        listOf("Naruto", "Bleach").forEach { picture("DCIM/Anime/$it/a.png", 11, 300, 300) }
         makeComics()
         background { Folders.types(app) }
         fun kind(name: String): Int {
@@ -305,33 +305,121 @@ class ScreensTest {
             assertEquals(setOf("ninja", "night"), Extras.tagsOf(app, listOf(path("Shinobi"))).values.flatten().map { it.tag }.toSet())
         }
         val photoOnly = setOf("Losuj zdjęcia", "Zmień Kolejność Losowo", "Tagi folderu")
-        listOf("Samuraje" to dcim.path, "komiksy/akcja" to path("komiksy")).forEach { (name, parent) ->
+        listOf("Samuraje" to dcim.path, "komiksy/akcja" to path("komiksy"), "Anime" to dcim.path).forEach { (name, parent) ->
             val screen = open(MainActivity::class.java, Intent(app, MainActivity::class.java).putExtra(MANAGE_FOLDER, parent).putExtra(SELECT_FOLDER, path(name)))
             settle(2500)
             val menu = screen.findViewById<RecyclerView>(R.id.directories_grid).adapter!!.actMode()!!.menu
             val shown = (0 until menu.size()).map(menu::getItem).filter { it.isVisible }.map { it.title.toString() }
-            assertTrue("$shown", "Typ folderu" in shown && "Tagi komiksu" !in shown && shown.none { it.startsWith("Ukryj") })
-            assertEquals("$shown", if (name == "Samuraje") photoOnly else emptySet<String>(), photoOnly.filter { it in shown }.toSet())
+            assertTrue("$shown", "Typ folderu" in shown && "Tagi komiksu" !in shown && shown.none { it.startsWith("Ukryj") || it.startsWith("Przypnij") })
+            assertEquals("$shown", when (name) {
+                "Samuraje" -> photoOnly
+                "Anime" -> setOf("Tagi folderu")
+                else -> emptySet<String>()
+            }, photoOnly.filter { it in shown }.toSet())
+            val check = find(screen.window.decorView, View::class.java) { it.id == R.id.dir_check && it.isShown }!!
+            val held = generateSequence(check.parent as View) { it.parent as? View }.firstNotNullOf { it.findViewById<TextView>(R.id.dir_name) }
+            assertTrue(held.text.toString(), held.text.startsWith(File(name).name))
             shoot(screen, "hold_${File(name).name}")
         }
     }
 
+    private fun chip(screen: Activity, name: String) =
+        find(screen.window.decorView, com.google.android.material.chip.Chip::class.java) { it.isShown && it.text.contains(name) }
+
+    private fun shownNames(screen: Activity) =
+        (screen.findViewById<RecyclerView>(R.id.tags_grid).adapter as org.fossify.gallery.adapters.MediaAdapter).media.filterIsInstance<Medium>().map { it.name }
+
     @Test
-    fun foldersCanBeShuffledInsteadOfTags() {
-        val screen = open(ShuffleActivity::class.java)
-        fun chip(name: String) = find(screen.window.decorView, com.google.android.material.chip.Chip::class.java) { it.text.startsWith(name) }!!
-        chip("Foldery").performClick()
+    fun theFirstIconSwapsFoldersAndTags() {
+        val folder = open(MediaActivity::class.java, Intent(app, MediaActivity::class.java).putExtra(DIRECTORY, dcim.path).putExtra(SKIP_AUTHENTICATION, true))
+        folder.findViewById<View>(R.id.bar_home).performClick()
+        assertEquals(TagsActivity::class.java.name, shadowOf(folder).nextStartedActivity.component!!.className)
+        val tags = open(TagsActivity::class.java)
+        assertEquals("all photos at first", 8, shownNames(tags).size)
+        shoot(tags, "tags_all")
+        tags.findViewById<View>(R.id.bar_home).performClick()
+        assertTrue(tags.isFinishing)
+    }
+
+    @Test
+    fun allPhotosCanBeShuffledWithStoriesKeptTogether() {
+        makeStoryAndTags()
+        val screen = open(TagsActivity::class.java)
+        val toolbar = screen.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.extras_toolbar)
+        val newest = shownNames(screen)
+        val orders = (1..6).map {
+            toolbar.menu.performIdentifierAction(R.id.shuffle, 0)
+            settle(200)
+            shownNames(screen)
+        }
+        assertTrue("$orders", orders.toSet().size > 3)
+        (orders + listOf(newest)).forEach {
+            assertEquals(8, it.toSet().size)
+            val at = it.indexOf("rynek_02.png")
+            assertEquals(listOf("rynek_02.png", "rynek_01.png", "dach.png"), it.subList(at, at + 3))
+        }
+        shoot(screen, "tags_shuffled")
+        screen.findViewById<RecyclerView>(R.id.tags_grid).findViewHolderForAdapterPosition(0)!!.itemView.performClick()
+        val next = shadowOf(screen).nextStartedActivity
+        assertEquals("the viewer follows the shuffled order", orders.last(), next.getStringArrayListExtra("paths")!!.map { File(it).name })
+        toolbar.menu.performIdentifierAction(R.id.order_newest, 0)
         settle(200)
-        chip("Ninja").performClick()
-        chip("DCIM").performClick()
+        assertEquals(newest, shownNames(screen))
+    }
+
+    @Test
+    fun agentTagsAreSeparateUntilAccepted() {
+        makeStoryAndTags()
+        background {
+            val key = Extras.index(app, listOf(path("Ninja/cien.png"))).values.single()
+            Extras.dao(app).putTags(listOf(TagRow(key, "night", TAG_FROM_AGENT)))
+        }
+        val screen = open(TagsActivity::class.java)
+        screen.findViewById<View>(R.id.tags_arrow).performClick()
+        settle(300)
+        assertTrue("${texts(screen.window.decorView)}", "Tagi od AI" in texts(screen.window.decorView))
+        shoot(screen, "tags_panel")
+        val method = com.google.android.material.chip.Chip::class.java.getMethod("performCloseIconClick")
+        method.invoke(chip(screen, "night"))
+        settle(500)
+        assertTrue("${texts(screen.window.decorView)}", "Tagi od AI" !in texts(screen.window.decorView))
+        background {
+            assertTrue("night" in Extras.dao(app).mainTags())
+            assertEquals("still known as a guess on that photo", TAG_FROM_AGENT, Extras.dao(app).rowsWithTag("night").single().source)
+            Extras.dao(app).renameTag("night", "dark")
+            assertTrue("dark" in Extras.dao(app).mainTags() && "night" !in Extras.dao(app).mainTags())
+        }
+        // typing narrows the list down
+        screen.findViewById<TextView>(R.id.tags_field).text = "sam"
         settle(200)
-        assertEquals("Losuj (4)", screen.findViewById<TextView>(R.id.extras_button).text.toString())
-        shoot(screen, "shuffle_folders")
-        screen.findViewById<View>(R.id.extras_button).performClick()
-        val folders = shadowOf(screen).nextStartedActivity.getStringArrayListExtra("folders")!!
-        assertEquals(setOf(dcim.path, path("Ninja")), folders.toSet())
-        val names = background { Extras.playUnits(app, "", folders = folders.toSet()) }.flatMap { it.paths }.map { File(it).name }
-        assertEquals(setOf("rynek_01.png", "rynek_02.png", "cien.png", "dach.png"), names.toSet())
+        assertTrue(chip(screen, "samurai") != null && chip(screen, "sword") == null)
+        screen.onBackPressedDispatcher.onBackPressed()
+        settle(300)
+        assertTrue("back closes the tags first", !screen.isFinishing && chip(screen, "samurai") == null)
+    }
+
+    @Test
+    fun addingToAStoryNeedsNoNames() {
+        makeStoryAndTags()
+        val host = open(AgentNotesActivity::class.java)
+        fun next(vararg names: String): Intent? {
+            StoryEditActivity.startWithPhotos(host, names.map(::path))
+            settle(500)
+            return shadowOf(host).nextStartedActivity
+        }
+        assertEquals(null, next("Samuraje/zbroja 1.png", "Samuraje/zbroja 2.png")!!.getStringExtra("story_id"))
+        val story = background { Extras.dao(app).allStories().single().id }
+        assertEquals(story, next("Samuraje/zbroja 1.png", "rynek_01.png")!!.getStringExtra("story_id"))
+        val choice = next("Samuraje/zbroja 1.png")!!
+        assertEquals(StoriesActivity::class.java.name, choice.component!!.className)
+        val chooser = open(StoriesActivity::class.java, choice)
+        val strip = chooser.findViewById<RecyclerView>(R.id.story_photos)
+        assertEquals(3, strip.adapter!!.itemCount)
+        shoot(chooser, "stories")
+        strip.findViewHolderForAdapterPosition(1)!!.itemView.performClick()
+        val edit = shadowOf(chooser).nextStartedActivity
+        assertEquals(story, edit.getStringExtra("story_id"))
+        assertEquals(arrayListOf(path("Samuraje/zbroja 1.png")), edit.getStringArrayListExtra("paths"))
     }
 
     @Test
@@ -426,9 +514,10 @@ class ScreensTest {
             assertEquals(setOf("sword", "war"), Extras.tagsOf(app, listOf(path("komiksy/akcja/Samuraj"))).values.flatten().map { it.tag }.toSet())
         }
         val screen = open(TagsActivity::class.java, Intent(app, TagsActivity::class.java).putExtra("tag", "sword"))
-        val shown = texts(screen.findViewById(R.id.extras_list))
+        val shown = texts(screen.findViewById(R.id.tags_grid))
         assertTrue("$shown", "Samuraj" in shown)
-        assertEquals("one cover and two photos", 3, screen.findViewById<RecyclerView>(R.id.extras_list).adapter!!.itemCount)
+        // the story with "sword" on its last photo comes whole
+        assertEquals("one cover and four photos", 5, screen.findViewById<RecyclerView>(R.id.tags_grid).adapter!!.itemCount)
         shoot(screen, "tags_comic")
         shoot(open(TagManagerActivity::class.java), "tag_manager")
         val set = open(MainActivity::class.java, Intent(app, MainActivity::class.java).putExtra(MANAGE_FOLDER, path("komiksy/akcja")).putExtra(SELECT_FOLDER, path("komiksy/akcja/akcja2")))
@@ -449,23 +538,6 @@ class ScreensTest {
         assertEquals(setOf("1.png", "2.png"), File(path("komiksy/akcja/akcja3")).list()!!.toSet())
         assertTrue(!File(path("Samuraje/zbroja 2.png")).exists())
         assertTrue(screen.isFinishing)
-    }
-
-    @Test
-    fun shufflingByTagPlaysTheWholeStory() {
-        makeStoryAndTags()
-        val screen = open(ShuffleActivity::class.java)
-        val chip = find(screen.window.decorView, com.google.android.material.chip.Chip::class.java) { it.text.startsWith("ninja") }!!
-        chip.performClick()
-        settle(200)
-        assertEquals("Losuj (1)", screen.findViewById<TextView>(R.id.extras_button).text.toString())
-        screen.findViewById<View>(R.id.extras_button).performClick()
-        val next = shadowOf(screen).nextStartedActivity
-        assertEquals(arrayListOf("ninja"), next.getStringArrayListExtra("include"))
-        val units = background { Extras.playUnits(app, "", setOf("ninja")) }
-        assertEquals(listOf("rynek_02.png", "rynek_01.png", "dach.png"), units.single().paths.map { File(it).name })
-        background { Extras.dao(app).likeTags(listOf(LikedTag("sword"))) }
-        shoot(open(ShuffleActivity::class.java), "shuffle")
     }
 
     @Test
@@ -502,7 +574,7 @@ class ScreensTest {
         ExtrasDatabase.closeForTests()
         val file = app.getDatabasePath("extras.db").path
         android.database.sqlite.SQLiteDatabase.openDatabase(file, null, 0).use { db ->
-            listOf("folder_types", "photo_order", "liked_tags").forEach { db.execSQL("DROP TABLE $it") }
+            listOf("folder_types", "photo_order", "liked_tags", "main_tags").forEach { db.execSQL("DROP TABLE $it") }
             db.version = 1
         }
         background {
@@ -568,15 +640,15 @@ class ScreensTest {
         val seen = ArrayList<String>()
         repeat(12) {
             seen.add(title.text.toString())
-            if (title.text.startsWith("Wyprawa  2")) shoot(screen, "random_story")
+            if (title.text == "2/3") shoot(screen, "random_story")
             pager.setCurrentItem(pager.currentItem + 1, false)
             settle(150)
         }
-        val at = seen.indexOf("Wyprawa  1/3")
+        val at = seen.indexOf("1/3")
         assertTrue("$seen", at >= 0 && at + 2 < seen.size)
-        assertEquals(listOf("Wyprawa  1/3", "Wyprawa  2/3", "Wyprawa  3/3"), seen.subList(at, at + 3))
+        assertEquals(listOf("1/3", "2/3", "3/3"), seen.subList(at, at + 3))
         // 5 photos outside the story + 1 story = the first 8 pages
-        assertEquals(1, seen.take(8).count { it == "Wyprawa  1/3" })
+        assertEquals(1, seen.take(8).count { it == "1/3" })
     }
 
     @Test
@@ -586,10 +658,10 @@ class ScreensTest {
         val pager = screen.findViewById<ViewPager>(R.id.random_pager)
         val title = screen.findViewById<TextView>(R.id.random_title)
         repeat(10) {
-            if (title.text.toString() == "Wyprawa  1/3") {
+            if (title.text.toString() == "1/3") {
                 screen.findViewById<View>(R.id.random_skip).performClick()
                 settle(150)
-                assertTrue(title.text.toString(), !title.text.startsWith("Wyprawa"))
+                assertTrue(title.text.toString(), !title.text.endsWith("/3"))
                 return
             }
             pager.setCurrentItem(pager.currentItem + 1, false)
@@ -602,7 +674,7 @@ class ScreensTest {
     fun storyEditorSavesTheOrder() {
         val paths = arrayListOf(path("Samuraje/zbroja 10.png"), path("Samuraje/zbroja 2.png"), path("Samuraje/zbroja 1.png"))
         val screen = open(StoryEditActivity::class.java, Intent(app, StoryEditActivity::class.java).putStringArrayListExtra("paths", paths))
-        screen.findViewById<TextView>(R.id.story_name).text = "Bitwa"
+        assertTrue("stories have no names", !screen.findViewById<View>(R.id.story_name).isShown)
         shoot(screen, "story_edit")
         val order = {
             background {
@@ -614,34 +686,39 @@ class ScreensTest {
         screen.findViewById<View>(R.id.extras_button).performClick()
         settle()
         assertEquals(paths, order())
-        assertEquals("Bitwa", background { Extras.dao(app).allStories().single().name })
 
         val again = open(StoryEditActivity::class.java, Intent(app, StoryEditActivity::class.java).putExtra("story_id", background { Extras.dao(app).allStories().single().id }))
-        assertEquals("Bitwa", again.findViewById<TextView>(R.id.story_name).text.toString())
-        shadowOf(again)
         val toolbar = again.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.extras_toolbar)
         toolbar.menu.performIdentifierAction(R.id.sort_by_name, 0)
         again.findViewById<View>(R.id.extras_button).performClick()
         settle()
         assertEquals(paths.reversed(), order())
-        shoot(open(StoriesActivity::class.java), "stories")
     }
 
     @Test
     fun tagFilterFindsPhotosAcrossFolders() {
         makeStoryAndTags()
         val screen = open(TagsActivity::class.java)
-        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
-        assertEquals(3, list.adapter!!.itemCount)
-        val chip = { name: String -> find(screen.window.decorView, com.google.android.material.chip.Chip::class.java) { it.text.contains(name) }!! }
-        chip("sword").performClick()
+        screen.findViewById<View>(R.id.tags_arrow).performClick()
         settle(300)
-        assertEquals(2, list.adapter!!.itemCount)
-        chip("samurai").performClick()
-        chip("samurai").performClick()
-        settle(300)
-        assertEquals("sword without samurai", 1, list.adapter!!.itemCount)
+        fun tap(name: String) {
+            chip(screen, name)!!.performClick()
+            settle(300)
+        }
+        tap("sword")
+        assertEquals("the story comes whole", setOf("zbroja 1.png", "rynek_01.png", "rynek_02.png", "dach.png"), shownNames(screen).toSet())
+        tap("samurai")
+        assertEquals(listOf("zbroja 1.png"), shownNames(screen))
+        tap("samurai")
+        assertEquals("sword without samurai", setOf("rynek_01.png", "rynek_02.png", "dach.png"), shownNames(screen).toSet())
         shoot(screen, "tags")
+        tap("samurai")
+        assertEquals("the third tap clears it", 4, shownNames(screen).size)
+        tap("sword")
+        tap("sword")
+        assertEquals(8, shownNames(screen).size)
+        tap("Bez tag")
+        assertEquals(setOf("zbroja 10.png", "cien.png", "kopia.png"), shownNames(screen).toSet())
     }
 
     @Test
@@ -675,6 +752,24 @@ class ScreensTest {
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(4))
         settle(300)
         assertTrue(!bar.isShown && !screen.findViewById<View>(R.id.random_top).isShown)
+    }
+
+    @Test
+    fun feedShowsTallAndWidePhotosWhole() {
+        app.config.rememberViews = false
+        FakeMediaStore.files().forEach { it.delete() }
+        listOf("wysokie" to (300 to 1500), "szerokie" to (1500 to 300)).forEach { (name, size) -> picture("DCIM/$name.png", 3, size.first, size.second) }
+        background {
+            app.directoryDB.getAll().forEach { dir -> app.mediaDB.getMediaFromPath(dir.path).forEach { app.mediaDB.deleteMediumPath(it.path) } }
+            app.directoryDB.getAll().forEach { app.directoryDB.deleteDirPath(it.path) }
+            fillGalleryCache()
+        }
+        val screen = open(FeedActivity::class.java)
+        settle(1500)
+        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
+        val heights = (0 until list.childCount).map { list.getChildAt(it).findViewById<View>(R.id.feed_pages) }.map { it.height to it.width }
+        assertTrue("$heights", heights.any { (h, w) -> h > w && h < list.height } )
+        shoot(screen, "feed_shapes")
     }
 
     @Test

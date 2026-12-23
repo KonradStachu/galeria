@@ -215,26 +215,13 @@ object Extras {
         return story
     }
 
-    /** Units to draw from in [folder] and its subfolders, or in the whole gallery, limited to photos with the given tags. */
-    fun playUnits(
-        context: Context, folder: String, include: Set<String> = emptySet(), exclude: Set<String> = emptySet(), folders: Set<String> = emptySet()
-    ): List<PlayUnit> {
+    /** Units to draw from in [folder] and its subfolders, or in the whole gallery. */
+    fun playUnits(context: Context, folder: String): List<PlayUnit> {
         val everything = visibleMedia(context)
-        val inFolder = when {
-            // chosen folders, without what is deeper inside them
-            folders.isNotEmpty() -> everything.filter { it.parentPath in folders }
-            folder.isEmpty() -> everything
-            else -> visibleMedia(context, folder)
-        }
+        val inFolder = if (folder.isEmpty()) everything else visibleMedia(context, folder)
         val media = (everything + inFolder).distinctBy { it.path }
         val keys = index(context, media.map { it.path })
-        val scope = if (include.isEmpty() && exclude.isEmpty()) {
-            inFolder
-        } else {
-            val tags = dao(context).allTags().groupBy({ it.ckey }, { it.tag })
-            inFolder.filter { matchesTags(tags[keys[it.path]].orEmpty().toSet(), include, exclude) }
-        }
-        return buildUnits(scope.map { it.path }, stories(context, media, keys))
+        return buildUnits(inFolder.map { it.path }, stories(context, media, keys))
     }
 
     fun feedItems(context: Context): List<FeedItem> {
@@ -269,6 +256,7 @@ object Extras {
             .put("format", EXPORT_FORMAT)
             .put("version", 2)
             .put("likedTags", JSONArray(dao.likedTags()))
+            .put("mainTags", JSONArray(dao.mainTags()))
             .put("folderTypes", JSONArray().apply { dao.folderTypes().forEach { put(JSONArray().put(it.path).put(it.type)) } })
             .put("photoOrder", JSONArray().apply { dao.allPhotoOrders().forEach { put(JSONArray().put(it.folder).put(it.name).put(it.position)) } })
             .put("tags", JSONArray().apply { dao.allTags().forEach { put(JSONArray().put(it.ckey).put(it.tag).put(it.source)) } })
@@ -304,6 +292,7 @@ object Extras {
 
         // not in files saved by the first version
         val liked = json.optJSONArray("likedTags")?.let { list -> (0 until list.length()).map { LikedTag(list.getString(it)) } }.orEmpty()
+        val main = json.optJSONArray("mainTags")?.let { list -> (0 until list.length()).map { MainTag(list.getString(it)) } }.orEmpty()
         val types = json.optJSONArray("folderTypes")?.arrays().orEmpty().map { FolderType(it.getString(0), it.getInt(1)) }
         val orders = json.optJSONArray("photoOrder")?.arrays().orEmpty().map { PhotoOrder(it.getString(0), it.getString(1), it.getInt(2)) }
 
@@ -313,6 +302,7 @@ object Extras {
         db.runInTransaction {
             dao.addTags(tags)
             dao.likeTags(liked)
+            dao.addMainTags(main)
             dao.putFolderTypes(types)
             dao.putPhotoOrder(orders)
             val newer = dao.allReactions().associateBy { it.ckey }

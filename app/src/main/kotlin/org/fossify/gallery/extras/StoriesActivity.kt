@@ -1,8 +1,10 @@
 package org.fossify.gallery.extras
 
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.PopupMenu
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -13,13 +15,16 @@ import org.fossify.commons.extensions.getProperTextColor
 import org.fossify.gallery.R
 import org.fossify.gallery.databinding.ItemStoryBinding
 
+/** Every story as a strip of its photos. Also used to choose the story that photos are added to. */
 class StoriesActivity : ExtrasListActivity() {
+    private val added by lazy { intent.getStringArrayListExtra(ADDED).orEmpty() }
+    private val photoPool = RecyclerView.RecycledViewPool()
     private var stories = emptyList<ResolvedStory>()
     private val storiesAdapter = StoriesAdapter()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding.extrasToolbar.setTitle(R.string.stories)
+        binding.extrasToolbar.setTitle(if (added.isEmpty()) R.string.stories else R.string.add_to_story)
         binding.extrasList.layoutManager = LinearLayoutManager(this)
         binding.extrasList.adapter = storiesAdapter
         binding.extrasPlaceholder.setText(R.string.stories_empty)
@@ -47,7 +52,7 @@ class StoriesActivity : ExtrasListActivity() {
                 if (it.itemId == 1) {
                     StoryEditActivity.startEditing(this@StoriesActivity, item.story.id)
                 } else {
-                    ConfirmationDialog(this@StoriesActivity, getString(R.string.story_delete_question, item.story.name)) {
+                    ConfirmationDialog(this@StoriesActivity, getString(R.string.story_delete_question)) {
                         load({ Extras.dao(this@StoriesActivity).deleteStory(item.story.id) }) { reload() }
                     }
                 }
@@ -61,25 +66,61 @@ class StoriesActivity : ExtrasListActivity() {
     private inner class StoriesAdapter : RecyclerView.Adapter<Holder>() {
         override fun getItemCount() = stories.size
 
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Holder(ItemStoryBinding.inflate(layoutInflater, parent, false))
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Holder(ItemStoryBinding.inflate(layoutInflater, parent, false)).apply {
+            views.storyPhotos.layoutManager = LinearLayoutManager(this@StoriesActivity, LinearLayoutManager.HORIZONTAL, false)
+            views.storyPhotos.setRecycledViewPool(photoPool)
+        }
 
         override fun onBindViewHolder(holder: Holder, position: Int) = with(holder.views) {
             val item = stories[position]
             val missing = item.keys.size - item.paths.size
-            storyName.text = item.story.name
             storyCount.text = if (missing > 0) {
                 getString(R.string.story_missing_photos, item.keys.size, missing)
             } else {
                 resources.getQuantityString(R.plurals.story_photos, item.keys.size, item.keys.size)
             }
-            storyName.setTextColor(getProperTextColor())
             storyCount.setTextColor(getProperTextColor())
             storyMenu.applyColorFilter(getProperTextColor())
-            storyCover.showPhoto(item.paths.firstOrNull())
-            storyHolder.setOnClickListener {
-                if (item.paths.isNotEmpty()) RandomActivity.startStory(this@StoriesActivity, item.story.id)
-            }
+            storyPhotos.adapter = PhotosAdapter(item)
+            storyMenu.beVisibleIf(added.isEmpty())
             storyMenu.setOnClickListener { showMenu(it, item) }
         }
+    }
+
+    private fun open(item: ResolvedStory) {
+        if (added.isNotEmpty()) {
+            StoryEditActivity.startEditing(this, item.story.id, added)
+            finish()
+        } else if (item.paths.isNotEmpty()) {
+            RandomActivity.startStory(this, item.story.id)
+        }
+    }
+
+    private class PhotoHolder(val image: ImageView) : RecyclerView.ViewHolder(image)
+
+    private inner class PhotosAdapter(private val item: ResolvedStory) : RecyclerView.Adapter<PhotoHolder>() {
+        private val dp = resources.displayMetrics.density
+
+        override fun getItemCount() = item.paths.size
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = PhotoHolder(ImageView(parent.context).apply {
+            layoutParams = RecyclerView.LayoutParams((84 * dp).toInt(), ViewGroup.LayoutParams.MATCH_PARENT).apply { marginEnd = (4 * dp).toInt() }
+            scaleType = ImageView.ScaleType.CENTER_CROP
+        })
+
+        override fun onBindViewHolder(holder: PhotoHolder, position: Int) {
+            holder.image.contentDescription = "${position + 1}/${item.paths.size}"
+            holder.image.showPhoto(item.paths[position], 300)
+            holder.image.setOnClickListener { open(item) }
+        }
+
+        override fun onViewRecycled(holder: PhotoHolder) = holder.image.showPhoto(null)
+    }
+
+    companion object {
+        private const val ADDED = "added"
+
+        fun choose(context: Context, paths: List<String>) =
+            context.startActivity(Intent(context, StoriesActivity::class.java).putStringArrayListExtra(ADDED, ArrayList(paths)))
     }
 }
