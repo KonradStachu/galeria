@@ -4,8 +4,12 @@
     xmlns:tools="http://schemas.android.com/tools"
     tools:ignore="AppCompatResource">
     <item
-        android:id="@+id/tags"
-        android:title="@string/tags_filter"
+        android:id="@+id/comic_tags"
+        android:title="@string/comic_tags"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/stories"
+        android:title="@string/stories"
         app:showAsAction="never" />
     <item
         android:id="@+id/duplicates"
@@ -35,26 +39,6 @@
         android:title="@string/sort_by"
         app:showAsAction="never" />
     <item
-        android:id="@+id/filter"
-        android:icon="@drawable/ic_filter_vector"
-        android:title="@string/filter_media"
-        app:showAsAction="never" />
-    <item
-        android:id="@+id/change_view_type"
-        android:showAsAction="never"
-        android:title="@string/change_view_type"
-        app:showAsAction="never" />
-    <item
-        android:id="@+id/temporarily_show_hidden"
-        android:showAsAction="never"
-        android:title="@string/temporarily_show_hidden"
-        app:showAsAction="never" />
-    <item
-        android:id="@+id/stop_showing_hidden"
-        android:showAsAction="never"
-        android:title="@string/stop_showing_hidden"
-        app:showAsAction="never" />
-    <item
         android:id="@+id/empty_recycle_bin"
         android:showAsAction="never"
         android:title="@string/empty_recycle_bin"
@@ -73,11 +57,6 @@
         android:id="@+id/restore_all_files"
         android:showAsAction="never"
         android:title="@string/restore_all_files"
-        app:showAsAction="never" />
-    <item
-        android:id="@+id/open_camera"
-        android:icon="@drawable/ic_camera_vector"
-        android:title="@string/open_camera"
         app:showAsAction="never" />
     <item
         android:id="@+id/group"

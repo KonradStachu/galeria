@@ -57,7 +57,7 @@ class FeedActivity : ExtrasListActivity() {
         isLoading = true
         posts.clear()
         postsAdapter.notifyDataSetChanged()
-        load({ FeedEngine(Extras.feedItems(this), System.currentTimeMillis()) }) {
+        load({ FeedEngine(Extras.feedItems(this), System.currentTimeMillis(), likedTags = Extras.dao(this).likedTags().toSet()) }) {
             engine = it
             isLoading = false
             more()

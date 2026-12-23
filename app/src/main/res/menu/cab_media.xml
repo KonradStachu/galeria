@@ -54,6 +54,10 @@
         android:title="@string/properties"
         app:showAsAction="ifRoom" />
     <item
+        android:id="@+id/cab_add_comic"
+        android:title="@string/add_comic"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/cab_rename"
         android:title="@string/rename"
         app:showAsAction="never" />

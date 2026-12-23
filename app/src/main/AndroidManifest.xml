@@ -130,6 +130,30 @@
             android:label="@string/feed" />
 
         <activity
+            android:name=".extras.AddComicActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/add_comic" />
+
+        <activity
+            android:name=".extras.CoverActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/change_cover_image" />
+
+        <activity
+            android:name=".extras.ShuffleActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/shuffle_title" />
+
+        <activity
+            android:name=".extras.TagManagerActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/tags" />
+
+        <activity
             android:name=".activities.SearchActivity"
             android:configChanges="orientation"
             android:exported="false"

@@ -53,6 +53,39 @@ class LogicTest {
     }
 
     @Test
+    fun typeOfAFolderReachesFoldersInside() {
+        val types = mapOf("/s/komiksy" to Folders.COMIC_SET, "/s/komiksy/szkice" to Folders.PHOTOS)
+        assertEquals(Folders.COMIC, Folders.kindOf("/s/Komiksy/akcja/akcja1", types))
+        assertEquals(Folders.COMIC_SET, Folders.kindOf("/s/komiksy", types))
+        assertEquals(Folders.PHOTOS, Folders.kindOf("/s/komiksy/szkice/a", types))
+        assertEquals(Folders.AUTO, Folders.kindOf("/s/komiksy2", types))
+    }
+
+    @Test
+    fun nextComicName() {
+        assertEquals("akcja3", Folders.nextName("akcja", listOf("akcja1", "akcja2")))
+        assertEquals("akcja11", Folders.nextName("akcja", listOf("akcja10", "akcja2", "inne")))
+        assertEquals("horror1", Folders.nextName("horror", emptyList()))
+    }
+
+    @Test
+    fun storyPhotosAreShownTogetherInOrder() {
+        val groups = listOf(listOf("d", "b", "gone"), listOf("b", "e"), listOf("c", "gone2"))
+        assertEquals(listOf("a", "d", "b", "c", "e"), Folders.gather(listOf("a", "b", "c", "d", "e"), groups))
+        assertEquals(mapOf("d" to 0, "b" to 0), Folders.claim(listOf("a", "b", "c", "d", "e"), groups))
+    }
+
+    @Test
+    fun pagesAreMovedAndNumbered() {
+        val pages = listOf(file("b.JPG", byteArrayOf(1), 5), file("a.png", byteArrayOf(2), 5))
+        val folder = File(temp.root, "set/akcja1")
+        assertEquals(2, moveAsPages(pages, folder).size)
+        assertEquals(setOf("1.jpg", "2.png"), folder.list()!!.toSet())
+        assertEquals(1, File(folder, "1.jpg").readBytes()[0].toInt())
+        assertTrue(pages.none { it.exists() })
+    }
+
+    @Test
     fun similarNamesAreNotMixedUp() {
         val top = level("", dir("$root/DCIM"), dir("$root/DCIM2"), dir("$root/DCIM 3/x"))
         assertEquals(3, top.size)

@@ -50,7 +50,7 @@ class TagsDialog(private val activity: BaseSimpleActivity, private val paths: Li
         }
         draw()
 
-        val title = if (paths.size == 1) activity.getString(R.string.tags) else activity.getString(R.string.tags_for_many, paths.size)
+        val title = if (paths.size == 1) activity.getString(if (java.io.File(paths[0]).isDirectory) R.string.comic_tags else R.string.tags) else activity.getString(R.string.tags_for_many, paths.size)
         activity.getAlertDialogBuilder()
             .setPositiveButton(org.fossify.commons.R.string.ok) { _, _ -> save() }
             .setNegativeButton(org.fossify.commons.R.string.cancel, null)

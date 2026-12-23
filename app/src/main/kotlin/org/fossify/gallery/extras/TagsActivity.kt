@@ -21,7 +21,9 @@ import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extensions.deleteDBPath
 import org.fossify.gallery.extensions.movePathsInRecycleBin
 import org.fossify.gallery.interfaces.MediaOperationsListener
+import org.fossify.gallery.models.Directory
 import org.fossify.gallery.models.Medium
+import org.fossify.gallery.models.ThumbnailFolders
 import org.fossify.gallery.models.ThumbnailItem
 import org.fossify.commons.helpers.VIEW_TYPE_GRID
 
@@ -34,6 +36,9 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
     private var media = emptyList<Medium>()
     private var tagsByPath = emptyMap<String, Set<String>>()
     private var results = emptyList<Medium>()
+    private var comics = emptyList<Comic>()
+    private var foundComics = emptyList<Comic>()
+    private var areComicsExpanded = false
     private lateinit var chips: ChipGroup
     private lateinit var hint: MyTextView
 
@@ -52,7 +57,7 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
                 if (results.isEmpty()) {
                     toast(R.string.nothing_to_shuffle)
                 } else {
-                    RandomActivity.startList(this, results.filter { m -> !m.isVideo() }.map { m -> m.path }, 0, shuffle = true)
+                    RandomActivity.startTags(this, if (isLimitedToFolder) folder else "", include, exclude)
                 }
             } else {
                 include.clear()
@@ -92,8 +97,11 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
     private fun reload() = load({
         val found = (Extras.visibleMedia(this, withVideos = true) + if (folder.isEmpty()) emptyList() else Extras.visibleMedia(this, folder, true))
             .distinctBy { it.path }
-        found to Extras.tagsOf(this, found.map { it.path }).mapValues { entry -> entry.value.map { it.tag }.toSet() }
-    }) { (found, tags) ->
+        val withComics = Extras.comics(this)
+        val tagged = Extras.tagsOf(this, found.map { it.path } + withComics.map { it.path })
+        Triple(found, withComics, tagged.mapValues { entry -> entry.value.map { it.tag }.toSet() })
+    }) { (found, withComics, tags) ->
+        comics = withComics
         media = found.sortedByDescending { it.modified }
         tagsByPath = tags
         show()
@@ -102,7 +110,10 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
     private fun show() {
         val inFolder = media.filter { !isLimitedToFolder || with(FolderTree) { it.path.isInside(folder) } }
         val counts = HashMap<String, Int>()
-        inFolder.forEach { m -> tagsByPath[m.path].orEmpty().forEach { counts[it] = (counts[it] ?: 0) + 1 } }
+        val comicsHere = comics.filter { !isLimitedToFolder || with(FolderTree) { it.path.isInside(folder) } }
+        (inFolder.map { it.path } + comicsHere.map { it.path }).forEach { path ->
+            tagsByPath[path].orEmpty().forEach { counts[it] = (counts[it] ?: 0) + 1 }
+        }
         // a chosen tag whose last photo is gone must stay visible, otherwise it could not be turned off
         (include + exclude).forEach { counts.putIfAbsent(it, 0) }
 
@@ -139,13 +150,24 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
         } else {
             inFolder.filter { matchesTags(tagsByPath[it.path].orEmpty(), include, exclude) }
         }
+        foundComics = comicsHere.filter {
+            val tags = tagsByPath[it.path].orEmpty()
+            tags.isNotEmpty() && matchesTags(tags, include, exclude)
+        }
         binding.extrasPlaceholder.setText(if (hasTags) R.string.tags_no_results else R.string.tags_empty)
-        binding.extrasPlaceholder.beVisibleIf(results.isEmpty())
+        binding.extrasPlaceholder.beVisibleIf(results.isEmpty() && foundComics.isEmpty())
         showGrid()
     }
 
     private fun showGrid() {
-        val items = ArrayList<ThumbnailItem>(results)
+        val items = ArrayList<ThumbnailItem>()
+        if (foundComics.isNotEmpty()) {
+            // a comic is one cover here, its pages are not mixed with photos
+            items.add(ThumbnailFolders(foundComics.map { comic ->
+                Directory(null, comic.path, comic.pages[0].path, comic.name, comic.pages.size, 0, 0, 0, 0, 0, "")
+            }, areComicsExpanded))
+        }
+        items.addAll(results)
         val current = binding.extrasList.adapter as? MediaAdapter
         if (current != null) {
             current.updateMedia(items)
@@ -153,10 +175,25 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
         }
 
         val isGrid = config.getFolderViewType("") == VIEW_TYPE_GRID
-        binding.extrasList.layoutManager = MyGridLayoutManager(this, if (isGrid) config.mediaColumnCnt else 1)
-        binding.extrasList.adapter = MediaAdapter(this, items, this, false, false, "", binding.extrasList) { item ->
+        val adapter = MediaAdapter(this, items, this, false, false, "", binding.extrasList) { item ->
             if (item is Medium) openItem(item)
         }
+        adapter.onFolderClick = {
+            startActivity(
+                Intent(this, org.fossify.gallery.activities.MediaActivity::class.java).putExtra(org.fossify.gallery.helpers.DIRECTORY, it.path)
+            )
+        }
+        adapter.onFoldersToggle = {
+            areComicsExpanded = !areComicsExpanded
+            showGrid()
+        }
+        val columns = if (isGrid) config.mediaColumnCnt else 1
+        binding.extrasList.layoutManager = MyGridLayoutManager(this, columns).apply {
+            spanSizeLookup = object : androidx.recyclerview.widget.GridLayoutManager.SpanSizeLookup() {
+                override fun getSpanSize(position: Int) = if (adapter.isFullWidth(position)) columns else 1
+            }
+        }
+        binding.extrasList.adapter = adapter
     }
 
     private fun openItem(item: Medium) {

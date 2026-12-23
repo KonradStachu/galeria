@@ -19,7 +19,7 @@ data class FeedItem(
  * Picks what to show next: mostly things similar to what was liked, things not seen for a while,
  * and a fixed share of pure chance so the feed never closes in on one topic.
  */
-class FeedEngine(items: List<FeedItem>, private val now: Long, private val random: Random = Random.Default) {
+class FeedEngine(items: List<FeedItem>, private val now: Long, private val random: Random = Random.Default, private val likedTags: Set<String> = emptySet()) {
     private val left = items.filterNot { it.disliked }.toMutableList()
     private val tagTaste = taste(items) { it.tags }
     private val folderTaste = taste(items) { setOf(it.folder) }
@@ -43,6 +43,7 @@ class FeedEngine(items: List<FeedItem>, private val now: Long, private val rando
         val tags = item.tags.map { tagTaste[it] ?: 0.0 }
         var score = 2.0 * ((tags.maxOrNull() ?: 0.0) + (tags.minOrNull() ?: 0.0)) + (folderTaste[item.folder] ?: 0.0)
         if (item.liked) score += 0.4
+        if (item.tags.any(likedTags::contains)) score += 0.8
         val days = (now - item.lastSeen) / 86_400_000.0
         score += when {
             item.views == 0 && item.skips == 0 -> 0.8

@@ -86,7 +86,16 @@ import org.fossify.gallery.extensions.mediaDB
 import org.fossify.gallery.extensions.removeNoMedia
 import org.fossify.gallery.extensions.showRecycleBinEmptyingDialog
 import org.fossify.gallery.extensions.tryCopyMoveFilesTo
+import org.fossify.commons.dialogs.RadioGroupDialog
+import org.fossify.commons.models.RadioItem
+import org.fossify.gallery.extras.CoverActivity
+import org.fossify.gallery.extras.CoverImageView
+import org.fossify.gallery.extras.Extras
 import org.fossify.gallery.extras.FolderTree
+import org.fossify.gallery.extras.Folders
+import org.fossify.gallery.extras.RandomActivity
+import org.fossify.gallery.extras.TagsDialog
+import org.fossify.gallery.extras.load
 import org.fossify.gallery.helpers.DIRECTORY
 import org.fossify.gallery.helpers.FOLDER_MEDIA_CNT_BRACKETS
 import org.fossify.gallery.helpers.FOLDER_MEDIA_CNT_LINE
@@ -182,13 +191,17 @@ class DirectoryAdapter(
             findItem(R.id.cab_rename).isVisible = !selectedPaths.contains(FAVORITES) && !selectedPaths.contains(RECYCLE_BIN)
             findItem(R.id.cab_change_cover_image).isVisible = isOneItemSelected
 
-            findItem(R.id.cab_lock).isVisible = selectedPaths.any { !config.isFolderProtected(it) }
             findItem(R.id.cab_unlock).isVisible = selectedPaths.any { config.isFolderProtected(it) }
 
             findItem(R.id.cab_empty_recycle_bin).isVisible = isOneItemSelected && selectedPaths.first() == RECYCLE_BIN
             findItem(R.id.cab_empty_disable_recycle_bin).isVisible = isOneItemSelected && selectedPaths.first() == RECYCLE_BIN
 
-            findItem(R.id.cab_create_shortcut).isVisible = isOneItemSelected
+            val isPlainFolder = selectedPaths.none { it == FAVORITES || it == RECYCLE_BIN }
+            val isComic = isOneItemSelected && Folders.isComicLoaded(selectedPaths.first())
+            findItem(R.id.cab_shuffle).isVisible = isOneItemSelected && selectedPaths.first() != RECYCLE_BIN && !isComic
+            findItem(R.id.cab_shuffle_order).isVisible = isPlainFolder && !isComic
+            findItem(R.id.cab_folder_type).isVisible = isPlainFolder
+            findItem(R.id.cab_comic_tags).isVisible = isComic
 
             checkHideBtnVisibility(this, selectedPaths)
             checkPinBtnVisibility(this, selectedPaths)
@@ -212,16 +225,19 @@ class DirectoryAdapter(
             R.id.cab_empty_disable_recycle_bin -> emptyAndDisableRecycleBin()
             R.id.cab_hide -> toggleFoldersVisibility(true)
             R.id.cab_unhide -> toggleFoldersVisibility(false)
-            R.id.cab_exclude -> tryExcludeFolder()
-            R.id.cab_lock -> tryLockFolder()
+            R.id.cab_shuffle -> {
+                getFirstSelectedItemPath()?.let { RandomActivity.startRandom(activity, it) }
+                finishActMode()
+            }
+            R.id.cab_shuffle_order -> shuffleOrder()
+            R.id.cab_folder_type -> chooseType()
+            R.id.cab_comic_tags -> TagsDialog(activity, getSelectedPaths()) { finishActMode() }
             R.id.cab_unlock -> unlockFolder()
             R.id.cab_copy_to -> copyFilesTo()
             R.id.cab_move_to -> moveFilesTo()
             R.id.cab_select_all -> selectAll()
-            R.id.cab_create_shortcut -> tryCreateShortcut()
             R.id.cab_delete -> askConfirmDelete()
-            R.id.cab_select_photo -> tryChangeAlbumCover(false)
-            R.id.cab_use_default -> tryChangeAlbumCover(true)
+            R.id.cab_change_cover_image -> tryChangeAlbumCover()
         }
     }
 
@@ -310,6 +326,35 @@ class DirectoryAdapter(
         }
     }
 
+    private fun shuffleOrder() {
+        val paths = getSelectedPaths()
+        activity.load({
+            paths.forEach { path ->
+                val names = Extras.visibleMedia(activity, path, withVideos = true).filter { it.parentPath.equals(path, true) }.map { it.name }
+                Extras.dao(activity).savePhotoOrder(path, names.shuffled())
+            }
+        }) {
+            activity.toast(R.string.shuffle_order_done)
+            finishActMode()
+            listener?.refreshItems()
+        }
+    }
+
+    private fun chooseType() {
+        val paths = getSelectedPaths()
+        activity.load({ Folders.kindOf(paths.first(), Folders.types(activity)) }) { current ->
+            val names = listOf(R.string.type_auto, R.string.type_photo_set, R.string.type_photos, R.string.type_comic_set, R.string.type_comic)
+            val items = ArrayList(names.mapIndexed { i, name -> RadioItem(i, activity.getString(name)) })
+            RadioGroupDialog(activity, items, current, R.string.folder_type) { type ->
+                activity.load({ paths.forEach { Folders.setType(activity, it, type as Int) } }) {
+                    finishActMode()
+                    notifyDataSetChanged()
+                    listener?.refreshItems()
+                }
+            }
+        }
+    }
+
     private fun renameDir() {
         if (selectedKeys.size == 1) {
             val firstDir = getFirstSelectedItem() ?: return
@@ -332,6 +377,7 @@ class DirectoryAdapter(
                             updateDirs(dirs)
                             ensureBackgroundThread {
                                 try {
+                                    Folders.renamed(activity, sourcePath, it)
                                     activity.directoryDB.updateDirectoryAfterRename(firstDir.tmb, firstDir.name, firstDir.path, sourcePath)
                                     listener?.refreshItems()
                                 } catch (e: Exception) {
@@ -481,53 +527,6 @@ class DirectoryAdapter(
         }
     }
 
-    private fun tryExcludeFolder() {
-        val selectedPaths = getSelectedPaths()
-        val paths = selectedPaths.filter { it != PATH && it != RECYCLE_BIN && it != FAVORITES }.toSet()
-        if (selectedPaths.contains(RECYCLE_BIN)) {
-            config.showRecycleBinAtFolders = false
-            if (selectedPaths.size == 1) {
-                listener?.refreshItems()
-                finishActMode()
-            }
-        }
-
-        if (paths.size == 1) {
-            ExcludeFolderDialog(activity, paths.toMutableList()) {
-                listener?.refreshItems()
-                finishActMode()
-            }
-        } else if (paths.size > 1) {
-            config.addExcludedFolders(paths)
-            listener?.refreshItems()
-            finishActMode()
-        }
-    }
-
-    private fun tryLockFolder() {
-        if (config.wasFolderLockingNoticeShown) {
-            lockFolder()
-        } else {
-            FolderLockingNoticeDialog(activity) {
-                lockFolder()
-            }
-        }
-    }
-
-    private fun lockFolder() {
-        SecurityDialog(activity, "", SHOW_ALL_TABS) { hash, type, success ->
-            if (success) {
-                getSelectedPaths().filter { !config.isFolderProtected(it) }.forEach {
-                    config.addFolderProtection(it, hash, type)
-                    lockedFolderPaths.add(it)
-                }
-
-                listener?.refreshItems()
-                finishActMode()
-            }
-        }
-    }
-
     private fun unlockFolder() {
         val paths = getSelectedPaths()
         val firstPath = paths.first()
@@ -617,38 +616,6 @@ class DirectoryAdapter(
             config.tempFolderPath = ""
             listener?.refreshItems()
             finishActMode()
-        }
-    }
-
-    private fun tryCreateShortcut() {
-        activity.handleLockedFolderOpening(getFirstSelectedItemPath() ?: "") { success ->
-            if (success) {
-                createShortcut()
-            }
-        }
-    }
-
-    private fun createShortcut() {
-        val manager = activity.getSystemService(ShortcutManager::class.java)
-        if (manager.isRequestPinShortcutSupported) {
-            val dir = getFirstSelectedItem() ?: return
-            val path = dir.path
-            val drawable = resources.getDrawable(R.drawable.shortcut_image).mutate()
-            val coverThumbnail = config.parseAlbumCovers().firstOrNull { it.tmb == dir.path }?.tmb ?: dir.tmb
-            activity.getShortcutImage(coverThumbnail, drawable) {
-                val intent = Intent(activity, MediaActivity::class.java)
-                intent.action = Intent.ACTION_VIEW
-                intent.flags = intent.flags or Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-                intent.putExtra(DIRECTORY, path)
-
-                val shortcut = ShortcutInfo.Builder(activity, path)
-                    .setShortLabel(dir.name)
-                    .setIcon(Icon.createWithBitmap(drawable.convertToBitmap()))
-                    .setIntent(intent)
-                    .build()
-
-                manager.requestPinShortcut(shortcut, null)
-            }
         }
     }
 
@@ -755,47 +722,14 @@ class DirectoryAdapter(
         }
     }
 
-    private fun tryChangeAlbumCover(useDefault: Boolean) {
-        activity.handleLockedFolderOpening(getFirstSelectedItemPath() ?: "") { success ->
-            if (success) {
-                changeAlbumCover(useDefault)
-            }
-        }
-    }
-
-    private fun changeAlbumCover(useDefault: Boolean) {
-        if (selectedKeys.size != 1)
-            return
-
+    private fun tryChangeAlbumCover() {
         val path = getFirstSelectedItemPath() ?: return
-
-        if (useDefault) {
-            val albumCovers = getAlbumCoversWithout(path)
-            storeCovers(albumCovers)
-        } else {
-            pickMediumFrom(path, path)
-        }
-    }
-
-    private fun pickMediumFrom(targetFolder: String, path: String) {
-        PickMediumDialog(activity, path) {
-            if (File(it).isDirectory) {
-                pickMediumFrom(targetFolder, it)
-            } else {
-                val albumCovers = getAlbumCoversWithout(path)
-                val cover = AlbumCover(targetFolder, it)
-                albumCovers.add(cover)
-                storeCovers(albumCovers)
+        activity.handleLockedFolderOpening(path) { success ->
+            if (success) {
+                CoverActivity.start(activity, path)
+                finishActMode()
             }
         }
-    }
-
-    private fun getAlbumCoversWithout(path: String) = config.parseAlbumCovers().filterNot { it.path == path } as ArrayList
-
-    private fun storeCovers(albumCovers: ArrayList<AlbumCover>) {
-        config.albumCovers = Gson().toJson(albumCovers)
-        finishActMode()
-        listener?.refreshItems()
     }
 
     private fun getSelectedItems() = selectedKeys.mapNotNull { getItemWithKey(it) } as ArrayList<Directory>
@@ -822,7 +756,10 @@ class DirectoryAdapter(
             dirs = directories
             fillLockedFolders()
             notifyDataSetChanged()
-            finishActMode()
+            // folders are rechecked in the background, that must not close the menu of a selected one
+            if (selectedKeys.any { getItemWithKey(it) == null }) {
+                finishActMode()
+            }
         }
     }
 
@@ -896,6 +833,7 @@ class DirectoryAdapter(
                     }
                 )
 
+                (dirThumbnail as? CoverImageView)?.isCover = Folders.isComicLoaded(directory.path)
                 activity.loadImage(
                     type = thumbnailType,
                     path = directory.tmb,

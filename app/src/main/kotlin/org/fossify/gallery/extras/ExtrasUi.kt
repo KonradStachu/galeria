@@ -24,6 +24,7 @@ import org.fossify.gallery.databinding.ActivityExtrasListBinding
 import java.io.File
 
 const val MANAGE_FOLDER = "manage_folder"
+const val SELECT_FOLDER = "select_folder"
 const val IS_START_FOLDER = "is_start_folder"
 const val PICK_FROM_SUBFOLDER = 1101
 const val SCOPE_FOLDER = "scope_folder"

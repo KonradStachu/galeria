@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_launcher_name">Galeria+</string>
+    <string name="app_launcher_name">Galeryon</string>
     <string name="edit">Bewerken</string>
     <string name="open_camera">Camera openen</string>
     <string name="hidden">(verborgen)</string>

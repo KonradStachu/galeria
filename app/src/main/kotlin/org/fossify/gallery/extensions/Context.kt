@@ -82,6 +82,7 @@ import org.fossify.gallery.asynctasks.GetMediaAsynctask
 import org.fossify.gallery.databases.GalleryDatabase
 import org.fossify.gallery.extras.Extras
 import org.fossify.gallery.extras.FolderTree
+import org.fossify.gallery.extras.Folders
 import org.fossify.gallery.helpers.Config
 import org.fossify.gallery.helpers.GROUP_BY_DATE_TAKEN_DAILY
 import org.fossify.gallery.helpers.GROUP_BY_DATE_TAKEN_MONTHLY
@@ -285,7 +286,7 @@ private fun Context.createParentDirectory(path: String, members: List<Directory>
     return Directory(
         id = null,
         path = path,
-        tmb = members.first().tmb,
+        tmb = config.parseAlbumCovers().firstOrNull { it.path == path && File(it.tmb).exists() }?.tmb ?: members.first().tmb,
         name = name,
         mediaCnt = count,
         modified = modified,
@@ -799,6 +800,7 @@ fun Context.getCachedMedia(
 
         val pathToUse = path.ifEmpty { SHOW_ALL }
         mediaFetcher.sortMedia(media, config.getFolderSorting(pathToUse))
+        Folders.arrange(this, path, media)
         val grouped = mediaFetcher.groupMedia(media, pathToUse)
         callback(grouped.clone() as ArrayList<ThumbnailItem>)
         val OTGPath = config.OTGPath

@@ -83,6 +83,8 @@ import org.fossify.gallery.databinding.SubfolderCircleBinding
 import org.fossify.gallery.databinding.SubfolderStripBinding
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import org.fossify.gallery.extras.AddComicActivity
+import org.fossify.gallery.extras.Folders
 import org.fossify.gallery.extras.StoryEditActivity
 import org.fossify.gallery.extras.TagsDialog
 import org.fossify.gallery.models.Directory
@@ -203,8 +205,11 @@ class MediaAdapter(
         val isInRecycleBin = selectedItems.firstOrNull()?.getIsInRecycleBin() == true
         menu.apply {
             findItem(R.id.cab_rename).isVisible = !isInRecycleBin
-            findItem(R.id.cab_create_story).isVisible = !isInRecycleBin && !isAGetIntent
-            findItem(R.id.cab_tags).isVisible = !isInRecycleBin && !isAGetIntent
+            // pages of a comic have no tags or stories of their own
+            val isNormal = !isInRecycleBin && !isAGetIntent && !Folders.isComicLoaded(selectedItems.first().parentPath)
+            findItem(R.id.cab_create_story).isVisible = isNormal
+            findItem(R.id.cab_tags).isVisible = isNormal
+            findItem(R.id.cab_add_comic).isVisible = isNormal && selectedItems.size > 1
             findItem(R.id.cab_add_to_favorites).isVisible = !isInRecycleBin
             findItem(R.id.cab_fix_date_taken).isVisible = !isInRecycleBin
             findItem(R.id.cab_move_to).isVisible = !isInRecycleBin
@@ -231,6 +236,7 @@ class MediaAdapter(
             R.id.cab_properties -> showProperties()
             R.id.cab_create_story -> createStory()
             R.id.cab_tags -> editTags()
+            R.id.cab_add_comic -> addComic()
             R.id.cab_rename -> checkMediaManagementAndRename()
             R.id.cab_edit -> editFile()
             R.id.cab_hide -> toggleFileVisibility(true)
@@ -299,6 +305,11 @@ class MediaAdapter(
         finishActMode()
     }
 
+    private fun addComic() {
+        AddComicActivity.start(activity, getSelectedItems().filter { it.isImage() }.map { it.path })
+        finishActMode()
+    }
+
     private fun editTags() {
         TagsDialog(activity, getSelectedPaths()) {
             finishActMode()
@@ -307,7 +318,7 @@ class MediaAdapter(
     }
 
     var onFolderClick: (Directory) -> Unit = {}
-    var onFolderLongClick: () -> Unit = {}
+    var onFolderLongClick: (Directory) -> Unit = {}
     var onFoldersToggle: () -> Unit = {}
 
     /** Round folders in rows of four. Two rows at first, so that photos stay close even with many folders. */
@@ -351,7 +362,7 @@ class MediaAdapter(
                 Glide.with(activity).load(folder.tmb).signature(folder.getKey()).centerCrop().into(circlePhoto)
             }
             circleHolder.setOnClickListener { onFolderClick(folder) }
-            circleHolder.setOnLongClickListener { onFolderLongClick(); true }
+            circleHolder.setOnLongClickListener { onFolderLongClick(folder); true }
         }
     }
 

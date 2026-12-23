@@ -95,7 +95,10 @@ class RandomActivity : SimpleActivity() {
                     paths.map { PlayUnit("p:$it", null, listOf(it)) }
                 }
 
-                else -> Extras.playUnits(this, folder.orEmpty())
+                else -> Extras.playUnits(
+                    this, folder.orEmpty(),
+                    intent.getStringArrayListExtra(INCLUDE).orEmpty().toSet(), intent.getStringArrayListExtra(EXCLUDE).orEmpty().toSet()
+                )
             }
         }) { units -> begin(units.filter { it.paths.isNotEmpty() }, isRandom = storyId == null && (paths == null || intent.getBooleanExtra(SHUFFLE, false))) }
     }
@@ -330,12 +333,21 @@ class RandomActivity : SimpleActivity() {
         private const val PATHS = "paths"
         private const val START_AT = "start_at"
         private const val SHUFFLE = "shuffle"
+        private const val INCLUDE = "include"
+        private const val EXCLUDE = "exclude"
         private const val MAX_SIDE = 2560
         private const val BARS_TIME = 3000L
         const val LIKED_COLOR = 0xFFFF4D5E.toInt()
 
         fun startRandom(context: Context, folder: String) =
             context.startActivity(Intent(context, RandomActivity::class.java).putExtra(SCOPE_FOLDER, folder))
+
+        /** Photos with every tag from [include] and none from [exclude]. Stories play whole. */
+        fun startTags(context: Context, folder: String, include: Collection<String>, exclude: Collection<String> = emptyList()) =
+            context.startActivity(
+                Intent(context, RandomActivity::class.java).putExtra(SCOPE_FOLDER, folder)
+                    .putStringArrayListExtra(INCLUDE, ArrayList(include)).putStringArrayListExtra(EXCLUDE, ArrayList(exclude))
+            )
 
         fun startStory(context: Context, id: String) =
             context.startActivity(Intent(context, RandomActivity::class.java).putExtra(STORY_ID, id))

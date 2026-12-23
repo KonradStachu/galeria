@@ -16,6 +16,11 @@
         android:title="@string/properties"
         app:showAsAction="always" />
     <item
+        android:id="@+id/cab_shuffle"
+        android:icon="@drawable/ic_shuffle_vector"
+        android:title="@string/shuffle_photos"
+        app:showAsAction="always" />
+    <item
         android:id="@+id/cab_pin"
         android:icon="@drawable/ic_pin_filled_vector"
         android:showAsAction="always"
@@ -42,6 +47,18 @@
         android:title="@string/reorder_by_dragging"
         app:showAsAction="ifRoom" />
     <item
+        android:id="@+id/cab_comic_tags"
+        android:title="@string/comic_tags"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/cab_folder_type"
+        android:title="@string/folder_type"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/cab_shuffle_order"
+        android:title="@string/shuffle_order"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/cab_rename"
         android:title="@string/rename"
         app:showAsAction="never" />
@@ -66,11 +83,6 @@
         android:title="@string/move_to"
         app:showAsAction="never" />
     <item
-        android:id="@+id/cab_create_shortcut"
-        android:showAsAction="never"
-        android:title="@string/create_shortcut"
-        app:showAsAction="never" />
-    <item
         android:id="@+id/cab_empty_recycle_bin"
         android:showAsAction="never"
         android:title="@string/empty_recycle_bin"
@@ -81,34 +93,14 @@
         android:title="@string/empty_and_disable_recycle_bin"
         app:showAsAction="never" />
     <item
-        android:id="@+id/cab_exclude"
-        android:showAsAction="never"
-        android:title="@string/exclude"
-        app:showAsAction="never" />
-    <item
-        android:id="@+id/cab_lock"
-        android:showAsAction="never"
-        android:title="@string/lock_folder"
-        app:showAsAction="never" />
-    <item
         android:id="@+id/cab_unlock"
         android:showAsAction="never"
         android:title="@string/unlock_folder"
         app:showAsAction="never" />
     <item
         android:id="@+id/cab_change_cover_image"
-        android:showAsAction="never"
         android:title="@string/change_cover_image"
-        app:showAsAction="never">
-        <menu>
-            <item
-                android:id="@+id/cab_select_photo"
-                android:title="@string/select_photo" />
-            <item
-                android:id="@+id/cab_use_default"
-                android:title="@string/use_default" />
-        </menu>
-    </item>
+        app:showAsAction="never" />
     <item
         android:id="@+id/cab_select_all"
         android:icon="@drawable/ic_select_all_vector"

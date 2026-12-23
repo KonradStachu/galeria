@@ -13,6 +13,7 @@ import android.provider.MediaStore.Images
 import android.text.format.DateFormat
 import org.fossify.commons.extensions.*
 import org.fossify.commons.helpers.*
+import org.fossify.gallery.extras.Folders
 import org.fossify.gallery.R
 import org.fossify.gallery.extensions.*
 import org.fossify.gallery.models.Medium
@@ -78,6 +79,7 @@ class MediaFetcher(val context: Context) {
         }
 
         sortMedia(curMedia, context.config.getFolderSorting(curPath))
+        Folders.arrange(context, curPath, curMedia)
         return curMedia
     }
 

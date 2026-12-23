@@ -11,6 +11,7 @@ import org.fossify.gallery.extensions.getFavoritePaths
 import org.fossify.gallery.extensions.favoritesDB
 import org.fossify.gallery.extensions.mediaDB
 import org.fossify.gallery.extras.FolderTree.isInside
+import org.fossify.commons.helpers.AlphanumericComparator
 import org.fossify.commons.helpers.FAVORITES
 import org.fossify.gallery.helpers.MediaFetcher
 import org.fossify.gallery.helpers.TYPE_GIFS
@@ -27,7 +28,7 @@ object Extras {
     fun dao(context: Context) = ExtrasDatabase.get(context).dao()
 
     /** Photos and GIFs the gallery may show, never from locked, hidden or excluded folders, except [folder] once it is opened. */
-    fun visibleMedia(context: Context, folder: String = "", withVideos: Boolean = false): List<Medium> {
+    fun visibleMedia(context: Context, folder: String = "", withVideos: Boolean = false, withComics: Boolean = false): List<Medium> {
         val config = context.config
         val media = if (folder == FAVORITES) {
             context.mediaDB.getFavorites().filter { !config.isFolderProtected(it.path.getParentPath()) }
@@ -35,6 +36,7 @@ object Extras {
             MediaFetcher(context).getFoldersToScan()
                 .filter { folder.isEmpty() || it.isInside(folder) }
                 .filter { it.equals(folder, true) || !config.isFolderProtected(it) }
+                .filter { withComics || it.equals(folder, true) || !Folders.isComic(context, it) }
                 .flatMap { folderMedia(context, it) }
         }
         val showHidden = config.shouldShowHidden
@@ -73,6 +75,10 @@ object Extras {
         val fresh = ArrayList<MediaKey>()
         for (path in paths) {
             val file = File(path)
+            if (file.isDirectory) {
+                comicKey(file)?.let { result[path] = it }
+                continue
+            }
             val size = file.length()
             val modified = file.lastModified()
             val old = known[path]
@@ -92,6 +98,20 @@ object Extras {
         if (fresh.isNotEmpty()) dao.putKeys(fresh)
         return result
     }
+
+    /** A comic is recognised by its first page, so its tags survive renaming the folder. */
+    private fun comicKey(folder: File) = pagesOf(folder).firstOrNull()?.let { contentKey(it) }?.let { "comic:$it" }
+
+    fun pagesOf(folder: File): List<File> {
+        val names = AlphanumericComparator()
+        return folder.listFiles().orEmpty().filter { it.path.isImageFast() && it.isFile && !it.name.startsWith(".") }
+            .sortedWith { a, b -> names.compare(a.name.lowercase(), b.name.lowercase()) }
+    }
+
+    fun comics(context: Context): List<Comic> = MediaFetcher(context).getFoldersToScan()
+        .filter { Folders.isComic(context, it) && !context.config.isFolderProtected(it) }
+        .map { Comic(it, pagesOf(File(it))) }
+        .filter { it.pages.isNotEmpty() }
 
     /** Runs after the gallery has loaded: notices moved files and brings their hearts back. */
     fun refresh(context: Context) {
@@ -194,12 +214,18 @@ object Extras {
         return story
     }
 
-    /** Units to draw from in [folder] and its subfolders, or in the whole gallery. */
-    fun playUnits(context: Context, folder: String): List<PlayUnit> {
+    /** Units to draw from in [folder] and its subfolders, or in the whole gallery, limited to photos with the given tags. */
+    fun playUnits(context: Context, folder: String, include: Set<String> = emptySet(), exclude: Set<String> = emptySet()): List<PlayUnit> {
         val everything = visibleMedia(context)
-        val scope = if (folder.isEmpty()) everything else visibleMedia(context, folder)
-        val media = (everything + scope).distinctBy { it.path }
+        val inFolder = if (folder.isEmpty()) everything else visibleMedia(context, folder)
+        val media = (everything + inFolder).distinctBy { it.path }
         val keys = index(context, media.map { it.path })
+        val scope = if (include.isEmpty() && exclude.isEmpty()) {
+            inFolder
+        } else {
+            val tags = dao(context).allTags().groupBy({ it.ckey }, { it.tag })
+            inFolder.filter { matchesTags(tags[keys[it.path]].orEmpty().toSet(), include, exclude) }
+        }
         return buildUnits(scope.map { it.path }, stories(context, media, keys))
     }
 
@@ -233,7 +259,10 @@ object Extras {
         val items = dao.allStoryItems().groupBy { it.storyId }
         return JSONObject()
             .put("format", EXPORT_FORMAT)
-            .put("version", 1)
+            .put("version", 2)
+            .put("likedTags", JSONArray(dao.likedTags()))
+            .put("folderTypes", JSONArray().apply { dao.folderTypes().forEach { put(JSONArray().put(it.path).put(it.type)) } })
+            .put("photoOrder", JSONArray().apply { dao.allPhotoOrders().forEach { put(JSONArray().put(it.folder).put(it.name).put(it.position)) } })
             .put("tags", JSONArray().apply { dao.allTags().forEach { put(JSONArray().put(it.ckey).put(it.tag).put(it.source)) } })
             .put("reactions", JSONArray().apply { dao.allReactions().forEach { put(JSONArray().put(it.ckey).put(it.value).put(it.ts)) } })
             .put("views", JSONArray().apply {
@@ -265,17 +294,26 @@ object Extras {
                 (0 until keys.length()).map { keys.getString(it) }
         }
 
+        // not in files saved by the first version
+        val liked = json.optJSONArray("likedTags")?.let { list -> (0 until list.length()).map { LikedTag(list.getString(it)) } }.orEmpty()
+        val types = json.optJSONArray("folderTypes")?.arrays().orEmpty().map { FolderType(it.getString(0), it.getInt(1)) }
+        val orders = json.optJSONArray("photoOrder")?.arrays().orEmpty().map { PhotoOrder(it.getString(0), it.getString(1), it.getInt(2)) }
+
         // everything parsed, only now write
         val dao = dao(context)
         val db = ExtrasDatabase.get(context)
         db.runInTransaction {
             dao.addTags(tags)
+            dao.likeTags(liked)
+            dao.putFolderTypes(types)
+            dao.putPhotoOrder(orders)
             val newer = dao.allReactions().associateBy { it.ckey }
             dao.putReactions(reactions.filter { (newer[it.ckey]?.ts ?: 0) < it.ts })
             val seen = dao.allViews().associateBy { it.ckey }
             dao.putViews(views.filter { (seen[it.ckey]?.lastTs ?: 0) < it.lastTs })
             stories.forEach { (story, keys) -> dao.saveStory(story, keys) }
         }
+        Folders.forget()
         return ImportResult(stories.size, tags.size, reactions.size)
     }
 

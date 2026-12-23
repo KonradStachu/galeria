@@ -592,6 +592,10 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getBoolean("remember_views", true)
         set(rememberViews) = prefs.edit().putBoolean("remember_views", rememberViews).apply()
 
+    var wereMenusSimplified: Boolean
+        get() = prefs.getBoolean("menus_simplified", false)
+        set(wereMenusSimplified) = prefs.edit().putBoolean("menus_simplified", wereMenusSimplified).apply()
+
     var wasDarkLookApplied: Boolean
         get() = prefs.getBoolean("dark_look_applied", false)
         set(wasDarkLookApplied) = prefs.edit().putBoolean("dark_look_applied", wasDarkLookApplied).apply()

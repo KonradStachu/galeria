@@ -12,6 +12,8 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 const val TAG_FROM_USER = 0
 const val TAG_FROM_AGENT = 1
@@ -41,6 +43,18 @@ data class ViewStat(
     val lastTs: Long = 0,
     val skips: Int = 0
 )
+
+@Entity(tableName = "folder_types")
+data class FolderType(@PrimaryKey val path: String, val type: Int)
+
+/** A shuffled order of photos in a folder, kept until another sorting is chosen. */
+@Entity(tableName = "photo_order", primaryKeys = ["folder", "name"])
+data class PhotoOrder(val folder: String, val name: String, val position: Int)
+
+@Entity(tableName = "liked_tags")
+data class LikedTag(@PrimaryKey val tag: String)
+
+data class StoryPhoto(val storyId: String, val name: String, val path: String)
 
 data class TagCount(val tag: String, val cnt: Int)
 
@@ -75,6 +89,66 @@ abstract class ExtrasDao {
 
     @Query("DELETE FROM tags WHERE ckey = :key AND tag = :tag")
     abstract fun deleteTag(key: String, tag: String)
+
+    @Query("DELETE FROM tags WHERE tag = :tag")
+    abstract fun deleteTagEverywhere(tag: String)
+
+    @Query("SELECT * FROM tags WHERE tag = :tag")
+    abstract fun rowsWithTag(tag: String): List<TagRow>
+
+    @Query("SELECT tag FROM liked_tags")
+    abstract fun likedTags(): List<String>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract fun likeTags(tags: List<LikedTag>)
+
+    @Query("DELETE FROM liked_tags WHERE tag = :tag")
+    abstract fun unlikeTag(tag: String)
+
+    /** Renaming to a tag that already exists merges the two. */
+    @Transaction
+    open fun renameTag(old: String, new: String) {
+        if (old == new) return
+        addTags(rowsWithTag(old).map { it.copy(tag = new) })
+        if (old in likedTags()) likeTags(listOf(LikedTag(new)))
+        removeTag(old)
+    }
+
+    @Transaction
+    open fun removeTag(tag: String) {
+        deleteTagEverywhere(tag)
+        unlikeTag(tag)
+    }
+
+    @Query("SELECT * FROM folder_types")
+    abstract fun folderTypes(): List<FolderType>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract fun putFolderTypes(rows: List<FolderType>)
+
+    @Query("DELETE FROM folder_types WHERE path = :path")
+    abstract fun deleteFolderType(path: String)
+
+    @Query("SELECT * FROM photo_order")
+    abstract fun allPhotoOrders(): List<PhotoOrder>
+
+    @Query("SELECT * FROM photo_order WHERE folder = :folder")
+    abstract fun photoOrder(folder: String): List<PhotoOrder>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract fun putPhotoOrder(rows: List<PhotoOrder>)
+
+    @Query("DELETE FROM photo_order WHERE folder = :folder")
+    abstract fun clearPhotoOrder(folder: String)
+
+    @Transaction
+    open fun savePhotoOrder(folder: String, names: List<String>) {
+        clearPhotoOrder(folder)
+        putPhotoOrder(names.mapIndexed { i, name -> PhotoOrder(folder, name, i) })
+    }
+
+    @Query("SELECT i.storyId AS storyId, s.name AS name, k.path AS path FROM story_items i JOIN stories s ON s.id = i.storyId JOIN media_keys k ON k.ckey = i.ckey ORDER BY s.created, i.storyId, i.position")
+    abstract fun storyPhotos(): List<StoryPhoto>
 
     @Query("SELECT * FROM stories ORDER BY name COLLATE NOCASE")
     abstract fun allStories(): List<Story>
@@ -146,8 +220,9 @@ abstract class ExtrasDao {
 
 /** Separate from gallery.db on purpose: that one is a cache which may be wiped on upgrades. */
 @Database(
-    entities = [MediaKey::class, TagRow::class, Story::class, StoryItem::class, Reaction::class, ViewStat::class],
-    version = 1,
+    entities = [MediaKey::class, TagRow::class, Story::class, StoryItem::class, Reaction::class, ViewStat::class,
+        FolderType::class, PhotoOrder::class, LikedTag::class],
+    version = 2,
     exportSchema = false
 )
 abstract class ExtrasDatabase : RoomDatabase() {
@@ -159,7 +234,16 @@ abstract class ExtrasDatabase : RoomDatabase() {
 
         fun get(context: Context): ExtrasDatabase = db ?: synchronized(this) {
             db ?: Room.databaseBuilder(context.applicationContext, ExtrasDatabase::class.java, "extras.db")
+                .addMigrations(MIGRATION_1_2)
                 .build().also { db = it }
+        }
+
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `folder_types` (`path` TEXT NOT NULL, `type` INTEGER NOT NULL, PRIMARY KEY(`path`))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `photo_order` (`folder` TEXT NOT NULL, `name` TEXT NOT NULL, `position` INTEGER NOT NULL, PRIMARY KEY(`folder`, `name`))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `liked_tags` (`tag` TEXT NOT NULL, PRIMARY KEY(`tag`))")
+            }
         }
 
         fun closeForTests() = synchronized(this) {

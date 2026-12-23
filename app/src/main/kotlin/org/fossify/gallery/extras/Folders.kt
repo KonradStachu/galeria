@@ -1,0 +1,147 @@
+package org.fossify.gallery.extras
+
+import android.content.Context
+import org.fossify.commons.helpers.AlphanumericComparator
+import org.fossify.commons.helpers.FAVORITES
+import org.fossify.gallery.extensions.config
+import org.fossify.gallery.extras.FolderTree.isInside
+import org.fossify.gallery.helpers.GROUP_BY_NONE
+import org.fossify.gallery.helpers.RECYCLE_BIN
+import org.fossify.gallery.models.Medium
+import java.io.File
+
+/** What a folder holds. Set by hand on one folder, everything inside it follows. */
+object Folders {
+    const val AUTO = 0
+    const val PHOTO_SET = 1
+    const val PHOTOS = 2
+    const val COMIC_SET = 3
+    const val COMIC = 4
+
+    @Volatile
+    private var types: Map<String, Int>? = null
+
+    fun types(context: Context): Map<String, Int> =
+        types ?: Extras.dao(context).folderTypes().associate { it.path.lowercase() to it.type }.also { types = it }
+
+    fun forget() {
+        types = null
+    }
+
+    fun setType(context: Context, path: String, type: Int) {
+        if (type == AUTO) Extras.dao(context).deleteFolderType(path) else Extras.dao(context).putFolderTypes(listOf(FolderType(path, type)))
+        forget()
+        types(context)
+    }
+
+    /** A renamed folder keeps its type and order, and so do the folders inside it. */
+    fun renamed(context: Context, old: String, new: String) {
+        val dao = Extras.dao(context)
+        dao.folderTypes().filter { it.path.isInside(old) }.forEach {
+            dao.deleteFolderType(it.path)
+            dao.putFolderTypes(listOf(it.copy(path = new + it.path.drop(old.length))))
+        }
+        dao.allPhotoOrders().filter { it.folder.isInside(old) }.groupBy { it.folder }.forEach { (folder, rows) ->
+            dao.savePhotoOrder(new + folder.drop(old.length), rows.sortedBy { it.position }.map { it.name })
+            dao.clearPhotoOrder(folder)
+        }
+        forget()
+        types(context)
+    }
+
+    /** The type of [path] itself, or what it gets from the closest folder above that has one. */
+    fun kindOf(path: String, types: Map<String, Int>): Int {
+        if (types.isEmpty()) return AUTO
+        types[path.lowercase()]?.let { return it }
+        var parent = path.lowercase().substringBeforeLast('/', "")
+        while (parent.isNotEmpty()) {
+            when (types[parent]) {
+                COMIC_SET, COMIC -> return COMIC
+                PHOTO_SET, PHOTOS -> return PHOTOS
+            }
+            parent = parent.substringBeforeLast('/', "")
+        }
+        return AUTO
+    }
+
+    fun isComic(context: Context, path: String) = kindOf(path, types(context)) == COMIC
+
+    /** For drawing: never touches the disk, knows nothing until the types were loaded once. */
+    fun isComicLoaded(path: String) = kindOf(path, types.orEmpty()) == COMIC
+
+    /** Folders new comics can be put into: marked ones, and those between them and their comics. */
+    fun comicSets(context: Context, folders: List<String>): List<String> {
+        val types = types(context)
+        val marked = Extras.dao(context).folderTypes().filter { it.type == COMIC_SET && File(it.path).isDirectory }.map { it.path }
+        val between = folders.filter { kindOf(it, types) == COMIC }.mapNotNull { File(it).parent }
+            .filter { parent -> marked.any { parent.isInside(it) } }
+        val names = AlphanumericComparator()
+        return (marked + between).distinctBy { it.lowercase() }.sortedWith { a, b -> names.compare(a.lowercase(), b.lowercase()) }
+    }
+
+    /** "akcja1", "akcja2" gives "akcja3". Without a numbered folder the name of the set is used. */
+    fun nextName(set: String, existing: List<String>): String {
+        val numbered = existing.mapNotNull { Regex("^(.*?)(\\d+)$").find(it)?.destructured }.map { (name, number) -> name to number.toLong() }
+        val prefix = numbered.groupingBy { it.first }.eachCount().maxByOrNull { it.value }?.key ?: set
+        val used = existing.map { it.lowercase() }.toSet()
+        var next = (numbered.filter { it.first == prefix }.maxOfOrNull { it.second } ?: 0) + 1
+        while ("$prefix$next".lowercase() in used) next++
+        return "$prefix$next"
+    }
+
+    /** Page order in a comic, the chosen shuffle elsewhere, and photos of one story next to each other. */
+    fun arrange(context: Context, folder: String, media: ArrayList<Medium>) {
+        if (folder.isEmpty() || folder == FAVORITES || folder == RECYCLE_BIN || media.size < 2) return
+        try {
+            if (isComic(context, folder)) {
+                val names = AlphanumericComparator()
+                media.sortWith { a, b -> names.compare(a.name.lowercase(), b.name.lowercase()) }
+                return
+            }
+
+            val order = Extras.dao(context).photoOrder(folder).associate { it.name to it.position }
+            // photos added later are not in the order yet and go first
+            if (order.isNotEmpty()) media.sortBy { order[it.name] ?: -1 }
+            if (context.config.getFolderGrouping(folder) and GROUP_BY_NONE != 0) {
+                val byPath = media.associateBy { it.path }
+                val groups = storyGroups(context).map { it.paths }
+                val together = gather(media.map { it.path }, groups).map { byPath.getValue(it) }
+                media.clear()
+                media.addAll(together)
+            }
+        } catch (_: Exception) {
+            // the usual order is good enough
+        }
+    }
+
+    class StoryGroup(val id: String, val name: String, val paths: List<String>)
+
+    fun storyGroups(context: Context) = Extras.dao(context).storyPhotos().groupBy { it.storyId }
+        .map { (id, rows) -> StoryGroup(id, rows[0].name, rows.map { it.path }.distinct()) }
+
+    /** Which group each path is shown in. A photo in two stories stays with the older one. */
+    fun claim(paths: List<String>, groups: List<List<String>>): Map<String, Int> {
+        val here = paths.toHashSet()
+        val owner = HashMap<String, Int>()
+        groups.forEachIndexed { i, group ->
+            val free = group.filter { it in here && it !in owner }
+            if (free.size > 1) free.forEach { owner[it] = i }
+        }
+        return owner
+    }
+
+    /** Moves the photos of each group to where its first photo is, in the order of the group. */
+    fun gather(paths: List<String>, groups: List<List<String>>): List<String> {
+        val owner = claim(paths, groups)
+        if (owner.isEmpty()) return paths
+        val done = HashSet<Int>()
+        return paths.flatMap { path ->
+            val group = owner[path] ?: return@flatMap listOf(path)
+            if (done.add(group)) groups[group].filter { owner[it] == group } else emptyList()
+        }
+    }
+}
+
+data class Comic(val path: String, val pages: List<File>) {
+    val name: String get() = File(path).name
+}

@@ -20,6 +20,8 @@ import org.fossify.commons.extensions.internalStoragePath
 import org.fossify.commons.extensions.sdCardPath
 import org.fossify.commons.helpers.SORT_BY_NAME
 import org.fossify.commons.helpers.SORT_USE_NUMERIC_VALUE
+import org.fossify.commons.helpers.VIEW_TYPE_GRID
+import org.fossify.gallery.helpers.getDefaultFileFilter
 import org.fossify.commons.views.MySearchMenu
 import org.fossify.gallery.R
 import org.fossify.gallery.databinding.GalleryBottomBarBinding
@@ -34,6 +36,14 @@ const val GO_TO = "go_to"
 /** Dark, without accents. Applied once, colors can still be changed in the settings afterwards. */
 fun applyDarkLook(context: Context) {
     val config = context.config
+    if (!config.wereMenusSimplified) {
+        // the menus for these are gone, so nothing may stay switched on
+        config.wereMenusSimplified = true
+        config.showAll = false
+        config.filterMedia = getDefaultFileFilter()
+        config.viewTypeFolders = VIEW_TYPE_GRID
+        config.viewTypeFiles = VIEW_TYPE_GRID
+    }
     if (config.wasDarkLookApplied) return
     config.wasDarkLookApplied = true
     config.isGlobalThemeEnabled = false
@@ -119,9 +129,9 @@ fun GalleryBottomBarBinding.setup(activity: Activity, home: () -> Unit, scope: (
     val color = activity.getProperTextColor()
     root.setBackgroundColor(activity.getProperBackgroundColor())
     barHome.applyColorFilter(color)
-    listOf(barFeed, barShuffle, barStories).forEach { it.applyColorFilter(color.adjustAlpha(0.65f)) }
+    listOf(barFeed, barShuffle, barTags).forEach { it.applyColorFilter(color.adjustAlpha(0.65f)) }
     barHome.setOnClickListener { home() }
     barFeed.setOnClickListener { activity.startActivity(android.content.Intent(activity, FeedActivity::class.java)) }
-    barShuffle.setOnClickListener { RandomActivity.startRandom(activity, scope()) }
-    barStories.setOnClickListener { activity.startActivity(android.content.Intent(activity, StoriesActivity::class.java)) }
+    barShuffle.setOnClickListener { ShuffleActivity.start(activity, scope().takeUnless(Folders::isComicLoaded).orEmpty()) }
+    barTags.setOnClickListener { activity.startActivity(android.content.Intent(activity, TagManagerActivity::class.java)) }
 }

@@ -1,4 +1,4 @@
-# Galeria+
+# Galeryon
 
 Prywatna galeria na Androida, oparta na [Fossify Gallery](https://github.com/FossifyOrg/Gallery) 1.14.3.
 

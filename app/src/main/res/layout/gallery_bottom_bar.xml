@@ -38,13 +38,13 @@
         android:tooltipText="@string/shuffle_photos" />
 
     <ImageView
-        android:id="@+id/bar_stories"
+        android:id="@+id/bar_tags"
         android:layout_width="0dp"
         android:layout_height="match_parent"
         android:layout_weight="1"
         android:background="?attr/selectableItemBackgroundBorderless"
-        android:contentDescription="@string/stories"
+        android:contentDescription="@string/tags"
         android:padding="16dp"
-        android:src="@drawable/ic_story_vector"
-        android:tooltipText="@string/stories" />
+        android:src="@drawable/ic_tag_vector"
+        android:tooltipText="@string/tags" />
 </LinearLayout>

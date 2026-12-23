@@ -523,12 +523,13 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
 
         binding.mainMenu.requireToolbar().menu.apply {
-            findItem(R.id.temporarily_show_hidden).isVisible = !config.shouldShowHidden
-            findItem(R.id.stop_showing_hidden).isVisible =
+            // these are left only when another app asks for a photo
+            findItem(R.id.temporarily_show_hidden)?.isVisible = !config.shouldShowHidden
+            findItem(R.id.stop_showing_hidden)?.isVisible =
                 (!isRPlus() || isExternalStorageManager()) && config.temporarilyShowHidden
 
-            findItem(R.id.temporarily_show_excluded).isVisible = !config.temporarilyShowExcluded
-            findItem(R.id.stop_showing_excluded).isVisible = config.temporarilyShowExcluded
+            findItem(R.id.temporarily_show_excluded)?.isVisible = !config.temporarilyShowExcluded
+            findItem(R.id.stop_showing_excluded)?.isVisible = config.temporarilyShowExcluded
         }
     }
 
@@ -558,11 +559,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
         binding.mainMenu.requireToolbar().setOnMenuItemClickListener { menuItem ->
             when (menuItem.itemId) {
-                R.id.sort -> showSortingDialog()
-                R.id.filter -> showFilterMediaDialog()
-                R.id.open_camera -> launchCamera()
-                R.id.show_all -> showAllMedia()
-                R.id.change_view_type -> changeViewType()
+                R.id.stories -> startActivity(Intent(this, StoriesActivity::class.java))
                 R.id.temporarily_show_hidden -> tryToggleTemporarilyShowHidden()
                 R.id.stop_showing_hidden -> tryToggleTemporarilyShowHidden()
                 R.id.temporarily_show_excluded -> tryToggleTemporarilyShowExcluded()
@@ -572,7 +569,6 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 R.id.column_count -> changeColumnCount()
                 R.id.set_as_default_folder -> setAsDefaultFolder()
                 R.id.more_apps_from_us -> launchMoreAppsFromUsIntent()
-                R.id.tags -> TagsActivity.start(this, mCurrentPathPrefix)
                 R.id.duplicates -> DuplicatesActivity.start(this, mCurrentPathPrefix)
                 R.id.extras_data -> showExtrasData()
                 R.id.all_folders -> openAllFolders()
@@ -719,21 +715,6 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         binding.mainMenu.postDelayed({
             binding.mainMenu.closeSearch()
         }, 500)
-    }
-
-    private fun showSortingDialog() {
-        ChangeSortingDialog(this, true, false) {
-            binding.directoriesGrid.adapter = null
-            if (config.directorySorting and SORT_BY_DATE_MODIFIED != 0 || config.directorySorting and SORT_BY_DATE_TAKEN != 0) {
-                getDirectories()
-            } else {
-                ensureBackgroundThread {
-                    gotDirectories(getCurrentlyDisplayedDirs())
-                }
-            }
-
-            getRecyclerAdapter()?.directorySorting = config.directorySorting
-        }
     }
 
     private fun showFilterMediaDialog() {
@@ -1192,6 +1173,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             checkPlaceholderVisibility(dirs)
             setupAdapter(dirs.clone() as ArrayList<Directory>)
             openOnlyFolder(dirs)
+            selectRequestedFolder()
         }
 
         // cached folders have been loaded, recheck folders one by one starting with the first displayed
@@ -1545,6 +1527,20 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             }
         } else {
             enterStartLevel(only.path)
+        }
+    }
+
+    /** Opened by holding a folder on another screen: show the same menu as when holding it here. */
+    private fun selectRequestedFolder() {
+        val path = intent.getStringExtra(SELECT_FOLDER) ?: return
+        intent.removeExtra(SELECT_FOLDER)
+        binding.directoriesGrid.post {
+            val adapter = getRecyclerAdapter() ?: return@post
+            val position = adapter.dirs.indexOfFirst { it.path == path }
+            if (position != -1) {
+                binding.directoriesGrid.scrollToPosition(position)
+                adapter.itemLongClicked(position)
+            }
         }
     }
 

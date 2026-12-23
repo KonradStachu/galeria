@@ -154,6 +154,7 @@ class ScreensTest {
         settle()
         ExtrasDatabase.closeForTests()
         GalleryDatabase.destroyInstance()
+        Folders.forget()
     }
 
     private fun picture(path: String, seed: Int, width: Int, height: Int) {
@@ -293,6 +294,122 @@ class ScreensTest {
         assertTrue(screen.isFinishing)
         assertEquals(RESULT_GO_TO, shadowOf(screen).resultCode)
         assertEquals(dcim.path, shadowOf(screen).resultIntent.getStringExtra(GO_TO))
+    }
+
+    private fun makeComics() {
+        listOf(1, 2, 10).forEach { picture("DCIM/komiksy/akcja/akcja1/$it.png", 30 + it, 400, 600) }
+        listOf(1, 2).forEach { picture("DCIM/komiksy/akcja/akcja2/$it.png", 50 + it, 400, 600) }
+        background {
+            Folders.setType(app, path("komiksy"), Folders.COMIC_SET)
+            fillGalleryCache()
+        }
+    }
+
+    @Test
+    fun comicsStayOutOfShufflingAndHaveTheirOwnTags() {
+        makeComics()
+        makeStoryAndTags()
+        background {
+            assertTrue(Extras.playUnits(app, "").flatMap { it.paths }.none { it.contains("komiksy") })
+            assertTrue(Extras.feedItems(app).none { it.folder.contains("komiksy") })
+            val comics = Extras.comics(app)
+            assertEquals(listOf("akcja1", "akcja2"), comics.map { it.name }.sorted())
+            assertEquals(listOf("1.png", "2.png", "10.png"), comics.first { it.name == "akcja1" }.pages.map { it.name })
+            assertEquals(setOf(path("komiksy"), path("komiksy/akcja")), Folders.comicSets(app, comics.map { it.path }).toSet())
+            Extras.changeTags(app, listOf(path("komiksy/akcja/akcja1")), setOf("sword", "war"), emptySet())
+            // the folder gets a real name later
+            File(path("komiksy/akcja/akcja1")).renameTo(File(path("komiksy/akcja/Samuraj")))
+            fillGalleryCache()
+            assertEquals(setOf("sword", "war"), Extras.tagsOf(app, listOf(path("komiksy/akcja/Samuraj"))).values.flatten().map { it.tag }.toSet())
+        }
+        val screen = open(TagsActivity::class.java, Intent(app, TagsActivity::class.java).putExtra("tag", "sword"))
+        val shown = texts(screen.findViewById(R.id.extras_list))
+        assertTrue("$shown", "Samuraj" in shown)
+        assertEquals("one cover and two photos", 3, screen.findViewById<RecyclerView>(R.id.extras_list).adapter!!.itemCount)
+        shoot(screen, "tags_comic")
+        shoot(open(TagManagerActivity::class.java), "tag_manager")
+        val set = open(MainActivity::class.java, Intent(app, MainActivity::class.java).putExtra(MANAGE_FOLDER, path("komiksy/akcja")).putExtra(SELECT_FOLDER, path("komiksy/akcja/akcja2")))
+        settle(2500)
+        shoot(set, "comic_set")
+    }
+
+    @Test
+    fun photosBecomeAComic() {
+        makeComics()
+        val screen = open(AddComicActivity::class.java, Intent(app, AddComicActivity::class.java)
+            .putStringArrayListExtra("paths", arrayListOf(path("Samuraje/zbroja 10.png"), path("Samuraje/zbroja 2.png"))))
+        settle(500)
+        assertEquals("akcja3", screen.findViewById<TextView>(R.id.story_name).text.toString())
+        shoot(screen, "add_comic")
+        screen.findViewById<View>(R.id.extras_button).performClick()
+        settle()
+        assertEquals(setOf("1.png", "2.png"), File(path("komiksy/akcja/akcja3")).list()!!.toSet())
+        assertTrue(!File(path("Samuraje/zbroja 2.png")).exists())
+        assertTrue(screen.isFinishing)
+    }
+
+    @Test
+    fun shufflingByTagPlaysTheWholeStory() {
+        makeStoryAndTags()
+        val screen = open(ShuffleActivity::class.java)
+        val chip = find(screen.window.decorView, com.google.android.material.chip.Chip::class.java) { it.text.startsWith("ninja") }!!
+        chip.performClick()
+        settle(200)
+        assertEquals("Losuj (1)", screen.findViewById<TextView>(R.id.extras_button).text.toString())
+        screen.findViewById<View>(R.id.extras_button).performClick()
+        val next = shadowOf(screen).nextStartedActivity
+        assertEquals(arrayListOf("ninja"), next.getStringArrayListExtra("include"))
+        val units = background { Extras.playUnits(app, "", setOf("ninja")) }
+        assertEquals(listOf("rynek_02.png", "rynek_01.png", "dach.png"), units.single().paths.map { File(it).name })
+        background { Extras.dao(app).likeTags(listOf(LikedTag("sword"))) }
+        shoot(open(ShuffleActivity::class.java), "shuffle")
+    }
+
+    @Test
+    fun shuffledOrderStaysAndStoriesAreFramed() {
+        (1..7).forEach { picture("DCIM/Anime/$it.png", it, 400, 400) }
+        background {
+            fillGalleryCache()
+            val names = listOf("5", "1", "7", "3", "2", "6", "4").map { "$it.png" }
+            Extras.dao(app).savePhotoOrder(path("Anime"), names)
+            val keys = Extras.index(app, listOf("3", "6", "1").map { path("Anime/$it.png") })
+            Extras.saveStory(app, null, "Trening", listOf("3", "6", "1").map { keys.getValue(path("Anime/$it.png")) })
+        }
+        val screen = open(MediaActivity::class.java, Intent(app, MediaActivity::class.java).putExtra(DIRECTORY, path("Anime")).putExtra(SKIP_AUTHENTICATION, true))
+        settle(2500)
+        val shown = (screen.findViewById<RecyclerView>(R.id.media_grid).adapter as org.fossify.gallery.adapters.MediaAdapter).media.filterIsInstance<Medium>()
+        assertEquals(listOf("5", "3", "6", "1", "7", "2", "4").map { "$it.png" }, shown.map { it.name })
+        shoot(screen, "story_frame")
+    }
+
+    @Test
+    fun coverIsChosenFromTheFolder() {
+        val screen = open(CoverActivity::class.java, Intent(app, CoverActivity::class.java).putExtra(SCOPE_FOLDER, path("Samuraje")))
+        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
+        list.findViewHolderForAdapterPosition(1)!!.itemView.performClick()
+        settle(300)
+        shoot(screen, "cover")
+        find(screen.window.decorView, android.widget.Button::class.java) { it.text.toString().equals("ok", true) }!!.performClick()
+        assertEquals(path("Samuraje"), app.config.parseAlbumCovers().single().path)
+    }
+
+    @Test
+    fun dataFromTheFirstVersionIsKept() {
+        makeStoryAndTags()
+        ExtrasDatabase.closeForTests()
+        val file = app.getDatabasePath("extras.db").path
+        android.database.sqlite.SQLiteDatabase.openDatabase(file, null, 0).use { db ->
+            listOf("folder_types", "photo_order", "liked_tags").forEach { db.execSQL("DROP TABLE $it") }
+            db.version = 1
+        }
+        background {
+            assertEquals("Wyprawa", Extras.dao(app).allStories().single().name)
+            assertEquals(7, Extras.dao(app).allTags().size)
+            Extras.dao(app).likeTags(listOf(LikedTag("sword")))
+            Extras.dao(app).renameTag("sword", "katana")
+            assertEquals(listOf("katana"), Extras.dao(app).likedTags())
+            assertEquals(2, Extras.dao(app).rowsWithTag("katana").size)
+        }
     }
 
     @Test

@@ -25,12 +25,15 @@ import org.fossify.gallery.databinding.ItemStoryPhotoBinding
 import java.util.Collections
 
 /** Names a story and sets the order of its photos. Used for new and existing stories. */
-class StoryEditActivity : ExtrasListActivity() {
-    private class Photo(val key: String, val path: String?)
+open class StoryEditActivity : ExtrasListActivity() {
+    protected class Photo(val key: String, val path: String?)
 
-    private val photos = ArrayList<Photo>()
+    protected val photos = ArrayList<Photo>()
     private val photosAdapter = PhotosAdapter()
-    private lateinit var name: MyEditText
+    protected lateinit var name: MyEditText
+    protected open val nameHint = R.string.story_name
+    protected open val hintText = R.string.story_hint
+    protected open val buttonText = R.string.save_story
     private var storyId: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -46,10 +49,10 @@ class StoryEditActivity : ExtrasListActivity() {
         val margin = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.activity_margin)
         name = MyEditText(this).apply {
             id = R.id.story_name
-            setHint(R.string.story_name)
+            setHint(nameHint)
             setSingleLine()
         }
-        val hint = MyTextView(this).apply { setText(R.string.story_hint) }
+        val hint = MyTextView(this).apply { setText(hintText) }
         binding.extrasHeader.apply {
             val params = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             params.setMargins(margin, margin / 2, margin, margin / 2)
@@ -61,7 +64,7 @@ class StoryEditActivity : ExtrasListActivity() {
         binding.extrasList.layoutManager = GridLayoutManager(this, 3)
         binding.extrasList.adapter = photosAdapter
         ItemTouchHelper(Dragging()).attachToRecyclerView(binding.extrasList)
-        binding.extrasButton.setText(R.string.save_story)
+        binding.extrasButton.setText(buttonText)
         binding.extrasButton.setOnClickListener { save() }
 
         // after rotating the phone or coming back later, continue with the unsaved order
@@ -81,15 +84,18 @@ class StoryEditActivity : ExtrasListActivity() {
             photos.addAll(items)
             photosAdapter.notifyDataSetChanged()
             binding.extrasButton.beVisible()
+            photosLoaded()
         }
     }
+
+    protected open fun photosLoaded() {}
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         if (photos.isNotEmpty()) outState.putStringArrayList(KEYS, ArrayList(photos.map { it.key }))
     }
 
-    private fun sortByName() {
+    protected fun sortByName() {
         val comparator = AlphanumericComparator()
         photos.sortWith { a, b ->
             comparator.compare(a.path.orEmpty().getFilenameFromPath().lowercase(), b.path.orEmpty().getFilenameFromPath().lowercase())
@@ -97,7 +103,7 @@ class StoryEditActivity : ExtrasListActivity() {
         photosAdapter.notifyDataSetChanged()
     }
 
-    private fun save() {
+    protected open fun save() {
         if (photos.size < 2) {
             toast(R.string.story_needs_two)
             return
@@ -172,7 +178,7 @@ class StoryEditActivity : ExtrasListActivity() {
 
     companion object {
         private const val STORY_ID = "story_id"
-        private const val PATHS = "paths"
+        const val PATHS = "paths"
         private const val KEYS = "keys"
 
         fun startEditing(context: Context, id: String) =

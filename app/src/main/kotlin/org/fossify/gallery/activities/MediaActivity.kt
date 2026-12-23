@@ -147,6 +147,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     private var mOwnMedia: ArrayList<ThumbnailItem>? = null
     private var mIsStartFolder = false
     private var mAreFoldersExpanded = false
+    private val mStoryFrames by lazy { StoryFrames(this) }
     private val mTitleBar by lazy { TitleBar(binding.mediaMenu, ::goTo) }
 
     private var mStoredAnimateGifs = true
@@ -203,6 +204,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         }
 
         updateWidgets()
+        binding.mediaGrid.addItemDecoration(mStoryFrames)
     }
 
     override fun onStart() {
@@ -366,21 +368,21 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             findItem(R.id.restore_all_files).isVisible = mPath == RECYCLE_BIN
 
             val isNormal = mPath != RECYCLE_BIN && !mIsGetImageIntent && !mIsGetVideoIntent && !mIsGetAnyIntent && !isSetWallpaperIntent()
-            findItem(R.id.tags).isVisible = isNormal && mPath != FAVORITES
+            val isComic = Folders.isComicLoaded(mPath)
+            findItem(R.id.comic_tags).isVisible = isNormal && isComic
+            // pages always go by their numbers
+            findItem(R.id.sort).isVisible = !isComic
+            findItem(R.id.stories).isVisible = isNormal && !isComic
             findItem(R.id.duplicates).isVisible = isNormal && mPath != FAVORITES
             findItem(R.id.arrange_folders).isVisible = isNormal && mSubfolders.size > 1
             findItem(R.id.all_folders).isVisible = isNormal && mIsStartFolder && !mShowAll
 
             findItem(R.id.folder_view).isVisible = mShowAll
-            findItem(R.id.open_camera).isVisible = mShowAll
             findItem(R.id.about).isVisible = mShowAll
             findItem(R.id.create_new_folder).isVisible =
                 !mShowAll && mPath != RECYCLE_BIN && mPath != FAVORITES
             findItem(R.id.open_recycle_bin).isVisible = config.useRecycleBin && mPath != RECYCLE_BIN
 
-            findItem(R.id.temporarily_show_hidden).isVisible = !config.shouldShowHidden
-            findItem(R.id.stop_showing_hidden).isVisible =
-                (!isRPlus() || isExternalStorageManager()) && config.temporarilyShowHidden
 
             findItem(R.id.set_as_default_folder).isVisible = !isDefaultFolder
             findItem(R.id.unset_as_default_folder).isVisible = isDefaultFolder
@@ -405,24 +407,20 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         binding.mediaMenu.requireToolbar().setOnMenuItemClickListener { menuItem ->
             when (menuItem.itemId) {
                 R.id.sort -> showSortingDialog()
-                R.id.filter -> showFilterMediaDialog()
                 R.id.empty_recycle_bin -> emptyRecycleBin()
                 R.id.empty_disable_recycle_bin -> emptyAndDisableRecycleBin()
                 R.id.restore_all_files -> restoreAllFiles()
                 R.id.toggle_filename -> toggleFilenameVisibility()
-                R.id.open_camera -> launchCamera()
                 R.id.folder_view -> switchToFolderView()
-                R.id.change_view_type -> changeViewType()
                 R.id.group -> showGroupByDialog()
                 R.id.create_new_folder -> createNewFolder()
                 R.id.open_recycle_bin -> openRecycleBin()
-                R.id.temporarily_show_hidden -> tryToggleTemporarilyShowHidden()
-                R.id.stop_showing_hidden -> tryToggleTemporarilyShowHidden()
                 R.id.column_count -> changeColumnCount()
                 R.id.set_as_default_folder -> setAsDefaultFolder()
                 R.id.unset_as_default_folder -> unsetAsDefaultFolder()
                 R.id.slideshow -> startSlideshow()
-                R.id.tags -> TagsActivity.start(this, if (mShowAll) "" else mPath)
+                R.id.comic_tags -> TagsDialog(this, listOf(mPath)) {}
+                R.id.stories -> startActivity(Intent(this, StoriesActivity::class.java))
                 R.id.duplicates -> DuplicatesActivity.start(this, if (mShowAll) "" else mPath)
                 R.id.arrange_folders -> arrangeFolders()
                 R.id.all_folders -> finish()
@@ -576,7 +574,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 }
             }.apply {
                 onFolderClick = { if (!isFinishing) openSubfolder(it) }
-                onFolderLongClick = { if (mSubfolders.size > 1) arrangeFolders() }
+                onFolderLongClick = { arrangeFolders(it) }
                 onFoldersToggle = {
                     mAreFoldersExpanded = !mAreFoldersExpanded
                     setupAdapter()
@@ -661,8 +659,9 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         }
     }
 
-    private fun arrangeFolders() {
-        startActivityForResult(Intent(this, MainActivity::class.java).putExtra(MANAGE_FOLDER, mPath), PICK_FROM_SUBFOLDER)
+    private fun arrangeFolders(selected: Directory? = null) {
+        val intent = Intent(this, MainActivity::class.java).putExtra(MANAGE_FOLDER, mPath).putExtra(SELECT_FOLDER, selected?.path)
+        startActivityForResult(intent, PICK_FROM_SUBFOLDER)
     }
 
     private fun setupScrollDirection() {
@@ -696,9 +695,12 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
     private fun showSortingDialog() {
         ChangeSortingDialog(this, false, true, mPath) {
-            mLoadedInitialPhotos = false
-            binding.mediaGrid.adapter = null
-            getMedia()
+            // a chosen sorting replaces the shuffled order
+            load({ Extras.dao(this).clearPhotoOrder(mPath) }) {
+                mLoadedInitialPhotos = false
+                binding.mediaGrid.adapter = null
+                getMedia()
+            }
         }
     }
 
@@ -749,15 +751,6 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         config.showAll = false
         startActivity(Intent(this, MainActivity::class.java))
         finish()
-    }
-
-    private fun changeViewType() {
-        ChangeViewTypeDialog(this, false, mPath) {
-            refreshMenuItems()
-            setupLayoutManager()
-            binding.mediaGrid.adapter = null
-            setupAdapter()
-        }
     }
 
     private fun showGroupByDialog() {
@@ -888,27 +881,6 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         }
     }
 
-    private fun tryToggleTemporarilyShowHidden() {
-        if (config.temporarilyShowHidden) {
-            toggleTemporarilyShowHidden(false)
-        } else {
-            if (isRPlus() && !isExternalStorageManager()) {
-                GrantAllFilesDialog(this)
-            } else {
-                handleHiddenFolderPasswordProtection {
-                    toggleTemporarilyShowHidden(true)
-                }
-            }
-        }
-    }
-
-    private fun toggleTemporarilyShowHidden(show: Boolean) {
-        mLoadedInitialPhotos = false
-        config.temporarilyShowHidden = show
-        getMedia()
-        refreshMenuItems()
-    }
-
     private fun setupLayoutManager() {
         val viewType = config.getFolderViewType(if (mShowAll) SHOW_ALL else mPath)
         if (viewType == VIEW_TYPE_GRID) {
@@ -966,10 +938,9 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             val useGridPosition = media.firstOrNull() is ThumbnailSection || media.firstOrNull() is ThumbnailFolders
 
             var currentGridDecoration: GridSpacingItemDecoration? = null
-            if (binding.mediaGrid.itemDecorationCount > 0) {
-                currentGridDecoration =
-                    binding.mediaGrid.getItemDecorationAt(0) as GridSpacingItemDecoration
-                currentGridDecoration.items = media
+            findGridDecoration()?.let {
+                currentGridDecoration = it
+                it.items = media
             }
 
             val newGridDecoration = GridSpacingItemDecoration(
@@ -982,12 +953,15 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             )
             if (currentGridDecoration.toString() != newGridDecoration.toString()) {
                 if (currentGridDecoration != null) {
-                    binding.mediaGrid.removeItemDecoration(currentGridDecoration)
+                    binding.mediaGrid.removeItemDecoration(currentGridDecoration!!)
                 }
                 binding.mediaGrid.addItemDecoration(newGridDecoration)
             }
         }
     }
+
+    private fun findGridDecoration() = (0 until binding.mediaGrid.itemDecorationCount)
+        .map { binding.mediaGrid.getItemDecorationAt(it) }.filterIsInstance<GridSpacingItemDecoration>().firstOrNull()
 
     private fun initZoomListener() {
         val viewType = config.getFolderViewType(if (mShowAll) SHOW_ALL else mPath)
@@ -1137,6 +1111,11 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         checkLastMediaChanged()
         mMedia = media
         mOwnMedia = media
+        val frames = try {
+            if (mShowAll) emptyList() else Folders.storyGroups(this)
+        } catch (ignored: Exception) {
+            emptyList()
+        }
 
         runOnUiThread {
             binding.loadingIndicator.hide()
@@ -1149,7 +1128,10 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 binding.mediaEmptyTextPlaceholder.text = getString(R.string.no_media_with_filters)
             }
             binding.mediaFastscroller.beVisibleIf(binding.mediaEmptyTextPlaceholder.isGone())
+            refreshMenuItems()
             setupAdapter()
+            mStoryFrames.update(media.filterIsInstance<Medium>().map { it.path }, frames)
+            binding.mediaGrid.invalidateItemDecorations()
         }
 
         mLatestMediaId = getLatestMediaId()
@@ -1255,11 +1237,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             }
         }
 
-        if (binding.mediaGrid.itemDecorationCount > 0) {
-            val currentGridDecoration =
-                binding.mediaGrid.getItemDecorationAt(0) as GridSpacingItemDecoration
-            currentGridDecoration.items = media
-        }
+        findGridDecoration()?.items = media
     }
 
     private fun setAsDefaultFolder() {
