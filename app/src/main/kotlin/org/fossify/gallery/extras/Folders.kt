@@ -7,11 +7,14 @@ import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extras.FolderTree.isInside
 import org.fossify.gallery.helpers.GROUP_BY_NONE
 import org.fossify.gallery.helpers.RECYCLE_BIN
+import org.fossify.gallery.models.Directory
 import org.fossify.gallery.models.Medium
 import java.io.File
 
 /** What a folder holds. Set by hand on one folder, everything inside it follows. */
 object Folders {
+    const val FOLDER_KEY = "dir:"
+
     const val AUTO = 0
     const val PHOTO_SET = 1
     const val PHOTOS = 2
@@ -45,6 +48,11 @@ object Folders {
             dao.savePhotoOrder(new + folder.drop(old.length), rows.sortedBy { it.position }.map { it.name })
             dao.clearPhotoOrder(folder)
         }
+        // tags of a photo set belong to its path, comics have theirs tied to the first page
+        dao.allTags().filter { it.ckey.startsWith(FOLDER_KEY) && it.ckey.removePrefix(FOLDER_KEY).isInside(old) }.forEach {
+            dao.putTags(listOf(it.copy(ckey = FOLDER_KEY + new + it.ckey.removePrefix(FOLDER_KEY).drop(old.length))))
+            dao.deleteTag(it.ckey, it.tag)
+        }
         forget()
         types(context)
     }
@@ -62,6 +70,18 @@ object Folders {
             parent = parent.substringBeforeLast('/', "")
         }
         return AUTO
+    }
+
+    /** Without a type set by hand, a folder with photos is a photo set and one with only folders is a photo folder. */
+    fun effectiveKind(folder: Directory): Int {
+        val known = types.orEmpty()
+        val own = known[folder.path.lowercase()]
+        val kind = own ?: kindOf(folder.path, known)
+        return when {
+            own != null -> kind
+            kind == COMIC -> if (folder.containsMediaFilesDirectly) COMIC else COMIC_SET
+            else -> if (folder.containsMediaFilesDirectly) PHOTOS else PHOTO_SET
+        }
     }
 
     fun isComic(context: Context, path: String) = kindOf(path, types(context)) == COMIC

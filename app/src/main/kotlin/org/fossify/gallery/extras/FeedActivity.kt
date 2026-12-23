@@ -1,6 +1,5 @@
 package org.fossify.gallery.extras
 
-import android.content.Intent
 import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.os.SystemClock
@@ -21,7 +20,10 @@ import org.fossify.gallery.databinding.ItemFeedBinding
 
 /** An endless list of picks from the gallery. Only the photos around the visible ones are kept in memory. */
 class FeedActivity : ExtrasListActivity() {
-    private class Post(val item: FeedItem, val ratio: Float, var liked: Boolean, var tags: List<TagRow>, var page: Int = 0)
+    private class Post(val item: FeedItem, val ratio: Float, var liked: Boolean, var tags: List<TagRow>, var page: Int = 0) {
+        // the agent will write it
+        val description = ""
+    }
 
     private val posts = ArrayList<Post>()
     private val postsAdapter = PostsAdapter()
@@ -37,7 +39,7 @@ class FeedActivity : ExtrasListActivity() {
         binding.extrasToolbar.setTitle(R.string.feed)
         binding.extrasToolbar.inflateMenu(R.menu.menu_feed)
         binding.extrasToolbar.setOnMenuItemClickListener {
-            if (it.itemId == R.id.stories) startActivity(Intent(this, StoriesActivity::class.java)) else restart()
+            restart()
             true
         }
         layout = LinearLayoutManager(this)
@@ -211,7 +213,9 @@ class FeedActivity : ExtrasListActivity() {
             val post = posts[position]
             val unit = post.item.unit
             val color = getProperTextColor()
-            feedTitle.text = unit.title ?: post.item.folder.getFilenameFromPath()
+            val caption = unit.title ?: post.description
+            feedTitle.text = caption
+            feedHeader.beVisibleIf(caption.isNotEmpty())
             feedTitle.setTextColor(color)
             feedPosition.setTextColor(color)
             feedTags.applyColorFilter(color)

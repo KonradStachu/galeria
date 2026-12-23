@@ -154,6 +154,12 @@
             android:label="@string/tags" />
 
         <activity
+            android:name=".extras.AgentNotesActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/agent_notes" />
+
+        <activity
             android:name=".activities.SearchActivity"
             android:configChanges="orientation"
             android:exported="false"

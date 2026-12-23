@@ -43,12 +43,15 @@ class CoverActivity : ExtrasListActivity() {
         val add = { text: Int, isMain: Boolean, action: () -> Unit ->
             val button = MaterialButton(this).apply {
                 setText(text)
+                maxLines = 1
+                textSize = 14f
+                setPadding(margin, paddingTop, margin, paddingBottom)
                 val primary = getProperPrimaryColor()
                 setBackgroundColor(if (isMain) primary else getProperTextColor().adjustAlpha(0.12f))
                 setTextColor(if (isMain) primary.getContrastColor() else getProperTextColor())
                 setOnClickListener { action() }
             }
-            buttons.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(margin / 2, 0, margin / 2, 0) })
+            buttons.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, if (text == R.string.cover_default) 1.4f else 1f).apply { setMargins(margin / 2, 0, margin / 2, 0) })
         }
         add(R.string.cover_default, false) { save(folder, null) }
         add(org.fossify.commons.R.string.cancel, false) { finish() }

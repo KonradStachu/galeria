@@ -26,12 +26,6 @@
         android:title="@string/tags"
         app:showAsAction="always" />
     <item
-        android:id="@+id/cab_share"
-        android:icon="@drawable/ic_share_vector"
-        android:showAsAction="ifRoom"
-        android:title="@string/share"
-        app:showAsAction="ifRoom" />
-    <item
         android:id="@+id/cab_rotate"
         android:icon="@drawable/ic_rotate_right_vector"
         android:title="@string/rotate"
@@ -62,11 +56,6 @@
         android:title="@string/rename"
         app:showAsAction="never" />
     <item
-        android:id="@+id/cab_hide"
-        android:icon="@drawable/ic_hide_vector"
-        android:title="@string/hide"
-        app:showAsAction="ifRoom" />
-    <item
         android:id="@+id/cab_unhide"
         android:icon="@drawable/ic_unhide_vector"
         android:title="@string/unhide"
@@ -80,26 +69,6 @@
         android:id="@+id/cab_move_to"
         android:showAsAction="never"
         android:title="@string/move_to"
-        app:showAsAction="never" />
-    <item
-        android:id="@+id/cab_create_shortcut"
-        android:showAsAction="never"
-        android:title="@string/create_shortcut"
-        app:showAsAction="never" />
-    <item
-        android:id="@+id/cab_open_with"
-        android:showAsAction="never"
-        android:title="@string/open_with"
-        app:showAsAction="never" />
-    <item
-        android:id="@+id/cab_set_as"
-        android:showAsAction="never"
-        android:title="@string/set_as"
-        app:showAsAction="never" />
-    <item
-        android:id="@+id/cab_resize"
-        android:showAsAction="never"
-        android:title="@string/resize"
         app:showAsAction="never" />
     <item
         android:id="@+id/cab_edit"
@@ -120,11 +89,6 @@
         android:id="@+id/cab_restore_recycle_bin_files"
         android:showAsAction="never"
         android:title="@string/restore_selected_files"
-        app:showAsAction="never" />
-    <item
-        android:id="@+id/cab_fix_date_taken"
-        android:showAsAction="never"
-        android:title="@string/fix_date_taken"
         app:showAsAction="never" />
     <item
         android:id="@+id/cab_select_all"

@@ -47,6 +47,10 @@
         android:title="@string/reorder_by_dragging"
         app:showAsAction="ifRoom" />
     <item
+        android:id="@+id/cab_folder_tags"
+        android:title="@string/folder_tags"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/cab_comic_tags"
         android:title="@string/comic_tags"
         app:showAsAction="never" />
@@ -62,11 +66,6 @@
         android:id="@+id/cab_rename"
         android:title="@string/rename"
         app:showAsAction="never" />
-    <item
-        android:id="@+id/cab_hide"
-        android:icon="@drawable/ic_hide_vector"
-        android:title="@string/hide_folder"
-        app:showAsAction="ifRoom" />
     <item
         android:id="@+id/cab_unhide"
         android:icon="@drawable/ic_unhide_vector"

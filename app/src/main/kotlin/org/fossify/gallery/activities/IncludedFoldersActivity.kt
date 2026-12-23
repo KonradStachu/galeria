@@ -1,6 +1,7 @@
 package org.fossify.gallery.activities
 
 import android.os.Bundle
+import org.fossify.commons.extensions.getProperBackgroundColor
 import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.getProperTextColor
 import org.fossify.commons.extensions.viewBinding
@@ -26,12 +27,11 @@ class IncludedFoldersActivity : SimpleActivity(), RefreshRecyclerViewListener {
             padTopSystem = listOf(binding.manageFoldersAppbar),
             padBottomSystem = listOf(binding.manageFoldersList)
         )
-        setupMaterialScrollListener(binding.manageFoldersList, binding.manageFoldersAppbar)
     }
 
     override fun onResume() {
         super.onResume()
-        setupTopAppBar(binding.manageFoldersAppbar, NavigationIcon.Arrow)
+        setupTopAppBar(binding.manageFoldersAppbar, NavigationIcon.Arrow, topBarColor = getProperBackgroundColor())
     }
 
     private fun updateFolders() {

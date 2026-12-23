@@ -2,12 +2,8 @@
 <menu xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
     <item
-        android:id="@+id/stories"
-        android:icon="@drawable/ic_story_vector"
-        android:title="@string/stories"
-        app:showAsAction="always" />
-    <item
         android:id="@+id/refresh_feed"
+        android:icon="@drawable/ic_refresh_plain_vector"
         android:title="@string/refresh_feed"
-        app:showAsAction="never" />
+        app:showAsAction="always" />
 </menu>

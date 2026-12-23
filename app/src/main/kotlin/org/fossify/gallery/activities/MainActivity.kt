@@ -88,6 +88,7 @@ import org.fossify.gallery.dialogs.GrantAllFilesDialog
 import androidx.activity.result.contract.ActivityResultContracts
 import org.fossify.commons.extensions.getAlertDialogBuilder
 import org.fossify.commons.extensions.getCurrentFormattedDateTime
+import android.os.Environment
 import org.fossify.gallery.extras.*
 import org.fossify.gallery.extensions.addTempFolderIfNeeded
 import org.fossify.gallery.extensions.config
@@ -186,7 +187,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     // used at "Group direct subfolders" for navigating Up with the back button
     private var mOpenedSubfolders = arrayListOf("")
 
-    // the level opened automatically at start, going back from it closes the app
+    // the top level of this screen: everything, or the folder whose subfolders are being arranged
     private var mStartPrefix = ""
     private var mWasStartFolderOpened = false
     private var mWereExtrasRefreshed = false
@@ -447,6 +448,12 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
     /** Goes up to the folder that shows [target]. An empty target is the first screen. */
     private fun goTo(target: String) {
+        if (target.isEmpty() && !intent.hasExtra(MANAGE_FOLDER)) {
+            mWasStartFolderOpened = false
+            openStartFolder(mDirs)
+            return
+        }
+
         val before = mCurrentPathPrefix
         while (mCurrentPathPrefix != mStartPrefix && !FolderTree.isAbove(mCurrentPathPrefix, target)) {
             mOpenedSubfolders.removeAt(mOpenedSubfolders.lastIndex)
@@ -459,10 +466,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             return
         }
 
-        // the folder opened at start may itself be deeper than the target
-        if (target.isNotEmpty() && mStartPrefix.isNotEmpty() && !FolderTree.isAbove(mStartPrefix, target)) {
-            openAllFolders()
-        } else if (mCurrentPathPrefix != before) {
+        if (mCurrentPathPrefix != before) {
             setupAdapter(mDirs)
             refreshMenuItems()
         } else {
@@ -513,8 +517,6 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         if (!mIsThirdPartyIntent) {
             binding.mainMenu.requireToolbar().menu.apply {
                 findItem(R.id.column_count).isVisible = config.viewTypeFolders == VIEW_TYPE_GRID
-                findItem(R.id.set_as_default_folder).isVisible = !config.defaultFolder.isEmpty()
-                findItem(R.id.all_folders).isVisible = mCurrentPathPrefix.isNotEmpty()
                 findItem(R.id.open_recycle_bin).isVisible =
                     config.useRecycleBin && !config.showRecycleBinAtFolders
                 findItem(R.id.more_apps_from_us).isVisible =
@@ -567,11 +569,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 R.id.create_new_folder -> createNewFolder()
                 R.id.open_recycle_bin -> openRecycleBin()
                 R.id.column_count -> changeColumnCount()
-                R.id.set_as_default_folder -> setAsDefaultFolder()
                 R.id.more_apps_from_us -> launchMoreAppsFromUsIntent()
                 R.id.duplicates -> DuplicatesActivity.start(this, mCurrentPathPrefix)
                 R.id.extras_data -> showExtrasData()
-                R.id.all_folders -> openAllFolders()
                 R.id.settings -> launchSettings()
                 R.id.about -> launchAbout()
                 else -> return@setOnMenuItemClickListener false
@@ -670,7 +670,6 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
             if (!mWasDefaultFolderChecked) {
                 mWasDefaultFolderChecked = true
-                openDefaultFolder()
                 intent.getStringExtra(MANAGE_FOLDER)?.let {
                     // opened from a folder to arrange its subfolders
                     mWasStartFolderOpened = true
@@ -1172,7 +1171,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         runOnUiThread {
             checkPlaceholderVisibility(dirs)
             setupAdapter(dirs.clone() as ArrayList<Directory>)
-            openOnlyFolder(dirs)
+            openStartFolder(dirs)
             selectRequestedFolder()
         }
 
@@ -1436,7 +1435,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         runOnUiThread {
             binding.directoriesRefreshLayout.isRefreshing = false
             checkPlaceholderVisibility(dirs)
-            openOnlyFolder(dirs)
+            openStartFolder(dirs)
         }
 
         checkInvalidDirectories(dirs)
@@ -1475,58 +1474,40 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         mDirs = dirs.clone() as ArrayList<Directory>
     }
 
-    private fun setAsDefaultFolder() {
-        config.defaultFolder = ""
-        refreshMenuItems()
-    }
-
-    private fun openDefaultFolder() {
-        if (config.defaultFolder.isEmpty()) {
-            return
-        }
-
-        val defaultDir = File(config.defaultFolder)
-
-        if ((!defaultDir.exists() || !defaultDir.isDirectory) && (config.defaultFolder != RECYCLE_BIN && config.defaultFolder != FAVORITES)) {
-            config.defaultFolder = ""
-            return
-        }
-
-        mWasStartFolderOpened = true
-        Intent(this, MediaActivity::class.java).apply {
-            putExtra(DIRECTORY, config.defaultFolder)
-            putExtra(IS_START_FOLDER, !mIsThirdPartyIntent)
-            handleMediaIntent(this)
-        }
-    }
-
-    /** When everything is in one folder, go straight into it. */
-    private fun openOnlyFolder(allDirs: ArrayList<Directory>) {
-        if (mWasStartFolderOpened || !config.groupDirectSubfolders || isDestroyed || isFinishing || binding.mainMenu.isSearchOpen) {
+    /** The app always starts in DCIM, or in the only folder there is. Going back from it shows all folders. */
+    private fun openStartFolder(allDirs: ArrayList<Directory>) {
+        if (mWasStartFolderOpened || !config.groupDirectSubfolders || isDestroyed || isFinishing) {
             return
         }
 
         val dirs = allDirs.filter { !it.areFavorites() && !it.isRecycleBin() && it.path != config.tempFolderPath }
-        val only = getDirsToShow(ArrayList(dirs), ArrayList(dirs), "").singleOrNull()
-        if (only == null) {
-            // several folders are a normal start screen, do not jump away from it later
+        val dcim = File(Environment.getExternalStorageDirectory(), Environment.DIRECTORY_DCIM).path
+        val hasDcim = dirs.any { with(FolderTree) { it.path.isInside(dcim) } }
+        val path = if (hasDcim) dcim else getDirsToShow(ArrayList(dirs), ArrayList(dirs), "").singleOrNull()?.path
+        if (path == null) {
+            // nothing to jump into, and no jumping later while the list is being used
             mWasStartFolderOpened = dirs.isNotEmpty()
             return
         }
 
-        if (config.isFolderProtected(only.path)) {
+        if (config.isFolderProtected(path)) {
             return
         }
 
         mWasStartFolderOpened = true
-        if (only.containsMediaFilesDirectly) {
+        if (dirs.any { it.path.equals(path, true) }) {
             Intent(this, MediaActivity::class.java).apply {
-                putExtra(DIRECTORY, only.path)
+                putExtra(DIRECTORY, path)
                 putExtra(IS_START_FOLDER, !mIsThirdPartyIntent)
                 handleMediaIntent(this)
             }
         } else {
-            enterStartLevel(only.path)
+            mCurrentPathPrefix = path
+            mOpenedSubfolders = arrayListOf("", path)
+            if (mDirs.isNotEmpty()) {
+                setupAdapter(mDirs)
+            }
+            refreshMenuItems()
         }
     }
 
@@ -1539,7 +1520,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             val position = adapter.dirs.indexOfFirst { it.path == path }
             if (position != -1) {
                 binding.directoriesGrid.scrollToPosition(position)
-                adapter.itemLongClicked(position)
+                // the menu opens only from the folder itself, once it is on the screen
+                binding.directoriesGrid.post {
+                    binding.directoriesGrid.findViewHolderForAdapterPosition(position)?.itemView?.performLongClick()
+                }
             }
         }
     }
@@ -1551,14 +1535,6 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         if (mDirs.isNotEmpty()) {
             setupAdapter(mDirs)
         }
-        refreshMenuItems()
-    }
-
-    private fun openAllFolders() {
-        mStartPrefix = ""
-        mCurrentPathPrefix = ""
-        mOpenedSubfolders = arrayListOf("")
-        setupAdapter(mDirs)
         refreshMenuItems()
     }
 
@@ -1627,6 +1603,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         forceRecreate: Boolean = false
     ) {
         val currAdapter = binding.directoriesGrid.adapter
+        val prefix = mCurrentPathPrefix
         val distinctDirs = dirs
             .distinctBy { it.path.getDistinctPath() }
             .toMutableList() as ArrayList<Directory>
@@ -1639,7 +1616,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             getDirsToShow(
                 dirs = sortedDirs,
                 allDirs = mDirs,
-                currentPathPrefix = mCurrentPathPrefix
+                currentPathPrefix = prefix
             ).clone() as ArrayList<Directory>
         }
 
@@ -1672,6 +1649,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 runOnUiThread {
                     binding.directoriesGrid.adapter = this
                     setupScrollDirection()
+                    if (prefix != mCurrentPathPrefix) {
+                        setupAdapter(dirs, textToSearch)
+                    }
 
                     if (config.viewTypeFolders == VIEW_TYPE_LIST && areSystemAnimationsEnabled) {
                         binding.directoriesGrid.scheduleLayoutAnimation()
@@ -1680,6 +1660,12 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             }
         } else {
             runOnUiThread {
+                // prepared in the background for a level that has been left in the meantime
+                if (prefix != mCurrentPathPrefix) {
+                    setupAdapter(dirs, textToSearch)
+                    return@runOnUiThread
+                }
+
                 if (textToSearch.isNotEmpty()) {
                     dirsToShow = dirsToShow
                         .filter { it.name.contains(textToSearch, true) }

@@ -40,6 +40,8 @@ fun applyDarkLook(context: Context) {
         // the menus for these are gone, so nothing may stay switched on
         config.wereMenusSimplified = true
         config.showAll = false
+        config.displayFileNames = false
+        config.defaultFolder = ""
         config.filterMedia = getDefaultFileFilter()
         config.viewTypeFolders = VIEW_TYPE_GRID
         config.viewTypeFiles = VIEW_TYPE_GRID
@@ -129,9 +131,10 @@ fun GalleryBottomBarBinding.setup(activity: Activity, home: () -> Unit, scope: (
     val color = activity.getProperTextColor()
     root.setBackgroundColor(activity.getProperBackgroundColor())
     barHome.applyColorFilter(color)
-    listOf(barFeed, barShuffle, barTags).forEach { it.applyColorFilter(color.adjustAlpha(0.65f)) }
+    listOf(barFeed, barShuffle, barTags, barAgent).forEach { it.applyColorFilter(color.adjustAlpha(0.65f)) }
     barHome.setOnClickListener { home() }
     barFeed.setOnClickListener { activity.startActivity(android.content.Intent(activity, FeedActivity::class.java)) }
     barShuffle.setOnClickListener { ShuffleActivity.start(activity, scope().takeUnless(Folders::isComicLoaded).orEmpty()) }
+    barAgent.setOnClickListener { activity.startActivity(android.content.Intent(activity, AgentNotesActivity::class.java)) }
     barTags.setOnClickListener { activity.startActivity(android.content.Intent(activity, TagManagerActivity::class.java)) }
 }

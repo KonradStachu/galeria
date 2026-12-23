@@ -12,15 +12,6 @@
         android:title="@string/duplicates"
         app:showAsAction="never" />
     <item
-        android:id="@+id/all_folders"
-        android:title="@string/all_folders"
-        app:showAsAction="never" />
-    <item
-        android:id="@+id/set_as_default_folder"
-        android:showAsAction="never"
-        android:title="@string/set_as_default_folder"
-        app:showAsAction="never" />
-    <item
         android:id="@+id/create_new_folder"
         android:showAsAction="never"
         android:title="@string/create_new_folder"

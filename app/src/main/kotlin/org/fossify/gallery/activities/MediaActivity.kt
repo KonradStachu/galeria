@@ -327,13 +327,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             binding.mediaMenu.closeSearch()
             true
         } else {
-            if (config.showAll || mIsStartFolder) {
+            if (config.showAll) {
                 appLockManager.lock()
-            }
-
-            if (mIsStartFolder && !mShowAll) {
-                finishAffinity()
-                return true
             }
 
             false
@@ -357,9 +352,6 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     }
 
     private fun refreshMenuItems() {
-        val isDefaultFolder = !config.defaultFolder.isEmpty()
-                && File(config.defaultFolder).compareTo(File(mPath)) == 0
-
         binding.mediaMenu.requireToolbar().menu.apply {
             findItem(R.id.group).isVisible = !config.scrollHorizontally
 
@@ -375,21 +367,16 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             findItem(R.id.stories).isVisible = isNormal && !isComic
             findItem(R.id.duplicates).isVisible = isNormal && mPath != FAVORITES
             findItem(R.id.arrange_folders).isVisible = isNormal && mSubfolders.size > 1
-            findItem(R.id.all_folders).isVisible = isNormal && mIsStartFolder && !mShowAll
 
             findItem(R.id.folder_view).isVisible = mShowAll
             findItem(R.id.about).isVisible = mShowAll
             findItem(R.id.create_new_folder).isVisible =
                 !mShowAll && mPath != RECYCLE_BIN && mPath != FAVORITES
-            findItem(R.id.open_recycle_bin).isVisible = config.useRecycleBin && mPath != RECYCLE_BIN
 
 
-            findItem(R.id.set_as_default_folder).isVisible = !isDefaultFolder
-            findItem(R.id.unset_as_default_folder).isVisible = isDefaultFolder
 
             val viewType = config.getFolderViewType(if (mShowAll) SHOW_ALL else mPath)
             findItem(R.id.column_count).isVisible = viewType == VIEW_TYPE_GRID
-            findItem(R.id.toggle_filename).isVisible = viewType == VIEW_TYPE_GRID
         }
     }
 
@@ -410,39 +397,19 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 R.id.empty_recycle_bin -> emptyRecycleBin()
                 R.id.empty_disable_recycle_bin -> emptyAndDisableRecycleBin()
                 R.id.restore_all_files -> restoreAllFiles()
-                R.id.toggle_filename -> toggleFilenameVisibility()
                 R.id.folder_view -> switchToFolderView()
                 R.id.group -> showGroupByDialog()
                 R.id.create_new_folder -> createNewFolder()
-                R.id.open_recycle_bin -> openRecycleBin()
                 R.id.column_count -> changeColumnCount()
-                R.id.set_as_default_folder -> setAsDefaultFolder()
-                R.id.unset_as_default_folder -> unsetAsDefaultFolder()
-                R.id.slideshow -> startSlideshow()
                 R.id.comic_tags -> TagsDialog(this, listOf(mPath)) {}
                 R.id.stories -> startActivity(Intent(this, StoriesActivity::class.java))
                 R.id.duplicates -> DuplicatesActivity.start(this, if (mShowAll) "" else mPath)
                 R.id.arrange_folders -> arrangeFolders()
-                R.id.all_folders -> finish()
                 R.id.settings -> launchSettings()
                 R.id.about -> launchAbout()
                 else -> return@setOnMenuItemClickListener false
             }
             return@setOnMenuItemClickListener true
-        }
-    }
-
-    private fun startSlideshow() {
-        if (mMedia.isNotEmpty()) {
-            hideKeyboard()
-            Intent(this, ViewPagerActivity::class.java).apply {
-                val item = mMedia.firstOrNull { it is Medium } as? Medium ?: return
-                putExtra(SKIP_AUTHENTICATION, shouldSkipAuthentication())
-                putExtra(PATH, item.path)
-                putExtra(SHOW_ALL, mShowAll)
-                putExtra(SLIDESHOW_START_ON_ENTER, true)
-                startActivity(this)
-            }
         }
     }
 
@@ -461,7 +428,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             mPath == RECYCLE_BIN -> getString(org.fossify.commons.R.string.recycle_bin)
             else -> getHumanizedFilename(mPath)
         }
-        mTitleBar.show(name, if (mShowAll) "" else mPath, hasArrow = !mShowAll && !mIsStartFolder)
+        mTitleBar.show(name, if (mShowAll) "" else mPath, hasArrow = !mShowAll)
     }
 
     /** Closes folders until the one that shows [target]. An empty target is the first screen. */
@@ -739,11 +706,6 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 finish()
             }
         }
-    }
-
-    private fun toggleFilenameVisibility() {
-        config.displayFileNames = !config.displayFileNames
-        getMediaAdapter()?.updateDisplayFilenames(config.displayFileNames)
     }
 
     private fun switchToFolderView() {
@@ -1238,15 +1200,5 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         }
 
         findGridDecoration()?.items = media
-    }
-
-    private fun setAsDefaultFolder() {
-        config.defaultFolder = mPath
-        refreshMenuItems()
-    }
-
-    private fun unsetAsDefaultFolder() {
-        config.defaultFolder = ""
-        refreshMenuItems()
     }
 }

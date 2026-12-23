@@ -197,9 +197,12 @@ class DirectoryAdapter(
             findItem(R.id.cab_empty_disable_recycle_bin).isVisible = isOneItemSelected && selectedPaths.first() == RECYCLE_BIN
 
             val isPlainFolder = selectedPaths.none { it == FAVORITES || it == RECYCLE_BIN }
-            val isComic = isOneItemSelected && Folders.isComicLoaded(selectedPaths.first())
-            findItem(R.id.cab_shuffle).isVisible = isOneItemSelected && selectedPaths.first() != RECYCLE_BIN && !isComic
-            findItem(R.id.cab_shuffle_order).isVisible = isPlainFolder && !isComic
+            val isComic = isPlainFolder && isOneItemSelected && getSelectedItems().all { Folders.effectiveKind(it) == Folders.COMIC }
+            // a folder of folders or comics has no photos of its own to shuffle
+            val arePhotos = getSelectedItems().all { Folders.effectiveKind(it) == Folders.PHOTOS }
+            findItem(R.id.cab_shuffle).isVisible = isOneItemSelected && (selectedPaths.first() == FAVORITES || (isPlainFolder && arePhotos))
+            findItem(R.id.cab_shuffle_order).isVisible = isPlainFolder && arePhotos
+            findItem(R.id.cab_folder_tags).isVisible = isPlainFolder && isOneItemSelected && arePhotos
             findItem(R.id.cab_folder_type).isVisible = isPlainFolder
             findItem(R.id.cab_comic_tags).isVisible = isComic
 
@@ -223,7 +226,6 @@ class DirectoryAdapter(
             R.id.cab_change_order -> changeOrder()
             R.id.cab_empty_recycle_bin -> tryEmptyRecycleBin(true)
             R.id.cab_empty_disable_recycle_bin -> emptyAndDisableRecycleBin()
-            R.id.cab_hide -> toggleFoldersVisibility(true)
             R.id.cab_unhide -> toggleFoldersVisibility(false)
             R.id.cab_shuffle -> {
                 getFirstSelectedItemPath()?.let { RandomActivity.startRandom(activity, it) }
@@ -231,7 +233,7 @@ class DirectoryAdapter(
             }
             R.id.cab_shuffle_order -> shuffleOrder()
             R.id.cab_folder_type -> chooseType()
-            R.id.cab_comic_tags -> TagsDialog(activity, getSelectedPaths()) { finishActMode() }
+            R.id.cab_comic_tags, R.id.cab_folder_tags -> TagsDialog(activity, getSelectedPaths()) { finishActMode() }
             R.id.cab_unlock -> unlockFolder()
             R.id.cab_copy_to -> copyFilesTo()
             R.id.cab_move_to -> moveFilesTo()
@@ -274,9 +276,6 @@ class DirectoryAdapter(
     }
 
     private fun checkHideBtnVisibility(menu: Menu, selectedPaths: ArrayList<String>) {
-        menu.findItem(R.id.cab_hide).isVisible =
-            (!isRPlus() || isExternalStorageManager()) && selectedPaths.any { !it.doesThisOrParentHaveNoMedia(HashMap(), null) }
-
         menu.findItem(R.id.cab_unhide).isVisible =
             (!isRPlus() || isExternalStorageManager()) && selectedPaths.any { it.doesThisOrParentHaveNoMedia(HashMap(), null) }
     }

@@ -6,7 +6,6 @@ import android.graphics.Paint
 import android.graphics.RectF
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import org.fossify.commons.extensions.getProperTextColor
 import org.fossify.gallery.adapters.MediaAdapter
 import org.fossify.gallery.models.Medium
 
@@ -33,7 +32,7 @@ class StoryFrames(private val context: Context) : RecyclerView.ItemDecoration() 
         val items = (list.adapter as? MediaAdapter)?.media ?: return
         val span = (list.layoutManager as? GridLayoutManager)?.spanCount ?: return
         val storyAt = { position: Int -> (items.getOrNull(position) as? Medium)?.let { owner[it.path] } }
-        val color = context.getProperTextColor()
+        val color = STORY_COLOR
         line.color = color
 
         for (i in 0 until list.childCount) {
@@ -76,5 +75,9 @@ class StoryFrames(private val context: Context) : RecyclerView.ItemDecoration() 
         canvas.drawRect(RectF(x, y, x + label.measureText(text) + 2 * pad, y + height), fill)
         label.color = if (android.graphics.Color.luminance(color) > 0.5f) 0xFF111111.toInt() else 0xFFFFFFFF.toInt()
         canvas.drawText(text, x + pad, y + height - pad * 0.8f, label)
+    }
+
+    private companion object {
+        const val STORY_COLOR = 0xFF9B4DFF.toInt()
     }
 }

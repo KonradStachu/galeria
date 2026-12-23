@@ -76,7 +76,8 @@ object Extras {
         for (path in paths) {
             val file = File(path)
             if (file.isDirectory) {
-                comicKey(file)?.let { result[path] = it }
+                val key = if (Folders.isComic(context, path)) comicKey(file) else Folders.FOLDER_KEY + path
+                key?.let { result[path] = it }
                 continue
             }
             val size = file.length()
@@ -215,9 +216,16 @@ object Extras {
     }
 
     /** Units to draw from in [folder] and its subfolders, or in the whole gallery, limited to photos with the given tags. */
-    fun playUnits(context: Context, folder: String, include: Set<String> = emptySet(), exclude: Set<String> = emptySet()): List<PlayUnit> {
+    fun playUnits(
+        context: Context, folder: String, include: Set<String> = emptySet(), exclude: Set<String> = emptySet(), folders: Set<String> = emptySet()
+    ): List<PlayUnit> {
         val everything = visibleMedia(context)
-        val inFolder = if (folder.isEmpty()) everything else visibleMedia(context, folder)
+        val inFolder = when {
+            // chosen folders, without what is deeper inside them
+            folders.isNotEmpty() -> everything.filter { it.parentPath in folders }
+            folder.isEmpty() -> everything
+            else -> visibleMedia(context, folder)
+        }
         val media = (everything + inFolder).distinctBy { it.path }
         val keys = index(context, media.map { it.path })
         val scope = if (include.isEmpty() && exclude.isEmpty()) {

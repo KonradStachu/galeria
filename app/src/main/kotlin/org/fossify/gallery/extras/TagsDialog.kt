@@ -45,16 +45,27 @@ class TagsDialog(private val activity: BaseSimpleActivity, private val paths: Li
         binding.tagsInput.setOnItemClickListener { _, _, _, _ -> addTyped() }
         binding.tagsAdd.setOnClickListener { addTyped() }
         binding.tagsInput.setOnEditorActionListener { _, action, _ ->
-            if (action == EditorInfo.IME_ACTION_DONE) addTyped()
+            // also the Enter key of keyboards that do not send the action
+            if (action == EditorInfo.IME_ACTION_DONE || action == EditorInfo.IME_NULL) addTyped()
             true
         }
         draw()
 
-        val title = if (paths.size == 1) activity.getString(if (java.io.File(paths[0]).isDirectory) R.string.comic_tags else R.string.tags) else activity.getString(R.string.tags_for_many, paths.size)
+        val title = if (paths.size == 1) activity.getString(when {
+            !java.io.File(paths[0]).isDirectory -> R.string.tags
+            Folders.isComicLoaded(paths[0]) -> R.string.comic_tags
+            else -> R.string.folder_tags
+        }) else activity.getString(R.string.tags_for_many, paths.size)
         activity.getAlertDialogBuilder()
             .setPositiveButton(org.fossify.commons.R.string.ok) { _, _ -> save() }
             .setNegativeButton(org.fossify.commons.R.string.cancel, null)
-            .apply { activity.setupDialogStuff(binding.root, this, titleText = title) }
+            .apply {
+                activity.setupDialogStuff(binding.root, this, titleText = title) { dialog ->
+                    // a touch next to the window, easy with the keyboard open, must not throw the tags away
+                    dialog.setCancelable(false)
+                    dialog.setCanceledOnTouchOutside(false)
+                }
+            }
     }
 
     private fun addTyped() {

@@ -6,8 +6,10 @@
     android:paddingBottom="@dimen/activity_margin">
 
     <LinearLayout
+        android:id="@+id/feed_header"
         android:layout_width="match_parent"
-        android:layout_height="48dp"
+        android:layout_height="wrap_content"
+        android:minHeight="48dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="@dimen/activity_margin">
@@ -18,7 +20,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:ellipsize="end"
-            android:singleLine="true"
+            android:maxLines="4"
             android:textSize="@dimen/bigger_text_size"
             android:textStyle="bold" />
 

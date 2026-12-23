@@ -41,12 +41,11 @@ abstract class ExtrasListActivity : SimpleActivity() {
             padTopSystem = listOf(binding.extrasAppbar),
             padBottomImeAndSystem = listOf(binding.extrasHolder)
         )
-        setupMaterialScrollListener(binding.extrasList, binding.extrasAppbar)
     }
 
     override fun onResume() {
         super.onResume()
-        setupTopAppBar(binding.extrasAppbar, NavigationIcon.Arrow)
+        setupTopAppBar(binding.extrasAppbar, NavigationIcon.Arrow, topBarColor = getProperBackgroundColor())
         updateTextColors(binding.extrasHolder)
         val primary = getProperPrimaryColor()
         binding.extrasButton.backgroundTintList = ColorStateList.valueOf(primary)

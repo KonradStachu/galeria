@@ -214,6 +214,9 @@ class ScreensTest {
         if (view is ViewGroup) (0 until view.childCount).forEach { finishAnimations(view.getChildAt(it)) }
     }
 
+    private fun RecyclerView.Adapter<*>.actMode() = generateSequence(javaClass as Class<*>) { it.superclass }.flatMap { it.declaredFields.asSequence() }
+        .first { it.type.name.endsWith("ActionMode") }.apply { isAccessible = true }.get(this) as android.view.ActionMode?
+
     private fun path(name: String) = File(dcim, name).path
 
     private fun <T : View> find(root: View, type: Class<T>, match: (T) -> Boolean): T? {
@@ -249,15 +252,115 @@ class ScreensTest {
     }
 
     @Test
-    fun severalFoldersStayOnTheMainScreen() {
+    fun appStartsInDcimAndGoingBackShowsAllFolders() {
         picture("Download/inne.png", 9, 500, 500)
         background { fillGalleryCache() }
         val main = open(MainActivity::class.java)
         settle(2500)
-        assertEquals(null, shadowOf(main).nextStartedActivity)
+        assertEquals(dcim.path, shadowOf(main).nextStartedActivity.getStringExtra(DIRECTORY))
+        controllers.last().pause().resume()
+        settle(2000)
+        assertEquals("opened again after going back", null, shadowOf(main).nextStartedActivity)
         val shown = texts(main.findViewById(R.id.directories_grid))
         assertTrue("$shown", shown.any { it.startsWith("DCIM") } && shown.any { it.startsWith("Download") } && shown.none { it.startsWith("Ninja") })
         shoot(main, "main_two")
+    }
+
+    @Test
+    fun appStartsInDcimEvenWithoutPhotosOfItsOwn() {
+        listOf("rynek_01.png", "rynek_02.png").forEach { File(path(it)).delete() }
+        picture("Download/inne.png", 9, 500, 500)
+        background {
+            app.directoryDB.deleteDirPath(dcim.path)
+            fillGalleryCache()
+        }
+        val main = open(MainActivity::class.java)
+        settle(2500)
+        val grid = main.findViewById<View>(R.id.directories_grid)
+        assertTrue("${texts(grid)}", texts(grid).any { it.startsWith("Ninja") } && texts(grid).none { it.startsWith("Download") })
+        main.onBackPressedDispatcher.onBackPressed()
+        settle()
+        assertTrue("${texts(grid)}", texts(grid).any { it.startsWith("Download") } && !main.isFinishing)
+    }
+
+    @Test
+    fun onlyPhotoSetsCanBeShuffledAndTagged() {
+        picture("DCIM/Anime/Naruto/a.png", 11, 300, 300)
+        makeComics()
+        background { Folders.types(app) }
+        fun kind(name: String): Int {
+            val known = background { app.directoryDB.getAll() }.firstOrNull { it.path == path(name) }
+            val folder = known ?: Directory(null, path(name), "", name, 0, 1, 1, 1, 1, 1, name).also { it.containsMediaFilesDirectly = false }
+            return Folders.effectiveKind(folder)
+        }
+        assertEquals(Folders.PHOTOS, kind("Ninja"))
+        assertEquals(Folders.PHOTO_SET, kind("Anime"))
+        assertEquals(Folders.COMIC_SET, kind("komiksy/akcja"))
+        assertEquals(Folders.COMIC, kind("komiksy/akcja/akcja1"))
+        background {
+            Extras.changeTags(app, listOf(path("Ninja")), setOf("ninja", "night"), emptySet())
+            assertTrue("tags of a folder are not tags of its photos", Extras.tagsOf(app, listOf(path("Ninja/cien.png"))).values.flatten().isEmpty())
+            File(path("Ninja")).renameTo(File(path("Shinobi")))
+            Folders.renamed(app, path("Ninja"), path("Shinobi"))
+            assertEquals(setOf("ninja", "night"), Extras.tagsOf(app, listOf(path("Shinobi"))).values.flatten().map { it.tag }.toSet())
+        }
+        val photoOnly = setOf("Losuj zdjęcia", "Zmień Kolejność Losowo", "Tagi folderu")
+        listOf("Samuraje" to dcim.path, "komiksy/akcja" to path("komiksy")).forEach { (name, parent) ->
+            val screen = open(MainActivity::class.java, Intent(app, MainActivity::class.java).putExtra(MANAGE_FOLDER, parent).putExtra(SELECT_FOLDER, path(name)))
+            settle(2500)
+            val menu = screen.findViewById<RecyclerView>(R.id.directories_grid).adapter!!.actMode()!!.menu
+            val shown = (0 until menu.size()).map(menu::getItem).filter { it.isVisible }.map { it.title.toString() }
+            assertTrue("$shown", "Typ folderu" in shown && "Tagi komiksu" !in shown && shown.none { it.startsWith("Ukryj") })
+            assertEquals("$shown", if (name == "Samuraje") photoOnly else emptySet<String>(), photoOnly.filter { it in shown }.toSet())
+            shoot(screen, "hold_${File(name).name}")
+        }
+    }
+
+    @Test
+    fun foldersCanBeShuffledInsteadOfTags() {
+        val screen = open(ShuffleActivity::class.java)
+        fun chip(name: String) = find(screen.window.decorView, com.google.android.material.chip.Chip::class.java) { it.text.startsWith(name) }!!
+        chip("Foldery").performClick()
+        settle(200)
+        chip("Ninja").performClick()
+        chip("DCIM").performClick()
+        settle(200)
+        assertEquals("Losuj (4)", screen.findViewById<TextView>(R.id.extras_button).text.toString())
+        shoot(screen, "shuffle_folders")
+        screen.findViewById<View>(R.id.extras_button).performClick()
+        val folders = shadowOf(screen).nextStartedActivity.getStringArrayListExtra("folders")!!
+        assertEquals(setOf(dcim.path, path("Ninja")), folders.toSet())
+        val names = background { Extras.playUnits(app, "", folders = folders.toSet()) }.flatMap { it.paths }.map { File(it).name }
+        assertEquals(setOf("rynek_01.png", "rynek_02.png", "cien.png", "dach.png"), names.toSet())
+    }
+
+    @Test
+    fun tagWindowStaysOpenWhileTagsAreAdded() {
+        val screen = open(AgentNotesActivity::class.java)
+        shoot(screen, "agent")
+        TagsDialog(screen, listOf(path("Ninja/dach.png"))) {}
+        settle()
+        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+        val input = dialog.findViewById<TextView>(R.id.tags_input)!!
+        listOf("ninja", "roof").forEach {
+            input.text = it
+            dialog.findViewById<View>(R.id.tags_add)!!.performClick()
+            settle(200)
+            assertTrue(dialog.isShowing)
+        }
+        dialog.onBackPressed()
+        assertTrue("back closes it", dialog.isShowing)
+        dialog.cancelIfOutside()
+        assertTrue("only the buttons close it", dialog.isShowing)
+        dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+        settle()
+        assertEquals(setOf("ninja", "roof"), background { Extras.tagsOf(app, listOf(path("Ninja/dach.png"))) }.values.flatten().map { it.tag }.toSet())
+    }
+
+    private fun android.app.Dialog.cancelIfOutside() {
+        val event = android.view.MotionEvent.obtain(0, 0, android.view.MotionEvent.ACTION_DOWN, -500f, -500f, 0)
+        onTouchEvent(event)
+        event.recycle()
     }
 
     @Test
@@ -582,6 +685,16 @@ class ScreensTest {
         settle(1500)
         assertEquals("4 single photos, the copy and the story", 6, list.adapter!!.itemCount)
         shoot(screen, "feed")
+        val bar = screen.findViewById<View>(R.id.extras_toolbar)
+        fun barColor() = Bitmap.createBitmap(bar.width, bar.height, Bitmap.Config.ARGB_8888).also { (bar.parent as View).draw(Canvas(it)) }.getPixel(bar.width / 2, 5)
+        val colorBefore = barColor()
+        list.scrollBy(0, 900)
+        settle(800)
+        shoot(screen, "feed_scrolled")
+        assertEquals(colorBefore, barColor())
+        assertTrue("the bar is not dark", Color.luminance(colorBefore) < .05f)
+        list.scrollBy(0, -900)
+        settle(300)
         find(list, View::class.java) { it.id == R.id.feed_like }!!.performClick()
         settle()
         assertEquals(1, background { Extras.dao(app).allReactions().size })
