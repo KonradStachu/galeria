@@ -85,6 +85,10 @@ import org.fossify.gallery.dialogs.ChangeSortingDialog
 import org.fossify.gallery.dialogs.ChangeViewTypeDialog
 import org.fossify.gallery.dialogs.FilterMediaDialog
 import org.fossify.gallery.dialogs.GrantAllFilesDialog
+import androidx.activity.result.contract.ActivityResultContracts
+import org.fossify.commons.extensions.getAlertDialogBuilder
+import org.fossify.commons.extensions.getCurrentFormattedDateTime
+import org.fossify.gallery.extras.*
 import org.fossify.gallery.extensions.addTempFolderIfNeeded
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extensions.createDirectoryFromMedia
@@ -180,6 +184,19 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
     // used at "Group direct subfolders" for navigating Up with the back button
     private var mOpenedSubfolders = arrayListOf("")
+
+    // the level opened automatically at start, going back from it closes the app
+    private var mStartPrefix = ""
+    private var mWasStartFolderOpened = false
+    private var mWereExtrasRefreshed = false
+
+    private val exportExtras = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        uri?.let { ExtrasTransfer.export(this, it) }
+    }
+
+    private val importExtras = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { ExtrasTransfer.import(this, it) }
+    }
 
     private var mDateFormat = ""
     private var mTimeFormat = ""
@@ -385,7 +402,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             removeTempFolder()
             unregisterFileUpdateListener()
 
-            if (!config.showAll) {
+            if (!config.showAll && !intent.hasExtra(MANAGE_FOLDER)) {
                 mLastMediaFetcher?.shouldStop = true
                 GalleryDatabase.destroyInstance()
             }
@@ -397,13 +414,16 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             binding.mainMenu.closeSearch()
             true
         } else if (config.groupDirectSubfolders) {
-            if (mCurrentPathPrefix.isEmpty()) {
-                appLockManager.lock()
+            if (mCurrentPathPrefix == mStartPrefix) {
+                if (!intent.hasExtra(MANAGE_FOLDER)) {
+                    appLockManager.lock()
+                }
                 false
             } else {
                 mOpenedSubfolders.removeAt(mOpenedSubfolders.lastIndex)
                 mCurrentPathPrefix = mOpenedSubfolders.last()
                 setupAdapter(mDirs)
+                refreshMenuItems()
                 true
             }
         } else {
@@ -452,6 +472,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             binding.mainMenu.requireToolbar().menu.apply {
                 findItem(R.id.column_count).isVisible = config.viewTypeFolders == VIEW_TYPE_GRID
                 findItem(R.id.set_as_default_folder).isVisible = !config.defaultFolder.isEmpty()
+                findItem(R.id.all_folders).isVisible = mCurrentPathPrefix.isNotEmpty()
                 findItem(R.id.open_recycle_bin).isVisible =
                     config.useRecycleBin && !config.showRecycleBinAtFolders
                 findItem(R.id.more_apps_from_us).isVisible =
@@ -509,6 +530,13 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 R.id.column_count -> changeColumnCount()
                 R.id.set_as_default_folder -> setAsDefaultFolder()
                 R.id.more_apps_from_us -> launchMoreAppsFromUsIntent()
+                R.id.feed -> startActivity(Intent(this, FeedActivity::class.java))
+                R.id.shuffle -> RandomActivity.startRandom(this, mCurrentPathPrefix)
+                R.id.stories -> startActivity(Intent(this, StoriesActivity::class.java))
+                R.id.tags -> TagsActivity.start(this, mCurrentPathPrefix)
+                R.id.duplicates -> DuplicatesActivity.start(this, mCurrentPathPrefix)
+                R.id.extras_data -> showExtrasData()
+                R.id.all_folders -> openAllFolders()
                 R.id.settings -> launchSettings()
                 R.id.about -> launchAbout()
                 else -> return@setOnMenuItemClickListener false
@@ -605,8 +633,13 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             }
 
             if (!mWasDefaultFolderChecked) {
-                openDefaultFolder()
                 mWasDefaultFolderChecked = true
+                openDefaultFolder()
+                intent.getStringExtra(MANAGE_FOLDER)?.let {
+                    // opened from a folder to arrange its subfolders
+                    mWasStartFolderOpened = true
+                    enterStartLevel(it)
+                }
             }
 
             checkOTGPath()
@@ -1118,6 +1151,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         runOnUiThread {
             checkPlaceholderVisibility(dirs)
             setupAdapter(dirs.clone() as ArrayList<Directory>)
+            openOnlyFolder(dirs)
         }
 
         // cached folders have been loaded, recheck folders one by one starting with the first displayed
@@ -1380,9 +1414,18 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         runOnUiThread {
             binding.directoriesRefreshLayout.isRefreshing = false
             checkPlaceholderVisibility(dirs)
+            openOnlyFolder(dirs)
         }
 
         checkInvalidDirectories(dirs)
+        if (!mWereExtrasRefreshed) {
+            mWereExtrasRefreshed = true
+            try {
+                Extras.refresh(applicationContext)
+            } catch (ignored: Exception) {
+            }
+        }
+
         if (mDirs.size > 50) {
             excludeSpamFolders()
         }
@@ -1427,10 +1470,82 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             return
         }
 
+        mWasStartFolderOpened = true
         Intent(this, MediaActivity::class.java).apply {
             putExtra(DIRECTORY, config.defaultFolder)
+            putExtra(IS_START_FOLDER, !mIsThirdPartyIntent)
             handleMediaIntent(this)
         }
+    }
+
+    /** When everything is in one folder, go straight into it. */
+    private fun openOnlyFolder(allDirs: ArrayList<Directory>) {
+        if (mWasStartFolderOpened || !config.groupDirectSubfolders || isDestroyed || isFinishing || binding.mainMenu.isSearchOpen) {
+            return
+        }
+
+        val dirs = allDirs.filter { !it.areFavorites() && !it.isRecycleBin() && it.path != config.tempFolderPath }
+        val only = getDirsToShow(ArrayList(dirs), ArrayList(dirs), "").singleOrNull()
+        if (only == null) {
+            // several folders are a normal start screen, do not jump away from it later
+            mWasStartFolderOpened = dirs.isNotEmpty()
+            return
+        }
+
+        if (config.isFolderProtected(only.path)) {
+            return
+        }
+
+        mWasStartFolderOpened = true
+        if (only.containsMediaFilesDirectly) {
+            Intent(this, MediaActivity::class.java).apply {
+                putExtra(DIRECTORY, only.path)
+                putExtra(IS_START_FOLDER, !mIsThirdPartyIntent)
+                handleMediaIntent(this)
+            }
+        } else {
+            enterStartLevel(only.path)
+        }
+    }
+
+    private fun enterStartLevel(path: String) {
+        mStartPrefix = path
+        mCurrentPathPrefix = path
+        mOpenedSubfolders = arrayListOf("", path)
+        if (mDirs.isNotEmpty()) {
+            setupAdapter(mDirs)
+        }
+        refreshMenuItems()
+    }
+
+    private fun openAllFolders() {
+        mStartPrefix = ""
+        mCurrentPathPrefix = ""
+        mOpenedSubfolders = arrayListOf("")
+        setupAdapter(mDirs)
+        refreshMenuItems()
+    }
+
+    private fun showExtrasData() {
+        val history = getString(if (config.rememberViews) R.string.views_stop else R.string.views_start)
+        getAlertDialogBuilder()
+            .setTitle(R.string.extras_data)
+            .setItems(arrayOf(getString(R.string.extras_export), getString(R.string.extras_import), history, getString(R.string.views_clear))) { _, which ->
+                when (which) {
+                    0 -> exportExtras.launch("galeria_${getCurrentFormattedDateTime()}.json")
+                    1 -> importExtras.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+                    2 -> {
+                        config.rememberViews = !config.rememberViews
+                        toast(if (config.rememberViews) R.string.views_started else R.string.views_stopped)
+                    }
+                    3 -> ensureBackgroundThread {
+                        Extras.dao(this).clearViews()
+                        toast(R.string.views_cleared)
+                    }
+                }
+            }
+            .setNegativeButton(org.fossify.commons.R.string.cancel, null)
+            .show()
     }
 
     private fun checkPlaceholderVisibility(dirs: ArrayList<Directory>) {
@@ -1481,11 +1596,16 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             .toMutableList() as ArrayList<Directory>
 
         val sortedDirs = getSortedDirectories(distinctDirs)
-        var dirsToShow = getDirsToShow(
-            dirs = sortedDirs,
-            allDirs = mDirs,
-            currentPathPrefix = mCurrentPathPrefix
-        ).clone() as ArrayList<Directory>
+        var dirsToShow = if (textToSearch.isNotEmpty() && currAdapter != null && !forceRecreate) {
+            // search in all folders, not only in the ones on this level
+            ArrayList(sortedDirs.map { it.copy(subfoldersCount = 1, subfoldersMediaCount = it.mediaCnt) })
+        } else {
+            getDirsToShow(
+                dirs = sortedDirs,
+                allDirs = mDirs,
+                currentPathPrefix = mCurrentPathPrefix
+            ).clone() as ArrayList<Directory>
+        }
 
         if (currAdapter == null || forceRecreate) {
             mDirsIgnoringSearch = dirs
@@ -1500,7 +1620,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             ) {
                 val clickedDir = it as Directory
                 val path = clickedDir.path
-                if (clickedDir.subfoldersCount == 1 || !config.groupDirectSubfolders) {
+                if (clickedDir.containsMediaFilesDirectly || !config.groupDirectSubfolders) {
+                    // such a folder shows its subfolders above its photos
                     if (path != config.tempFolderPath) {
                         itemClicked(path)
                     }
@@ -1508,6 +1629,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     mCurrentPathPrefix = path
                     mOpenedSubfolders.add(path)
                     setupAdapter(mDirs, "")
+                    refreshMenuItems()
                 }
             }.apply {
                 setupZoomListener(mZoomListener)

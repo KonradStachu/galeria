@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item
+        android:id="@+id/shuffle"
+        android:icon="@drawable/ic_shuffle_vector"
+        android:title="@string/shuffle_photos"
+        app:showAsAction="always" />
+    <item
+        android:id="@+id/clear_tags"
+        android:title="@string/clear_filter"
+        app:showAsAction="never" />
+</menu>

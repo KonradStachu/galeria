@@ -1,0 +1,261 @@
+package org.fossify.gallery.extras
+
+import android.content.Context
+import org.fossify.commons.extensions.getParentPath
+import org.fossify.gallery.extensions.config
+import org.fossify.gallery.extensions.getFavoriteFromPath
+import org.fossify.gallery.extensions.getFavoritePaths
+import org.fossify.gallery.extensions.favoritesDB
+import org.fossify.gallery.extensions.mediaDB
+import org.fossify.gallery.extras.FolderTree.isInside
+import org.fossify.commons.helpers.FAVORITES
+import org.fossify.gallery.helpers.MediaFetcher
+import org.fossify.gallery.models.Medium
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.UUID
+
+/** Everything here touches the disk: call it from a background thread. */
+object Extras {
+    fun dao(context: Context) = ExtrasDatabase.get(context).dao()
+
+    /** Photos and GIFs the gallery may show, never from locked, hidden or excluded folders, except [folder] once it is opened. */
+    fun visibleMedia(context: Context, folder: String = "", withVideos: Boolean = false): List<Medium> {
+        val config = context.config
+        val media = if (folder == FAVORITES) {
+            context.mediaDB.getFavorites().filter { !config.isFolderProtected(it.path.getParentPath()) }
+        } else {
+            MediaFetcher(context).getFoldersToScan()
+                .filter { folder.isEmpty() || it.isInside(folder) }
+                .filter { it.equals(folder, true) || !config.isFolderProtected(it) }
+                .flatMap { context.mediaDB.getMediaFromPath(it) }
+        }
+        val showHidden = config.shouldShowHidden
+        return media
+            .filter { it.isImage() || it.isGIF() || (withVideos && it.isVideo()) }
+            .filter { showHidden || !it.path.contains("/.") }
+            .distinctBy { it.path }
+    }
+
+    /** Makes sure every given file has an up to date content key. Returns path to key. */
+    @Synchronized
+    fun index(context: Context, paths: List<String>): Map<String, String> {
+        val dao = dao(context)
+        val known = dao.allKeys().associateBy { it.path }
+        val result = HashMap<String, String>(paths.size * 2)
+        val fresh = ArrayList<MediaKey>()
+        for (path in paths) {
+            val file = File(path)
+            val size = file.length()
+            val modified = file.lastModified()
+            val old = known[path]
+            if (old != null && old.size == size && old.modified == modified) {
+                result[path] = old.ckey
+                continue
+            }
+            val key = contentKey(file) ?: continue
+            result[path] = key
+            fresh.add(MediaKey(path, key, size, modified))
+            if (old != null && old.ckey != key) dao.carryOver(old.ckey, key)
+            if (fresh.size == 200) {
+                dao.putKeys(ArrayList(fresh))
+                fresh.clear()
+            }
+        }
+        if (fresh.isNotEmpty()) dao.putKeys(fresh)
+        return result
+    }
+
+    /** Runs after the gallery has loaded: notices moved files and brings their hearts back. */
+    fun refresh(context: Context) {
+        val paths = visibleMedia(context).map { it.path }
+        val keys = index(context, paths)
+        val dao = dao(context)
+        val current = paths.toHashSet()
+        dao.allKeys().filter { it.path !in current && !File(it.path).exists() }.forEach { dao.deleteKey(it.path) }
+
+        val liked = dao.allReactions().filter { it.value == 1 }.map { it.ckey }.toHashSet()
+        val favorites = context.getFavoritePaths().toHashSet()
+        keys.filter { it.value in liked && it.key !in favorites }.keys.forEach {
+            context.favoritesDB.insert(context.getFavoriteFromPath(it))
+            context.mediaDB.updateFavorite(it, true)
+        }
+        // stars given in plain Fossify, or before this version, count as hearts too
+        val missing = favorites.mapNotNull { keys[it] }.filter { it !in liked }
+        dao.putReactions(missing.map { Reaction(it, 1, System.currentTimeMillis()) })
+    }
+
+    private fun keyOf(context: Context, path: String) = index(context, listOf(path))[path]
+
+    // ---- tags ----
+
+    fun tagsOf(context: Context, paths: List<String>): Map<String, List<TagRow>> {
+        val keys = index(context, paths)
+        val byKey = if (paths.size == 1) {
+            keys.values.associateWith { dao(context).tagsFor(it) }
+        } else {
+            dao(context).allTags().groupBy { it.ckey }
+        }
+        return paths.associateWith { byKey[keys[it]].orEmpty() }
+    }
+
+    fun changeTags(context: Context, paths: List<String>, add: Set<String>, remove: Set<String>) {
+        val dao = dao(context)
+        index(context, paths).values.distinct().forEach { key ->
+            dao.putTags(add.map { TagRow(key, it, TAG_FROM_USER) })
+            remove.forEach { dao.deleteTag(key, it) }
+        }
+    }
+
+    // ---- hearts ----
+
+    /** The heart and Fossify's favorite star are the same thing. */
+    fun setReaction(context: Context, path: String, value: Int) {
+        if (value == 1) {
+            context.favoritesDB.insert(context.getFavoriteFromPath(path))
+        } else {
+            context.favoritesDB.deleteFavoritePath(path)
+        }
+        context.mediaDB.updateFavorite(path, value == 1)
+        rememberReaction(context, path, value)
+    }
+
+    fun rememberReaction(context: Context, path: String, value: Int) {
+        val key = keyOf(context, path) ?: return
+        if (value == 0) dao(context).deleteReaction(key) else dao(context).putReactions(listOf(Reaction(key, value, System.currentTimeMillis())))
+    }
+
+    fun reactionOf(context: Context, path: String) = keyOf(context, path)?.let { dao(context).reactionFor(it)?.value } ?: 0
+
+    // ---- viewing history ----
+
+    fun logView(context: Context, path: String, ms: Long) {
+        if (!context.config.rememberViews || ms < 150) return
+        val key = dao(context).keyFor(path)?.ckey ?: return
+        val old = dao(context).viewFor(key) ?: ViewStat(key)
+        val skipped = ms < 1000
+        dao(context).putViews(
+            listOf(
+                old.copy(
+                    count = old.count + if (skipped) 0 else 1,
+                    skips = old.skips + if (skipped) 1 else 0,
+                    // a phone left on the table should not count as an hour of interest
+                    totalMs = old.totalMs + ms.coerceAtMost(60_000),
+                    lastTs = System.currentTimeMillis()
+                )
+            )
+        )
+    }
+
+    // ---- stories ----
+
+    /** Stories with the current location of each photo. Photos missing from this phone are left out of paths. */
+    fun stories(context: Context, media: List<Medium>, keys: Map<String, String>): List<ResolvedStory> {
+        val pathByKey = HashMap<String, String>()
+        media.forEach { m -> keys[m.path]?.let { pathByKey.putIfAbsent(it, m.path) } }
+        val items = dao(context).allStoryItems().groupBy { it.storyId }
+        return dao(context).allStories().map { story ->
+            val storyKeys = items[story.id].orEmpty().sortedBy { it.position }.map { it.ckey }
+            ResolvedStory(story, storyKeys, storyKeys.mapNotNull { pathByKey[it] })
+        }
+    }
+
+    fun saveStory(context: Context, id: String?, name: String, keys: List<String>): Story {
+        val old = dao(context).allStories().firstOrNull { it.id == id }
+        val story = Story(old?.id ?: UUID.randomUUID().toString(), name, old?.created ?: System.currentTimeMillis())
+        dao(context).saveStory(story, keys)
+        return story
+    }
+
+    /** Units to draw from in [folder] and its subfolders, or in the whole gallery. */
+    fun playUnits(context: Context, folder: String): List<PlayUnit> {
+        val everything = visibleMedia(context)
+        val scope = if (folder.isEmpty()) everything else visibleMedia(context, folder)
+        val media = (everything + scope).distinctBy { it.path }
+        val keys = index(context, media.map { it.path })
+        return buildUnits(scope.map { it.path }, stories(context, media, keys))
+    }
+
+    fun feedItems(context: Context): List<FeedItem> {
+        val dao = dao(context)
+        val media = visibleMedia(context)
+        val keys = index(context, media.map { it.path })
+        val tags = dao.allTags().groupBy({ it.ckey }, { it.tag })
+        val reactions = dao.allReactions().associate { it.ckey to it.value }
+        val views = dao.allViews().associateBy { it.ckey }
+        return buildUnits(media.map { it.path }, stories(context, media, keys)).map { unit ->
+            val unitKeys = unit.paths.mapNotNull { keys[it] }
+            val stats = unitKeys.mapNotNull { views[it] }
+            FeedItem(
+                unit = unit,
+                folder = unit.paths.first().getParentPath(),
+                tags = unitKeys.flatMap { tags[it].orEmpty() }.toSet(),
+                liked = unitKeys.any { reactions[it] == 1 },
+                disliked = unitKeys.isNotEmpty() && unitKeys.all { reactions[it] == -1 },
+                views = stats.maxOfOrNull { it.count } ?: 0,
+                skips = stats.minOfOrNull { it.skips } ?: 0,
+                lastSeen = stats.maxOfOrNull { it.lastTs } ?: 0
+            )
+        }
+    }
+
+    // ---- moving to another phone ----
+
+    fun exportJson(context: Context): String {
+        val dao = dao(context)
+        val items = dao.allStoryItems().groupBy { it.storyId }
+        return JSONObject()
+            .put("format", EXPORT_FORMAT)
+            .put("version", 1)
+            .put("tags", JSONArray().apply { dao.allTags().forEach { put(JSONArray().put(it.ckey).put(it.tag).put(it.source)) } })
+            .put("reactions", JSONArray().apply { dao.allReactions().forEach { put(JSONArray().put(it.ckey).put(it.value).put(it.ts)) } })
+            .put("views", JSONArray().apply {
+                dao.allViews().forEach { put(JSONArray().put(it.ckey).put(it.count).put(it.totalMs).put(it.lastTs).put(it.skips)) }
+            })
+            .put("stories", JSONArray().apply {
+                dao.allStories().forEach { story ->
+                    put(
+                        JSONObject().put("id", story.id).put("name", story.name).put("created", story.created)
+                            .put("keys", JSONArray(items[story.id].orEmpty().sortedBy { it.position }.map { it.ckey }))
+                    )
+                }
+            })
+            .toString()
+    }
+
+    /** Adds to what is already here. A story with the same id is replaced by the imported one. */
+    fun importJson(context: Context, text: String): ImportResult {
+        val json = JSONObject(text)
+        require(json.optString("format") == EXPORT_FORMAT) { "wrong file" }
+        val tags = json.getJSONArray("tags").arrays().map { TagRow(it.getString(0), it.getString(1), it.getInt(2)) }
+        val reactions = json.getJSONArray("reactions").arrays().map { Reaction(it.getString(0), it.getInt(1), it.getLong(2)) }
+        val views = json.getJSONArray("views").arrays()
+            .map { ViewStat(it.getString(0), it.getInt(1), it.getLong(2), it.getLong(3), it.getInt(4)) }
+        val storyArray = json.getJSONArray("stories")
+        val stories = (0 until storyArray.length()).map { storyArray.getJSONObject(it) }.map { story ->
+            val keys = story.getJSONArray("keys")
+            Story(story.getString("id"), story.getString("name"), story.getLong("created")) to
+                (0 until keys.length()).map { keys.getString(it) }
+        }
+
+        // everything parsed, only now write
+        val dao = dao(context)
+        val db = ExtrasDatabase.get(context)
+        db.runInTransaction {
+            dao.addTags(tags)
+            val newer = dao.allReactions().associateBy { it.ckey }
+            dao.putReactions(reactions.filter { (newer[it.ckey]?.ts ?: 0) < it.ts })
+            val seen = dao.allViews().associateBy { it.ckey }
+            dao.putViews(views.filter { (seen[it.ckey]?.lastTs ?: 0) < it.lastTs })
+            stories.forEach { (story, keys) -> dao.saveStory(story, keys) }
+        }
+        return ImportResult(stories.size, tags.size, reactions.size)
+    }
+
+    private fun JSONArray.arrays() = (0 until length()).map { getJSONArray(it) }
+
+    data class ImportResult(val stories: Int, val tags: Int, val reactions: Int)
+
+    private const val EXPORT_FORMAT = "galeria-extras"
+}

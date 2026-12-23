@@ -514,7 +514,7 @@ class Config(context: Context) : BaseConfig(context) {
         set(lastEditorCropOtherAspectRatioY) = prefs.edit().putFloat(LAST_EDITOR_CROP_OTHER_ASPECT_RATIO_Y, lastEditorCropOtherAspectRatioY).apply()
 
     var groupDirectSubfolders: Boolean
-        get() = prefs.getBoolean(GROUP_DIRECT_SUBFOLDERS, false)
+        get() = prefs.getBoolean(GROUP_DIRECT_SUBFOLDERS, true)
         set(groupDirectSubfolders) = prefs.edit().putBoolean(GROUP_DIRECT_SUBFOLDERS, groupDirectSubfolders).apply()
 
     var showWidgetFolderName: Boolean
@@ -586,6 +586,15 @@ class Config(context: Context) : BaseConfig(context) {
     var customFoldersOrder: String
         get() = prefs.getString(CUSTOM_FOLDERS_ORDER, "")!!
         set(customFoldersOrder) = prefs.edit().putString(CUSTOM_FOLDERS_ORDER, customFoldersOrder).apply()
+
+    // lets the feed show things you have not seen for a while
+    var rememberViews: Boolean
+        get() = prefs.getBoolean("remember_views", true)
+        set(rememberViews) = prefs.edit().putBoolean("remember_views", rememberViews).apply()
+
+    var slideshowSeconds: Int
+        get() = prefs.getInt("random_slideshow_seconds", 5)
+        set(slideshowSeconds) = prefs.edit().putInt("random_slideshow_seconds", slideshowSeconds).apply()
 
     var avoidShowingAllFilesPrompt: Boolean
         get() = prefs.getBoolean(AVOID_SHOWING_ALL_FILES_PROMPT, false)

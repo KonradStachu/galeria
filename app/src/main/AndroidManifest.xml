@@ -94,6 +94,42 @@
             android:parentActivityName=".activities.MainActivity" />
 
         <activity
+            android:name=".extras.RandomActivity"
+            android:configChanges="orientation|keyboardHidden|screenSize"
+            android:exported="false" />
+
+        <activity
+            android:name=".extras.StoriesActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/stories" />
+
+        <activity
+            android:name=".extras.StoryEditActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/edit_story"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".extras.TagsActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/tags_filter" />
+
+        <activity
+            android:name=".extras.DuplicatesActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/duplicates" />
+
+        <activity
+            android:name=".extras.FeedActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/feed" />
+
+        <activity
             android:name=".activities.SearchActivity"
             android:configChanges="orientation"
             android:exported="false"

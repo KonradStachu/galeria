@@ -1,0 +1,471 @@
+package org.fossify.gallery.extras
+
+import android.app.Activity
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.database.Cursor
+import android.database.MatrixCursor
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import android.net.Uri
+import android.os.Environment
+import android.os.Looper
+import android.provider.MediaStore
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import androidx.recyclerview.widget.RecyclerView
+import androidx.test.core.app.ApplicationProvider
+import androidx.viewpager.widget.ViewPager
+import org.fossify.gallery.R
+import org.fossify.gallery.activities.MainActivity
+import org.fossify.gallery.activities.MediaActivity
+import org.fossify.gallery.databases.GalleryDatabase
+import org.fossify.gallery.extensions.config
+import org.fossify.gallery.extensions.directoryDB
+import org.fossify.gallery.extensions.favoritesDB
+import org.fossify.gallery.extensions.mediaDB
+import org.fossify.gallery.extensions.updateFavorite
+import org.fossify.gallery.helpers.DIRECTORY
+import org.fossify.gallery.helpers.SKIP_AUTHENTICATION
+import org.fossify.gallery.models.Directory
+import org.fossify.gallery.models.Medium
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowEnvironment
+import java.io.File
+import java.util.concurrent.Executors
+
+/** Runs the real screens on a simulated Android with real files. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], shadows = [ScreensTest.AllFilesAllowed::class, ScreensTest.NoNativeWebp::class, ScreensTest.PlainGlide::class],
+    instrumentedPackages = ["com.bumptech.glide"], application = ScreensTest.TestApp::class, qualifiers = "pl-w393dp-h851dp-xxhdpi")
+class ScreensTest {
+    // the real App sets up Picasso once per process, which cannot be repeated for every test
+    class TestApp : org.fossify.commons.FossifyApp() {
+        override val isAppLockFeatureAvailable = true
+    }
+
+    @Implements(Environment::class)
+    class AllFilesAllowed : ShadowEnvironment() {
+        companion object {
+            @JvmStatic
+            @Implementation
+            fun isExternalStorageManager() = true
+        }
+    }
+
+    // its native library exists only for phones
+    @Implements(com.bumptech.glide.integration.webp.WebpBitmapFactory::class)
+    class NoNativeWebp {
+        companion object {
+            @JvmStatic
+            @Implementation
+            fun __staticInitializer__() = Unit
+        }
+    }
+
+    // the same for JPEG XL and AVIF
+    @Implements(className = "com.bumptech.glide.GeneratedAppGlideModuleImpl")
+    class PlainGlide {
+        @Implementation
+        @Suppress("UNUSED_PARAMETER")
+        fun registerComponents(context: Context, glide: com.bumptech.glide.Glide, registry: com.bumptech.glide.Registry) = Unit
+    }
+
+    /** Stands in for the system list of media files. */
+    class FakeMediaStore : ContentProvider() {
+        override fun onCreate() = true
+        override fun getType(uri: Uri) = null
+        override fun insert(uri: Uri, values: ContentValues?) = null
+        override fun delete(uri: Uri, selection: String?, args: Array<String>?) = 0
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<String>?) = 0
+        override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, order: String?): Cursor {
+            val columns = projection ?: arrayOf(MediaStore.Images.Media.DATA)
+            val cursor = MatrixCursor(columns)
+            if (selection?.contains("title", true) == true) return cursor
+            files().forEachIndexed { i, file ->
+                cursor.addRow(columns.map {
+                    when (it) {
+                        MediaStore.Images.Media.DATA -> file.path
+                        MediaStore.Images.Media.DISPLAY_NAME -> file.name
+                        MediaStore.Images.Media._ID -> i + 1L
+                        MediaStore.Images.Media.SIZE -> file.length()
+                        MediaStore.Images.Media.DATE_MODIFIED -> file.lastModified() / 1000
+                        else -> file.lastModified()
+                    }
+                }.toTypedArray())
+            }
+            return cursor
+        }
+
+        companion object {
+            fun files() = Environment.getExternalStorageDirectory().walk().filter { it.extension == "png" }.sortedBy { it.path }.toList()
+        }
+    }
+
+    private val app: Context get() = ApplicationProvider.getApplicationContext()
+    private val dcim get() = File(Environment.getExternalStorageDirectory(), "DCIM")
+    private val controllers = ArrayList<ActivityController<*>>()
+
+    @Before
+    fun setUp() {
+        Robolectric.buildContentProvider(FakeMediaStore::class.java).create("media")
+        shadowOf(ApplicationProvider.getApplicationContext<android.app.Application>()).grantPermissions(
+            "android.permission.READ_MEDIA_IMAGES", "android.permission.READ_MEDIA_VIDEO", "android.permission.ACCESS_MEDIA_LOCATION",
+            "android.permission.READ_MEDIA_VISUAL_USER_SELECTED", "android.permission.READ_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE"
+        )
+        app.config.appRunCount = 5
+        app.config.avoidShowingAllFilesPrompt = true
+        picture("DCIM/rynek_01.png", 1, 600, 800)
+        picture("DCIM/rynek_02.png", 2, 800, 600)
+        picture("DCIM/Samuraje/zbroja 1.png", 3, 600, 900)
+        picture("DCIM/Samuraje/zbroja 2.png", 4, 600, 600)
+        picture("DCIM/Samuraje/zbroja 10.png", 5, 600, 700)
+        picture("DCIM/Ninja/cien.png", 6, 700, 700)
+        picture("DCIM/Ninja/dach.png", 7, 900, 600)
+        File(dcim, "Ninja/cien.png").copyTo(File(dcim, "Samuraje/kopia.png"))
+        background { fillGalleryCache() }
+        check(background { Extras.visibleMedia(app).size } == 8) { "the simulated phone shows ${background { org.fossify.gallery.helpers.MediaFetcher(app).getFoldersToScan() }}" }
+    }
+
+    @After
+    fun tearDown() {
+        controllers.reversed().forEach { runCatching { it.pause().stop().destroy() } }
+        settle()
+        ExtrasDatabase.closeForTests()
+        GalleryDatabase.destroyInstance()
+    }
+
+    private fun picture(path: String, seed: Int, width: Int, height: Int) {
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val hue = seed * 47f % 360
+        val paint = Paint().apply {
+            shader = LinearGradient(0f, 0f, 0f, height.toFloat(), Color.HSVToColor(floatArrayOf(hue, .35f, .95f)), Color.HSVToColor(floatArrayOf(hue + 40, .8f, .4f)), Shader.TileMode.CLAMP)
+        }
+        Canvas(bitmap).apply {
+            drawPaint(paint)
+            drawText("$seed", width * .35f, height * .6f, Paint().apply { color = Color.WHITE; textSize = 300f })
+        }
+        val file = File(Environment.getExternalStorageDirectory(), path)
+        file.parentFile!!.mkdirs()
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        file.setLastModified(1_700_000_000_000 + seed * 1000)
+    }
+
+    private fun fillGalleryCache() {
+        val files = FakeMediaStore.files()
+        app.mediaDB.insertAll(files.map { Medium(null, it.name, it.path, it.parent!!, it.lastModified(), it.lastModified(), it.length(), 1, 0, false, 0L, 0L) })
+        files.groupBy { it.parentFile!! }.forEach { (folder, inside) ->
+            app.directoryDB.insert(Directory(null, folder.path, inside[0].path, folder.name, inside.size, 1, 1, 1, 1, 1, folder.name))
+        }
+    }
+
+    private fun <T> background(work: () -> T): T = Executors.newSingleThreadExecutor().submit(work).get()
+
+    private fun settle(ms: Long = 1500) {
+        val end = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < end) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(20)
+        }
+    }
+
+    private fun <T : Activity> open(type: Class<T>, intent: Intent = Intent(app, type)): T {
+        val controller = Robolectric.buildActivity(type, intent)
+        controllers.add(controller)
+        controller.setup()
+        settle()
+        return controller.get()
+    }
+
+    private fun shoot(activity: Activity, name: String) {
+        val view = activity.window.decorView
+        finishAnimations(view)
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bitmap))
+        val out = File(System.getProperty("java.io.tmpdir"), "shots").apply { mkdirs() }
+        File(out, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 90, it) }
+    }
+
+    private fun finishAnimations(view: View) {
+        view.clearAnimation()
+        (view as? ViewGroup)?.layoutAnimation = null
+        if (view is ViewGroup) (0 until view.childCount).forEach { finishAnimations(view.getChildAt(it)) }
+    }
+
+    private fun path(name: String) = File(dcim, name).path
+
+    private fun <T : View> find(root: View, type: Class<T>, match: (T) -> Boolean): T? {
+        if (type.isInstance(root) && match(type.cast(root)!!)) return type.cast(root)
+        return (root as? ViewGroup)?.let { group -> (0 until group.childCount).firstNotNullOfOrNull { find(group.getChildAt(it), type, match) } }
+    }
+
+    private fun texts(root: View): List<String> = when {
+        !root.isShown -> emptyList()
+        root is TextView -> listOf(root.text.toString())
+        root is ViewGroup -> (0 until root.childCount).flatMap { texts(root.getChildAt(it)) }
+        else -> emptyList()
+    }
+
+    private fun makeStoryAndTags() = background {
+        val keys = Extras.index(app, listOf(path("rynek_02.png"), path("rynek_01.png"), path("Ninja/dach.png")))
+        Extras.saveStory(app, null, "Wyprawa", listOf("rynek_02.png", "rynek_01.png", "Ninja/dach.png").map { keys.getValue(path(it)) })
+        Extras.changeTags(app, listOf(path("Samuraje/zbroja 1.png")), setOf("samurai", "sword", "hood"), emptySet())
+        Extras.changeTags(app, listOf(path("Samuraje/zbroja 2.png")), setOf("samurai", "hat"), emptySet())
+        Extras.changeTags(app, listOf(path("Ninja/dach.png")), setOf("ninja", "sword"), emptySet())
+    }
+
+    @Test
+    fun appOpensTheOnlyFolderByItself() {
+        val main = open(MainActivity::class.java)
+        settle(2500)
+        val next = shadowOf(main).nextStartedActivity
+        assertNotNull("nothing opened", next)
+        assertEquals(MediaActivity::class.java.name, next.component!!.className)
+        assertEquals(dcim.path, next.getStringExtra(DIRECTORY))
+        assertTrue(next.getBooleanExtra(IS_START_FOLDER, false))
+        shoot(main, "main")
+    }
+
+    @Test
+    fun severalFoldersStayOnTheMainScreen() {
+        picture("Download/inne.png", 9, 500, 500)
+        background { fillGalleryCache() }
+        val main = open(MainActivity::class.java)
+        settle(2500)
+        assertEquals(null, shadowOf(main).nextStartedActivity)
+        val shown = texts(main.findViewById(R.id.directories_grid))
+        assertTrue("$shown", shown.any { it.startsWith("DCIM") } && shown.any { it.startsWith("Download") } && shown.none { it.startsWith("Ninja") })
+        shoot(main, "main_two")
+    }
+
+    @Test
+    fun folderShowsSubfoldersAndPhotosTogether() {
+        val screen = open(MediaActivity::class.java, Intent(app, MediaActivity::class.java).putExtra(DIRECTORY, dcim.path).putExtra(SKIP_AUTHENTICATION, true))
+        settle(2500)
+        val grid = screen.findViewById<RecyclerView>(R.id.media_grid)
+        assertEquals("2 folders, a title and 2 photos", 5, grid.adapter!!.itemCount)
+        val shown = texts(grid)
+        assertTrue("$shown", "Ninja" in shown && "Samuraje" in shown)
+        shoot(screen, "folder")
+        find(grid, TextView::class.java) { it.text == "Ninja" }!!.let { (it.parent.parent as View).performClick() }
+        settle()
+        val next = shadowOf(screen).nextStartedActivity
+        assertEquals(path("Ninja"), next.getStringExtra(DIRECTORY))
+    }
+
+    @Test
+    fun storyKeepsTheOrderInWhichPhotosWereTapped() {
+        val screen = open(MediaActivity::class.java, Intent(app, MediaActivity::class.java).putExtra(DIRECTORY, path("Samuraje")).putExtra(SKIP_AUTHENTICATION, true))
+        settle(2500)
+        val grid = screen.findViewById<RecyclerView>(R.id.media_grid)
+        val adapter = grid.adapter as org.fossify.gallery.adapters.MediaAdapter
+        val order = listOf(2, 0, 3)
+        order.forEachIndexed { i, at ->
+            val holder = grid.findViewHolderForAdapterPosition(at)!!.itemView
+            if (i == 0) holder.performLongClick() else holder.performClick()
+            settle(300)
+        }
+        shoot(screen, "selection")
+        val expected = order.map { (adapter.media[it] as Medium).path }
+        adapter.actionItemPressed(R.id.cab_create_story)
+        settle()
+        val next = shadowOf(screen).nextStartedActivity
+        assertEquals(StoryEditActivity::class.java.name, next.component!!.className)
+        assertEquals(expected, next.getStringArrayListExtra("paths"))
+    }
+
+    @Test
+    fun folderOrderIsSavedRightAfterDropping() {
+        picture("Download/inne.png", 9, 500, 500)
+        picture("Pictures/obraz.png", 8, 500, 500)
+        background { fillGalleryCache() }
+        val main = open(MainActivity::class.java)
+        settle(2500)
+        val grid = main.findViewById<RecyclerView>(R.id.directories_grid)
+        val adapter = grid.adapter as org.fossify.gallery.adapters.DirectoryAdapter
+        val before = adapter.dirs.map { it.name }
+        assertEquals(3, before.size)
+        grid.findViewHolderForAdapterPosition(0)!!.itemView.performLongClick()
+        settle(300)
+        adapter.actionItemPressed(R.id.cab_change_order)
+        adapter.onRowMoved(0, 2)
+        adapter.onRowClear(null)
+        // the app is closed here without leaving the arranging mode
+        val again = open(MainActivity::class.java)
+        settle(2500)
+        val after = (again.findViewById<RecyclerView>(R.id.directories_grid).adapter as org.fossify.gallery.adapters.DirectoryAdapter).dirs.map { it.name }
+        assertEquals(listOf(before[1], before[2], before[0]), after)
+    }
+
+    @Test
+    fun drawnStoryPlaysInOrder() {
+        makeStoryAndTags()
+        val screen = open(RandomActivity::class.java, Intent(app, RandomActivity::class.java).putExtra(SCOPE_FOLDER, dcim.path))
+        val pager = screen.findViewById<ViewPager>(R.id.random_pager)
+        val title = screen.findViewById<TextView>(R.id.random_title)
+        val seen = ArrayList<String>()
+        repeat(12) {
+            seen.add(title.text.toString())
+            if (title.text.startsWith("Wyprawa  2")) shoot(screen, "random_story")
+            pager.setCurrentItem(pager.currentItem + 1, false)
+            settle(150)
+        }
+        val at = seen.indexOf("Wyprawa  1/3")
+        assertTrue("$seen", at >= 0 && at + 2 < seen.size)
+        assertEquals(listOf("Wyprawa  1/3", "Wyprawa  2/3", "Wyprawa  3/3"), seen.subList(at, at + 3))
+        // 5 photos outside the story + 1 story = the first 8 pages
+        assertEquals(1, seen.take(8).count { it == "Wyprawa  1/3" })
+    }
+
+    @Test
+    fun storyCanBeSkipped() {
+        makeStoryAndTags()
+        val screen = open(RandomActivity::class.java, Intent(app, RandomActivity::class.java).putExtra(SCOPE_FOLDER, dcim.path))
+        val pager = screen.findViewById<ViewPager>(R.id.random_pager)
+        val title = screen.findViewById<TextView>(R.id.random_title)
+        repeat(10) {
+            if (title.text.toString() == "Wyprawa  1/3") {
+                screen.findViewById<View>(R.id.random_skip).performClick()
+                settle(150)
+                assertTrue(title.text.toString(), !title.text.startsWith("Wyprawa"))
+                return
+            }
+            pager.setCurrentItem(pager.currentItem + 1, false)
+            settle(150)
+        }
+        throw AssertionError("story was never drawn")
+    }
+
+    @Test
+    fun storyEditorSavesTheOrder() {
+        val paths = arrayListOf(path("Samuraje/zbroja 10.png"), path("Samuraje/zbroja 2.png"), path("Samuraje/zbroja 1.png"))
+        val screen = open(StoryEditActivity::class.java, Intent(app, StoryEditActivity::class.java).putStringArrayListExtra("paths", paths))
+        screen.findViewById<TextView>(R.id.story_name).text = "Bitwa"
+        shoot(screen, "story_edit")
+        val order = {
+            background {
+                val dao = Extras.dao(app)
+                val pathByKey = dao.allKeys().associate { it.ckey to it.path }
+                dao.allStoryItems().map { pathByKey[it.ckey] }
+            }
+        }
+        screen.findViewById<View>(R.id.extras_button).performClick()
+        settle()
+        assertEquals(paths, order())
+        assertEquals("Bitwa", background { Extras.dao(app).allStories().single().name })
+
+        val again = open(StoryEditActivity::class.java, Intent(app, StoryEditActivity::class.java).putExtra("story_id", background { Extras.dao(app).allStories().single().id }))
+        assertEquals("Bitwa", again.findViewById<TextView>(R.id.story_name).text.toString())
+        shadowOf(again)
+        val toolbar = again.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.extras_toolbar)
+        toolbar.menu.performIdentifierAction(R.id.sort_by_name, 0)
+        again.findViewById<View>(R.id.extras_button).performClick()
+        settle()
+        assertEquals(paths.reversed(), order())
+        shoot(open(StoriesActivity::class.java), "stories")
+    }
+
+    @Test
+    fun tagFilterFindsPhotosAcrossFolders() {
+        makeStoryAndTags()
+        val screen = open(TagsActivity::class.java)
+        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
+        assertEquals(3, list.adapter!!.itemCount)
+        val chip = { name: String -> find(screen.window.decorView, com.google.android.material.chip.Chip::class.java) { it.text.contains(name) }!! }
+        chip("sword").performClick()
+        settle(300)
+        assertEquals(2, list.adapter!!.itemCount)
+        chip("samurai").performClick()
+        chip("samurai").performClick()
+        settle(300)
+        assertEquals("sword without samurai", 1, list.adapter!!.itemCount)
+        shoot(screen, "tags")
+    }
+
+    @Test
+    fun duplicatesAreListedAndOneStays() {
+        val screen = open(DuplicatesActivity::class.java)
+        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
+        assertEquals(3, list.adapter!!.itemCount)
+        assertTrue(screen.findViewById<TextView>(R.id.extras_button).text.contains("1"))
+        shoot(screen, "duplicates")
+        // the unchecked original cannot be checked as well
+        find(list, View::class.java) { it.id == R.id.duplicate_holder }!!.performClick()
+        settle(200)
+        assertTrue(screen.findViewById<TextView>(R.id.extras_button).text.toString(), screen.findViewById<TextView>(R.id.extras_button).text.contains("1"))
+    }
+
+    @Test
+    fun feedShowsPhotosStoriesAndRemembersHearts() {
+        makeStoryAndTags()
+        val screen = open(FeedActivity::class.java)
+        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
+        settle(1500)
+        assertEquals("4 single photos, the copy and the story", 6, list.adapter!!.itemCount)
+        shoot(screen, "feed")
+        find(list, View::class.java) { it.id == R.id.feed_like }!!.performClick()
+        settle()
+        assertEquals(1, background { Extras.dao(app).allReactions().size })
+        assertEquals(1, background { app.mediaDB.getFavorites().size })
+        find(list, View::class.java) { it.id == R.id.feed_less }!!.performClick()
+        settle()
+        assertEquals(5, list.adapter!!.itemCount)
+        assertEquals(0, background { app.mediaDB.getFavorites().size })
+    }
+
+    @Test
+    fun tagsAndHeartsFollowAMovedFileAndSurviveTheTripToAnotherPhone() = background {
+        val old = path("Samuraje/zbroja 1.png")
+        Extras.changeTags(app, listOf(old), setOf("samurai"), emptySet())
+        app.updateFavorite(old, true)
+        val moved = path("Ninja/moved.png")
+        File(old).renameTo(File(moved))
+        app.mediaDB.deleteMediumPath(old)
+        app.favoritesDB.deleteFavoritePath(old)
+        fillGalleryCache()
+        Extras.refresh(app)
+        assertEquals(listOf("samurai"), Extras.tagsOf(app, listOf(moved))[moved]!!.map { it.tag })
+        assertTrue(app.mediaDB.getFavorites().any { it.path == moved })
+
+        val key = Extras.dao(app).keyFor(moved)!!.ckey
+        Extras.saveStory(app, null, "Zażółć \"gęślą\"", listOf(key, Extras.index(app, listOf(path("rynek_01.png"))).values.first()))
+        val json = Extras.exportJson(app)
+        ExtrasDatabase.get(app).clearAllTables()
+        val result = Extras.importJson(app, json)
+        assertEquals(1, result.stories)
+        assertEquals("Zażółć \"gęślą\"", Extras.dao(app).allStories().single().name)
+        assertEquals(1, Extras.dao(app).allTags().size)
+        assertEquals(json, Extras.exportJson(app))
+        assertTrue(runCatching { Extras.importJson(app, "{}") }.isFailure)
+        assertEquals(1, Extras.dao(app).allStories().size)
+    }
+
+    @Test
+    fun editedPhotoKeepsItsTags() = background {
+        val file = path("rynek_01.png")
+        Extras.changeTags(app, listOf(file), setOf("city"), emptySet())
+        picture("DCIM/rynek_01.png", 88, 400, 400)
+        File(file).setLastModified(1_800_000_000_000)
+        assertEquals(listOf("city"), Extras.tagsOf(app, listOf(file))[file]!!.map { it.tag })
+    }
+}

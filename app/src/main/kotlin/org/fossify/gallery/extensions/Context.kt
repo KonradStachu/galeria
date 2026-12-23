@@ -80,6 +80,8 @@ import org.fossify.commons.views.MySquareImageView
 import org.fossify.gallery.R
 import org.fossify.gallery.asynctasks.GetMediaAsynctask
 import org.fossify.gallery.databases.GalleryDatabase
+import org.fossify.gallery.extras.Extras
+import org.fossify.gallery.extras.FolderTree
 import org.fossify.gallery.helpers.Config
 import org.fossify.gallery.helpers.GROUP_BY_DATE_TAKEN_DAILY
 import org.fossify.gallery.helpers.GROUP_BY_DATE_TAKEN_MONTHLY
@@ -263,228 +265,43 @@ fun Context.getDirsToShow(
     currentPathPrefix: String
 ): ArrayList<Directory> {
     return if (config.groupDirectSubfolders) {
-        dirs.forEach {
-            it.subfoldersCount = 0
-            it.subfoldersMediaCount = it.mediaCnt
-        }
-
-        val filledDirs = fillWithSharedDirectParents(dirs)
-        val parentDirs = getDirectParentSubfolders(filledDirs, currentPathPrefix)
-        updateSubfolderCounts(filledDirs, parentDirs)
-
-        // show the current folder as an available option too, not just subfolders
-        if (currentPathPrefix.isNotEmpty()) {
-            val currentFolder = allDirs.firstOrNull {
-                parentDirs.firstOrNull {
-                    it.path.equals(currentPathPrefix, true)
-                } == null && it.path.equals(currentPathPrefix, true)
-            }
-
-            currentFolder?.apply {
-                subfoldersCount = 1
-                parentDirs.add(this)
-            }
-        }
-
-        getSortedDirectories(parentDirs)
+        val roots = listOf(internalStoragePath, sdCardPath, config.OTGPath).filter { it.isNotEmpty() }
+        getSortedDirectories(FolderTree.level(dirs, currentPathPrefix, roots, ::createParentDirectory))
     } else {
         dirs.forEach { it.subfoldersMediaCount = it.mediaCnt }
         dirs
     }
 }
 
-private fun Context.addParentWithoutMediaFiles(into: ArrayList<Directory>, path: String): Boolean {
-    val isSortingAscending = config.sorting.isSortingAscending()
-    val subDirs = into.filter { File(it.path).parent.equals(path, true) } as ArrayList<Directory>
-    val newDirId = max(1000L, into.maxOf { it.id ?: 0L })
-    if (subDirs.isNotEmpty()) {
-        val lastModified = if (isSortingAscending) {
-            subDirs.minByOrNull { it.modified }?.modified
-        } else {
-            subDirs.maxByOrNull { it.modified }?.modified
-        } ?: 0
-
-        val dateTaken = if (isSortingAscending) {
-            subDirs.minByOrNull { it.taken }?.taken
-        } else {
-            subDirs.maxByOrNull { it.taken }?.taken
-        } ?: 0
-
-        var mediaTypes = 0
-        subDirs.forEach {
-            mediaTypes = mediaTypes or it.types
+/** A tile for a folder that has no media of its own, only subfolders. */
+private fun Context.createParentDirectory(path: String, members: List<Directory>): Directory {
+    val sorting = config.directorySorting
+    val ascending = sorting.isSortingAscending()
+    val modified = members.map { it.modified }.let { if (ascending) it.min() else it.max() }
+    val taken = members.map { it.taken }.let { if (ascending) it.min() else it.max() }
+    val size = members.sumOf { it.size }
+    val count = members.sumOf { it.mediaCnt }
+    val name = getFolderNameFromPath(path)
+    return Directory(
+        id = null,
+        path = path,
+        tmb = members.first().tmb,
+        name = name,
+        mediaCnt = count,
+        modified = modified,
+        taken = taken,
+        size = size,
+        location = getPathLocation(path),
+        types = members.fold(0) { types, dir -> types or dir.types },
+        sortValue = when {
+            sorting and SORT_BY_PATH != 0 -> path
+            sorting and SORT_BY_SIZE != 0 -> size.toString()
+            sorting and SORT_BY_COUNT != 0 -> count.toString()
+            sorting and SORT_BY_DATE_MODIFIED != 0 -> modified.toString()
+            sorting and SORT_BY_DATE_TAKEN != 0 -> taken.toString()
+            else -> name
         }
-
-        val directory = Directory(
-            id = newDirId + 1,
-            path = path,
-            tmb = subDirs.first().tmb,
-            name = getFolderNameFromPath(path),
-            mediaCnt = subDirs.sumOf { it.mediaCnt },
-            modified = lastModified,
-            taken = dateTaken,
-            size = subDirs.sumByLong { it.size },
-            location = getPathLocation(path),
-            types = mediaTypes,
-            sortValue = ""
-        )
-
-        directory.containsMediaFilesDirectly = false
-        into.add(directory)
-        return true
-    }
-    return false
-}
-
-fun Context.fillWithSharedDirectParents(dirs: ArrayList<Directory>): ArrayList<Directory> {
-    val allDirs = ArrayList<Directory>(dirs)
-    val childCounts = mutableMapOf<String, Int>()
-    for (dir in dirs) {
-        File(dir.path).parent?.let {
-            val current = childCounts[it] ?: 0
-            childCounts.put(it, current + 1)
-        }
-    }
-
-    childCounts
-        .filter { dir -> dir.value > 1 && dirs.none { it.path.equals(dir.key, true) } }
-        .toList()
-        .sortedByDescending { it.first.length }
-        .forEach { (parent, _) ->
-            addParentWithoutMediaFiles(allDirs, parent)
-        }
-    return allDirs
-}
-
-fun Context.getDirectParentSubfolders(
-    dirs: ArrayList<Directory>,
-    currentPathPrefix: String
-): ArrayList<Directory> {
-    val folders = dirs.map { it.path }.sorted().toMutableSet() as HashSet<String>
-    val currentPaths = LinkedHashSet<String>()
-    val foldersWithoutMediaFiles = ArrayList<String>()
-
-    for (path in folders) {
-        if (path == RECYCLE_BIN || path == FAVORITES) {
-            continue
-        }
-
-        if (currentPathPrefix.isNotEmpty()) {
-            if (!path.startsWith(currentPathPrefix, true)) {
-                continue
-            }
-
-            if (!File(path).parent.equals(currentPathPrefix, true)) {
-                continue
-            }
-        }
-
-        if (
-            currentPathPrefix.isNotEmpty() &&
-            path.equals(currentPathPrefix, true)
-            || File(path).parent.equals(currentPathPrefix, true)
-        ) {
-            currentPaths.add(path)
-        } else if (
-            folders.any {
-                !it.equals(path, true) && (File(path).parent.equals(it, true)
-                        || File(it).parent.equals(File(path).parent, true))
-            }
-        ) {
-            // if we have folders like
-            // /storage/emulated/0/Pictures/Images and
-            // /storage/emulated/0/Pictures/Screenshots,
-            // but /storage/emulated/0/Pictures is empty, still Pictures with the first folders thumbnails and proper other info
-            val parent = File(path).parent
-            if (
-                parent != null
-                && !folders.contains(parent)
-                && dirs.none { it.path.equals(parent, true) }
-            ) {
-                currentPaths.add(parent)
-                if (addParentWithoutMediaFiles(dirs, parent)) {
-                    foldersWithoutMediaFiles.add(parent)
-                }
-            }
-        } else {
-            currentPaths.add(path)
-        }
-    }
-
-    var areDirectSubfoldersAvailable = false
-    currentPaths.forEach {
-        val path = it
-        currentPaths.forEach {
-            if (
-                !foldersWithoutMediaFiles.contains(it)
-                && !it.equals(path, true)
-                && File(it).parent?.equals(path, true) == true
-            ) {
-                areDirectSubfoldersAvailable = true
-            }
-        }
-    }
-
-    if (currentPathPrefix.isEmpty() && folders.contains(RECYCLE_BIN)) {
-        currentPaths.add(RECYCLE_BIN)
-    }
-
-    if (currentPathPrefix.isEmpty() && folders.contains(FAVORITES)) {
-        currentPaths.add(FAVORITES)
-    }
-
-    if (folders.size == currentPaths.size) {
-        return dirs.filter { currentPaths.contains(it.path) } as ArrayList<Directory>
-    }
-
-    folders.clear()
-    folders.addAll(currentPaths)
-
-    val dirsToShow = dirs.filter { folders.contains(it.path) } as ArrayList<Directory>
-    return if (areDirectSubfoldersAvailable) {
-        getDirectParentSubfolders(dirsToShow, currentPathPrefix)
-    } else {
-        dirsToShow
-    }
-}
-
-fun Context.updateSubfolderCounts(
-    children: ArrayList<Directory>,
-    parentDirs: ArrayList<Directory>
-) {
-    for (child in children) {
-        var longestSharedPath = ""
-        for (parentDir in parentDirs) {
-            if (parentDir.path == child.path) {
-                longestSharedPath = child.path
-                continue
-            }
-
-            if (
-                child.path.startsWith(parentDir.path, true)
-                && parentDir.path.length > longestSharedPath.length
-            ) {
-                longestSharedPath = parentDir.path
-            }
-        }
-
-        // make sure we count only the proper direct subfolders, grouped the same way as on the main screen
-        parentDirs.firstOrNull { it.path == longestSharedPath }?.apply {
-            if (
-                path.equals(child.path, true)
-                || path.equals(File(child.path).parent, true)
-                || children.any { it.path.equals(File(child.path).parent, true) }
-            ) {
-                if (child.containsMediaFilesDirectly) {
-                    subfoldersCount++
-                }
-
-                if (path != child.path) {
-                    subfoldersMediaCount += child.mediaCnt
-                }
-            }
-        }
-    }
+    )
 }
 
 fun Context.getNoMediaFolders(callback: (folders: ArrayList<String>) -> Unit) {
@@ -1081,6 +898,7 @@ fun Context.updateFavorite(path: String, isFavorite: Boolean) {
         } else {
             favoritesDB.deleteFavoritePath(path)
         }
+        Extras.rememberReaction(this, path, if (isFavorite) 1 else 0)
     } catch (e: Exception) {
         toast(org.fossify.commons.R.string.unknown_error_occurred)
     }

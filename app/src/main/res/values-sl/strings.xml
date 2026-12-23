@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_launcher_name">Galerija</string>
+    <string name="app_launcher_name">Galeria+</string>
     <string name="edit">Uredi</string>
     <string name="open_camera">Zaženi fotoaparat</string>
     <string name="hidden">(skrito)</string>

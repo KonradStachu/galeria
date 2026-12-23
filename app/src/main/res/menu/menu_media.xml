@@ -4,6 +4,27 @@
     xmlns:tools="http://schemas.android.com/tools"
     tools:ignore="AppCompatResource">
     <item
+        android:id="@+id/shuffle"
+        android:icon="@drawable/ic_shuffle_vector"
+        android:title="@string/shuffle_photos"
+        app:showAsAction="always" />
+    <item
+        android:id="@+id/tags"
+        android:title="@string/tags_filter"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/duplicates"
+        android:title="@string/duplicates"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/arrange_folders"
+        android:title="@string/arrange_folders"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/all_folders"
+        android:title="@string/all_folders"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/toggle_filename"
         android:icon="@drawable/ic_label_vector"
         android:title="@string/toggle_filename"

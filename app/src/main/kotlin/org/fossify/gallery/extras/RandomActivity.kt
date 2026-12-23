@@ -1,0 +1,325 @@
+package org.fossify.gallery.extras
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.LinearLayout
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.viewpager.widget.PagerAdapter
+import androidx.viewpager.widget.ViewPager
+import com.alexvasilkov.gestures.GestureController
+import com.alexvasilkov.gestures.GestureImageView
+import com.bumptech.glide.Glide
+import com.bumptech.glide.load.resource.bitmap.DownsampleStrategy
+import org.fossify.commons.dialogs.RadioGroupDialog
+import org.fossify.commons.extensions.applyColorFilter
+import org.fossify.commons.extensions.beVisibleIf
+import org.fossify.commons.extensions.getFilenameFromPath
+import org.fossify.commons.extensions.getParentPath
+import org.fossify.commons.extensions.toast
+import org.fossify.commons.extensions.viewBinding
+import org.fossify.commons.helpers.ensureBackgroundThread
+import org.fossify.commons.models.RadioItem
+import org.fossify.gallery.R
+import org.fossify.gallery.activities.SimpleActivity
+import org.fossify.gallery.databinding.ActivityRandomBinding
+import org.fossify.gallery.extensions.config
+import java.io.File
+
+/** Full screen viewer. Draws photos without repeats and plays a drawn story from its first photo to the last. */
+class RandomActivity : SimpleActivity() {
+    private class Page(val path: String, val unit: PlayUnit, val index: Int, val round: Int)
+
+    private val binding by viewBinding(ActivityRandomBinding::inflate)
+    private val pages = ArrayList<Page>()
+    private val pagesAdapter = PhotoPages()
+    private val timer = Handler(Looper.getMainLooper())
+    private var bag: RandomBag? = null
+    private var round = 0
+    private var isPlaying = false
+    private var shownAt = 0L
+    private var shownPath: String? = null
+    private var liked = false
+    private var isStarted = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(binding.root)
+        setupEdgeToEdge(padTopSystem = listOf(binding.randomTop), padBottomSystem = listOf(binding.randomBottom))
+        WindowCompat.getInsetsController(window, binding.root).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
+        }
+        listOf(binding.randomBack, binding.randomAuto, binding.randomLike, binding.randomTags, binding.randomStory)
+            .forEach { it.applyColorFilter(Color.WHITE) }
+
+        binding.randomPager.adapter = pagesAdapter
+        binding.randomPager.addOnPageChangeListener(object : ViewPager.SimpleOnPageChangeListener() {
+            override fun onPageSelected(position: Int) = pageShown(position)
+        })
+        binding.randomBack.setOnClickListener { finish() }
+        binding.randomSkip.setOnClickListener { skipStory() }
+        binding.randomAuto.setOnClickListener { setPlaying(!isPlaying) }
+        binding.randomAuto.setOnLongClickListener { chooseSeconds(); true }
+        binding.randomLike.setOnClickListener { toggleLike() }
+        binding.randomTags.setOnClickListener { current()?.let { page -> pause(); TagsDialog(this, listOf(page.path)) {} } }
+        binding.randomStory.setOnClickListener { current()?.let { page -> pause(); StoryEditActivity.startWithPhotos(this, listOf(page.path)) } }
+
+        val folder = intent.getStringExtra(SCOPE_FOLDER)
+        val storyId = intent.getStringExtra(STORY_ID)
+        val paths = intent.getStringArrayListExtra(PATHS)
+        load({
+            when {
+                storyId != null -> {
+                    val media = Extras.visibleMedia(this)
+                    val keys = Extras.index(this, media.map { it.path })
+                    Extras.stories(this, media, keys).filter { it.story.id == storyId }
+                        .map { PlayUnit("s:$storyId", it.story.name, it.paths) }
+                }
+
+                paths != null -> {
+                    Extras.index(this, paths)
+                    paths.map { PlayUnit("p:$it", null, listOf(it)) }
+                }
+
+                else -> Extras.playUnits(this, folder.orEmpty())
+            }
+        }) { units -> begin(units.filter { it.paths.isNotEmpty() }, isRandom = storyId == null && (paths == null || intent.getBooleanExtra(SHUFFLE, false))) }
+    }
+
+    private fun begin(units: List<PlayUnit>, isRandom: Boolean) {
+        if (units.isEmpty()) {
+            toast(R.string.nothing_to_shuffle)
+            finish()
+            return
+        }
+
+        if (isRandom) {
+            bag = RandomBag(units)
+            fill()
+        } else {
+            units.forEach(::append)
+        }
+        isStarted = true
+        pagesAdapter.notifyDataSetChanged()
+        val start = intent.getIntExtra(START_AT, 0).coerceIn(0, pages.lastIndex)
+        binding.randomPager.setCurrentItem(start, false)
+        pageShown(start)
+    }
+
+    private fun append(unit: PlayUnit) {
+        round++
+        unit.paths.forEachIndexed { index, path -> pages.add(Page(path, unit, index, round)) }
+    }
+
+    /** Keeps at least a few pages ready so swiping never hits the end. */
+    private fun fill() {
+        val source = bag ?: return
+        val before = pages.size
+        while (pages.size < binding.randomPager.currentItem + 4) append(source.next() ?: break)
+        if (pages.size != before) pagesAdapter.notifyDataSetChanged()
+    }
+
+    private fun current() = pages.getOrNull(binding.randomPager.currentItem)
+
+    private fun pageShown(position: Int) {
+        val page = pages.getOrNull(position) ?: return
+        logCurrent()
+        shownPath = page.path
+        shownAt = SystemClock.elapsedRealtime()
+        binding.root.post { if (!isDestroyed) fill() }
+
+        val unit = page.unit
+        binding.randomTitle.text = if (unit.isStory) {
+            "${unit.title}  ${page.index + 1}/${unit.paths.size}"
+        } else {
+            page.path.getParentPath().getFilenameFromPath()
+        }
+        binding.randomSkip.beVisibleIf(unit.isStory && bag != null)
+        binding.randomProgress.beVisibleIf(unit.isStory)
+        binding.randomProgress.removeAllViews()
+        if (unit.isStory) {
+            val gap = if (unit.paths.size > 40) 0 else (2 * resources.displayMetrics.density).toInt()
+            unit.paths.indices.forEach { i ->
+                binding.randomProgress.addView(View(this).apply {
+                    setBackgroundColor(if (i <= page.index) Color.WHITE else 0x55FFFFFF)
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { marginEnd = gap })
+            }
+        }
+
+        load({ Extras.reactionOf(this, page.path) == 1 }) { if (current()?.path == page.path) showLiked(it) }
+        schedule()
+    }
+
+    private fun skipStory() {
+        val round = current()?.round ?: return
+        var next = pages.indexOfFirst { it.round > round }
+        if (next == -1) {
+            append(bag?.next() ?: return)
+            pagesAdapter.notifyDataSetChanged()
+            next = pages.indexOfFirst { it.round > round }
+        }
+        binding.randomPager.setCurrentItem(next, false)
+    }
+
+    private fun showLiked(value: Boolean) {
+        liked = value
+        binding.randomLike.setImageResource(if (value) R.drawable.ic_heart_filled_vector else R.drawable.ic_heart_outline_vector)
+        binding.randomLike.applyColorFilter(if (value) LIKED_COLOR else Color.WHITE)
+    }
+
+    private fun toggleLike() {
+        val path = current()?.path ?: return
+        val value = !liked
+        showLiked(value)
+        load({ Extras.setReaction(this, path, if (value) 1 else 0) }) {}
+    }
+
+    private fun setPlaying(value: Boolean) {
+        isPlaying = value
+        binding.randomAuto.setImageResource(if (value) R.drawable.ic_pause_plain_vector else R.drawable.ic_play_vector)
+        if (value) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            toast(getString(R.string.auto_play_seconds, config.slideshowSeconds))
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        schedule()
+    }
+
+    private fun pause() {
+        if (isPlaying) setPlaying(false)
+    }
+
+    private fun chooseSeconds() {
+        val items = ArrayList(listOf(2, 3, 5, 8, 15, 30).map { RadioItem(it, getString(R.string.auto_play_seconds, it)) })
+        RadioGroupDialog(this, items, config.slideshowSeconds) {
+            config.slideshowSeconds = it as Int
+            setPlaying(true)
+        }
+    }
+
+    private fun schedule() {
+        timer.removeCallbacksAndMessages(null)
+        if (isPlaying) timer.postDelayed(::next, config.slideshowSeconds * 1000L)
+    }
+
+    private fun next() {
+        val position = binding.randomPager.currentItem + 1
+        if (position < pages.size) {
+            binding.randomPager.setCurrentItem(position, true)
+        } else if (isStarted && bag == null) {
+            finish()
+        }
+    }
+
+    private fun previous() {
+        val position = binding.randomPager.currentItem - 1
+        if (position >= 0) binding.randomPager.setCurrentItem(position, true)
+    }
+
+    private fun logCurrent() {
+        val path = shownPath ?: return
+        val time = SystemClock.elapsedRealtime() - shownAt
+        shownPath = null
+        val app = applicationContext
+        ensureBackgroundThread {
+            try {
+                Extras.logView(app, path, time)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        logCurrent()
+        timer.removeCallbacksAndMessages(null)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (isStarted) {
+            shownPath = current()?.path
+            shownAt = SystemClock.elapsedRealtime()
+            schedule()
+        }
+    }
+
+    private inner class PhotoPages : PagerAdapter() {
+        override fun getCount() = pages.size
+
+        override fun isViewFromObject(view: View, item: Any) = view === item
+
+        override fun instantiateItem(container: ViewGroup, position: Int): Any {
+            val view = GestureImageView(container.context)
+            view.controller.settings.maxZoom = 4f
+            view.controller.setOnGesturesListener(object : GestureController.OnGestureListener {
+                override fun onSingleTapConfirmed(event: MotionEvent): Boolean {
+                    if (event.x < view.width * 0.3f) previous() else next()
+                    return true
+                }
+
+                // no automatic page turning while a finger is on the photo
+                override fun onDown(event: MotionEvent) = timer.removeCallbacksAndMessages(null)
+                override fun onUpOrCancel(event: MotionEvent) = schedule()
+                override fun onSingleTapUp(event: MotionEvent) = false
+                override fun onLongPress(event: MotionEvent) {}
+                override fun onDoubleTap(event: MotionEvent) = false
+            })
+            Glide.with(this@RandomActivity)
+                .load(File(pages[position].path))
+                .downsample(DownsampleStrategy.AT_MOST)
+                .override(MAX_SIDE)
+                .fitCenter()
+                .error(R.drawable.ic_vector_warning_colored)
+                .into(view)
+            container.addView(view, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            return view
+        }
+
+        override fun destroyItem(container: ViewGroup, position: Int, item: Any) {
+            if (!isDestroyed) Glide.with(this@RandomActivity).clear(item as View)
+            container.removeView(item as View)
+        }
+    }
+
+    companion object {
+        private const val STORY_ID = "story_id"
+        private const val PATHS = "paths"
+        private const val START_AT = "start_at"
+        private const val SHUFFLE = "shuffle"
+        private const val MAX_SIDE = 2560
+        const val LIKED_COLOR = 0xFFFF4D5E.toInt()
+
+        fun startRandom(context: Context, folder: String) =
+            context.startActivity(Intent(context, RandomActivity::class.java).putExtra(SCOPE_FOLDER, folder))
+
+        fun startStory(context: Context, id: String) =
+            context.startActivity(Intent(context, RandomActivity::class.java).putExtra(STORY_ID, id))
+
+        /** Android limits how much an intent can carry, so only a window around the tapped photo is passed. */
+        fun startList(context: Context, paths: List<String>, at: Int, shuffle: Boolean = false) {
+            val list = if (shuffle) paths.shuffled().take(LIMIT) else paths.drop((at - LIMIT / 2).coerceAtLeast(0)).take(LIMIT)
+            val start = if (shuffle) 0 else at - (at - LIMIT / 2).coerceAtLeast(0)
+            context.startActivity(
+                Intent(context, RandomActivity::class.java)
+                    .putStringArrayListExtra(PATHS, ArrayList(list))
+                    .putExtra(START_AT, start)
+                    .putExtra(SHUFFLE, shuffle)
+            )
+        }
+
+        private const val LIMIT = 1000
+    }
+}

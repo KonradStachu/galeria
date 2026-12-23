@@ -4,15 +4,41 @@
     xmlns:tools="http://schemas.android.com/tools"
     tools:ignore="AppCompatResource">
     <item
+        android:id="@+id/feed"
+        android:icon="@drawable/ic_feed_vector"
+        android:title="@string/feed"
+        app:showAsAction="always" />
+    <item
+        android:id="@+id/shuffle"
+        android:icon="@drawable/ic_shuffle_vector"
+        android:title="@string/shuffle_photos"
+        app:showAsAction="always" />
+    <item
+        android:id="@+id/stories"
+        android:title="@string/stories"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/tags"
+        android:title="@string/tags_filter"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/duplicates"
+        android:title="@string/duplicates"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/all_folders"
+        android:title="@string/all_folders"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/open_camera"
         android:icon="@drawable/ic_camera_vector"
         android:title="@string/open_camera"
-        app:showAsAction="always" />
+        app:showAsAction="never" />
     <item
         android:id="@+id/show_all"
         android:icon="@drawable/ic_files_vector"
         android:title="@string/show_all"
-        app:showAsAction="always" />
+        app:showAsAction="never" />
     <item
         android:id="@+id/sort"
         android:icon="@drawable/ic_sort_vector"
@@ -68,6 +94,10 @@
         android:icon="@drawable/ic_column_count_vector"
         android:title="@string/column_count"
         app:showAsAction="ifRoom" />
+    <item
+        android:id="@+id/extras_data"
+        android:title="@string/extras_data"
+        app:showAsAction="never" />
     <item
         android:id="@+id/settings"
         android:icon="@drawable/ic_settings_cog_vector"

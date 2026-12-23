@@ -78,6 +78,13 @@ import org.fossify.gallery.extensions.tryCopyMoveFilesTo
 import org.fossify.gallery.extensions.updateDBMediaPath
 import org.fossify.gallery.extensions.updateFavorite
 import org.fossify.gallery.extensions.updateFavoritePaths
+import android.widget.TextView
+import org.fossify.gallery.databinding.SubfolderItemGridBinding
+import org.fossify.gallery.databinding.SubfolderItemListBinding
+import org.fossify.gallery.extras.StoryEditActivity
+import org.fossify.gallery.extras.TagsDialog
+import org.fossify.gallery.models.Directory
+import org.fossify.gallery.models.ThumbnailFolder
 import org.fossify.gallery.helpers.PATH
 import org.fossify.gallery.helpers.RECYCLE_BIN
 import org.fossify.gallery.helpers.ROUNDED_CORNERS_BIG
@@ -108,6 +115,7 @@ class MediaAdapter(
     private val ITEM_SECTION = 0
     private val ITEM_MEDIUM_VIDEO_PORTRAIT = 1
     private val ITEM_MEDIUM_PHOTO = 2
+    private val ITEM_FOLDER = 3
 
     private val config = activity.config
     private val viewType = config.getFolderViewType(if (config.showAll) SHOW_ALL else path)
@@ -135,6 +143,12 @@ class MediaAdapter(
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
         val binding = if (viewType == ITEM_SECTION) {
             ThumbnailSectionBinding.inflate(layoutInflater, parent, false)
+        } else if (viewType == ITEM_FOLDER) {
+            if (isListViewType) {
+                SubfolderItemListBinding.inflate(layoutInflater, parent, false)
+            } else {
+                SubfolderItemGridBinding.inflate(layoutInflater, parent, false)
+            }
         } else {
             if (isListViewType) {
                 if (viewType == ITEM_MEDIUM_PHOTO) {
@@ -156,9 +170,11 @@ class MediaAdapter(
     override fun onBindViewHolder(holder: MyRecyclerViewAdapter.ViewHolder, position: Int) {
         val tmbItem = media.getOrNull(position) ?: return
         val allowLongPress = (!isAGetIntent || allowMultiplePicks) && tmbItem is Medium
-        holder.bindView(tmbItem, tmbItem is Medium, allowLongPress) { itemView, adapterPosition ->
+        holder.bindView(tmbItem, tmbItem is Medium || tmbItem is ThumbnailFolder, allowLongPress) { itemView, adapterPosition ->
             if (tmbItem is Medium) {
                 setupThumbnail(itemView, tmbItem)
+            } else if (tmbItem is ThumbnailFolder) {
+                setupFolder(itemView, tmbItem.directory)
             } else {
                 setupSection(itemView, tmbItem as ThumbnailSection)
             }
@@ -172,6 +188,7 @@ class MediaAdapter(
         val tmbItem = media[position]
         return when {
             tmbItem is ThumbnailSection -> ITEM_SECTION
+            tmbItem is ThumbnailFolder -> ITEM_FOLDER
             (tmbItem as Medium).isVideo() || tmbItem.isPortrait() -> ITEM_MEDIUM_VIDEO_PORTRAIT
             else -> ITEM_MEDIUM_PHOTO
         }
@@ -188,6 +205,8 @@ class MediaAdapter(
         val isInRecycleBin = selectedItems.firstOrNull()?.getIsInRecycleBin() == true
         menu.apply {
             findItem(R.id.cab_rename).isVisible = !isInRecycleBin
+            findItem(R.id.cab_create_story).isVisible = !isInRecycleBin && !isAGetIntent
+            findItem(R.id.cab_tags).isVisible = !isInRecycleBin && !isAGetIntent
             findItem(R.id.cab_add_to_favorites).isVisible = !isInRecycleBin
             findItem(R.id.cab_fix_date_taken).isVisible = !isInRecycleBin
             findItem(R.id.cab_move_to).isVisible = !isInRecycleBin
@@ -212,6 +231,8 @@ class MediaAdapter(
         when (id) {
             R.id.cab_confirm_selection -> confirmSelection()
             R.id.cab_properties -> showProperties()
+            R.id.cab_create_story -> createStory()
+            R.id.cab_tags -> editTags()
             R.id.cab_rename -> checkMediaManagementAndRename()
             R.id.cab_edit -> editFile()
             R.id.cab_hide -> toggleFileVisibility(true)
@@ -237,7 +258,7 @@ class MediaAdapter(
 
     override fun getSelectableItemCount() = media.filter { it is Medium }.size
 
-    override fun getIsItemSelectable(position: Int) = !isASectionTitle(position)
+    override fun getIsItemSelectable(position: Int) = media.getOrNull(position) is Medium
 
     override fun getItemSelectionKey(position: Int) = (media.getOrNull(position) as? Medium)?.path?.hashCode()
 
@@ -269,6 +290,39 @@ class MediaAdapter(
     private fun checkFavoriteBtnVisibility(menu: Menu, selectedItems: ArrayList<Medium>) {
         menu.findItem(R.id.cab_add_to_favorites).isVisible = selectedItems.none { it.getIsInRecycleBin() } && selectedItems.any { !it.isFavorite }
         menu.findItem(R.id.cab_remove_from_favorites).isVisible = selectedItems.none { it.getIsInRecycleBin() } && selectedItems.any { it.isFavorite }
+    }
+
+    // selected items are kept in the order they were tapped, which is the order of the story
+    private fun createStory() {
+        val paths = getSelectedItems().filter { it.isImage() || it.isGIF() }.map { it.path }
+        StoryEditActivity.startWithPhotos(activity, paths)
+        finishActMode()
+    }
+
+    private fun editTags() {
+        TagsDialog(activity, getSelectedPaths()) {
+            finishActMode()
+            listener?.refreshItems()
+        }
+    }
+
+    private fun setupFolder(view: View, directory: Directory) {
+        view.findViewById<TextView>(R.id.subfolder_name).text = directory.name
+        view.findViewById<TextView>(R.id.subfolder_count).text = directory.subfoldersMediaCount.toString()
+        if (isListViewType) {
+            view.findViewById<TextView>(R.id.subfolder_name).setTextColor(textColor)
+            view.findViewById<TextView>(R.id.subfolder_count).setTextColor(textColor)
+        }
+
+        val thumbnail = view.findViewById<ImageView>(R.id.medium_thumbnail)
+        if (config.isFolderProtected(directory.path)) {
+            Glide.with(activity).clear(thumbnail)
+            thumbnail.scaleType = ImageView.ScaleType.CENTER
+            thumbnail.setImageResource(org.fossify.commons.R.drawable.ic_lock_vector)
+        } else {
+            thumbnail.scaleType = ImageView.ScaleType.CENTER_CROP
+            Glide.with(activity).load(directory.tmb).signature(directory.getKey()).centerCrop().into(thumbnail)
+        }
     }
 
     private fun confirmSelection() {
@@ -774,7 +828,7 @@ class MediaAdapter(
             realIndex++
         }
 
-        return (media[realIndex] as? Medium)?.getBubbleText(sorting, activity, dateFormat, timeFormat) ?: ""
+        return (media.getOrNull(realIndex) as? Medium)?.getBubbleText(sorting, activity, dateFormat, timeFormat) ?: ""
     }
 
     private fun bindItem(view: View, medium: Medium): MediaItemBinding {

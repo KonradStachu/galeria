@@ -16,11 +16,21 @@
         android:title="@string/delete"
         app:showAsAction="always" />
     <item
+        android:id="@+id/cab_create_story"
+        android:icon="@drawable/ic_story_vector"
+        android:title="@string/create_story"
+        app:showAsAction="always" />
+    <item
+        android:id="@+id/cab_tags"
+        android:icon="@drawable/ic_tag_vector"
+        android:title="@string/tags"
+        app:showAsAction="always" />
+    <item
         android:id="@+id/cab_share"
         android:icon="@drawable/ic_share_vector"
-        android:showAsAction="always"
+        android:showAsAction="ifRoom"
         android:title="@string/share"
-        app:showAsAction="always" />
+        app:showAsAction="ifRoom" />
     <item
         android:id="@+id/cab_rotate"
         android:icon="@drawable/ic_rotate_right_vector"

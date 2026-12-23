@@ -1,0 +1,143 @@
+package org.fossify.gallery.extras
+
+import org.fossify.gallery.models.Directory
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import kotlin.random.Random
+
+class LogicTest {
+    @get:Rule
+    val temp = TemporaryFolder()
+
+    private val root = "/storage/emulated/0"
+
+    private fun dir(path: String, count: Int = 1) = Directory(null, path, "$path/a.jpg", path.substringAfterLast('/'), count, 0, 0, 0, 1, 1, "")
+
+    private fun level(prefix: String, vararg dirs: Directory) = FolderTree.level(dirs.toList(), prefix, listOf(root)) { path, members ->
+        dir(path, members.sumOf { it.mediaCnt })
+    }
+
+    @Test
+    fun folderInDcimIsShownInsideDcim() {
+        val dcim = dir("$root/DCIM", 5)
+        val ninja = dir("$root/DCIM/Ninja", 3)
+        val top = level("", dcim, ninja, dir("$root/Download", 2))
+        assertEquals(listOf("$root/DCIM", "$root/Download"), top.map { it.path })
+        assertEquals(8, top[0].subfoldersMediaCount)
+        assertEquals(2, top[0].subfoldersCount)
+        assertTrue(top[0].containsMediaFilesDirectly)
+        assertEquals(listOf("$root/DCIM", "$root/DCIM/Ninja"), level("$root/DCIM", dcim, ninja).map { it.path })
+    }
+
+    @Test
+    fun parentWithoutPhotosGetsATileAndLongEmptyPathsAreSkipped() {
+        val top = level("", dir("$root/Pictures/A"), dir("$root/Pictures/B/C/D"), dir("$root/Android/media/com.app/Media/Images"))
+        assertEquals(listOf("$root/Pictures", "$root/Android/media/com.app/Media/Images"), top.map { it.path })
+        assertEquals(false, top[0].containsMediaFilesDirectly)
+        assertEquals(listOf("$root/Pictures/A", "$root/Pictures/B/C/D"), level("$root/Pictures", dir("$root/Pictures/A"), dir("$root/Pictures/B/C/D")).map { it.path })
+    }
+
+    @Test
+    fun similarNamesAreNotMixedUp() {
+        val top = level("", dir("$root/DCIM"), dir("$root/DCIM2"), dir("$root/DCIM 3/x"))
+        assertEquals(3, top.size)
+        assertEquals(1, level("$root/DCIM", dir("$root/DCIM"), dir("$root/DCIM2")).size)
+    }
+
+    @Test
+    fun specialFoldersOnlyOnTheMainScreen() {
+        assertEquals(listOf("favorites", "$root/DCIM"), level("", dir("favorites"), dir("$root/DCIM")).map { it.path })
+        assertEquals(1, level("$root/DCIM", dir("favorites"), dir("$root/DCIM")).size)
+    }
+
+    @Test
+    fun orderOfOneLevelDoesNotEraseAnother() {
+        val main = FolderTree.mergeOrder(emptyList(), listOf("b", "a"))
+        val both = FolderTree.mergeOrder(main, listOf("a/2", "a/1"))
+        assertEquals(listOf("b", "a"), both.filter { !it.contains('/') })
+        val again = FolderTree.mergeOrder(both, listOf("a", "b"))
+        assertEquals(listOf("a/2", "a/1"), again.filter { it.contains('/') })
+        assertEquals(listOf("a", "b"), again.filter { !it.contains('/') })
+    }
+
+    private fun story(id: String, vararg paths: String) = ResolvedStory(Story(id, "Story $id", 0), paths.toList(), paths.toList())
+
+    @Test
+    fun storyIsDrawnWholeAndItsPhotosNotAlone() {
+        val units = buildUnits(listOf("1", "2", "3", "4"), listOf(story("s", "3", "1", "outside"), story("other", "elsewhere")))
+        assertEquals(listOf(listOf("3", "1", "outside"), listOf("2"), listOf("4")), units.map { it.paths })
+    }
+
+    @Test
+    fun nothingRepeatsBeforeEverythingWasShown() {
+        repeat(200) { seed ->
+            val bag = RandomBag(List(6) { PlayUnit("$it", null, listOf("$it")) }, Random(seed))
+            val drawn = List(18) { bag.next()!!.id }
+            drawn.chunked(6).forEach { assertEquals(6, it.toSet().size) }
+            drawn.zipWithNext().forEach { (a, b) -> assertNotEquals(a, b) }
+        }
+        assertNull(RandomBag(emptyList()).next())
+        val single = RandomBag(listOf(PlayUnit("x", null, listOf("x"))))
+        assertEquals(listOf("x", "x"), List(2) { single.next()!!.id })
+    }
+
+    @Test
+    fun feedPrefersLikedTopicsButShowsEverythingOnceAndHidesDisliked() {
+        val items = List(60) { i ->
+            val tag = if (i % 2 == 0) "sword" else "food"
+            FeedItem(PlayUnit("$i", null, listOf("$i")), "f${i % 5}", setOf(tag), liked = i % 2 == 0 && i < 16, disliked = i == 59)
+        }
+        var early = 0
+        repeat(40) { seed ->
+            val engine = FeedEngine(items, 0, Random(seed))
+            val order = generateSequence { engine.next() }.toList()
+            assertEquals(59, order.map { it.unit.id }.toSet().size)
+            assertTrue(order.none { it.disliked })
+            early += order.take(15).count { "sword" in it.tags }
+        }
+        val share = early / (40 * 15.0)
+        assertTrue("share $share", share > 0.6 && share < 0.95)
+    }
+
+    @Test
+    fun tagRules() {
+        assertEquals("red hood", cleanTag("  Red   Hood, "))
+        val tags = setOf("ninja", "sword")
+        assertTrue(matchesTags(tags, setOf("sword"), setOf("samurai")))
+        assertTrue(!matchesTags(tags, setOf("sword", "hood"), emptySet()))
+        assertTrue(!matchesTags(tags, setOf("sword"), setOf("ninja")))
+    }
+
+    private fun file(name: String, bytes: ByteArray, time: Long) = File(temp.root, name).apply { writeBytes(bytes); setLastModified(time) }
+
+    @Test
+    fun onlyIdenticalFilesAreDuplicatesAndTheOldestIsFirst() {
+        val big = Random(1).nextBytes(300_000)
+        val middleDiffers = big.clone().also { it[150_000] = (it[150_000] + 1).toByte() }
+        val new = file("new.jpg", big, 2_000_000)
+        val old = file("old.jpg", big, 1_000_000)
+        val other = file("other.jpg", middleDiffers, 1_000)
+        val empty = List(2) { file("empty$it.jpg", ByteArray(0), 0) }
+        // same beginning, end and size, so the short key alone would be fooled
+        assertEquals(contentKey(old), contentKey(other))
+        val groups = findDuplicates((listOf(new, old, other) + empty).map { it.path })
+        assertEquals(listOf(listOf(old, new)), groups)
+    }
+
+    @Test
+    fun keyFollowsTheFile() {
+        val bytes = Random(2).nextBytes(90_000)
+        val file = file("a.jpg", bytes, 1000)
+        val key = contentKey(file)
+        val moved = File(temp.root, "b.jpg")
+        file.renameTo(moved)
+        assertEquals(key, contentKey(moved))
+        assertNull(contentKey(file))
+    }
+}

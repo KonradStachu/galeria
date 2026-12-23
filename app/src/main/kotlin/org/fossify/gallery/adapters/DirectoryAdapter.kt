@@ -86,6 +86,7 @@ import org.fossify.gallery.extensions.mediaDB
 import org.fossify.gallery.extensions.removeNoMedia
 import org.fossify.gallery.extensions.showRecycleBinEmptyingDialog
 import org.fossify.gallery.extensions.tryCopyMoveFilesTo
+import org.fossify.gallery.extras.FolderTree
 import org.fossify.gallery.helpers.DIRECTORY
 import org.fossify.gallery.helpers.FOLDER_MEDIA_CNT_BRACKETS
 import org.fossify.gallery.helpers.FOLDER_MEDIA_CNT_LINE
@@ -236,14 +237,17 @@ class DirectoryAdapter(
 
     override fun onActionModeDestroyed() {
         if (isDragAndDropping) {
+            saveOrder()
             notifyDataSetChanged()
-
-            val reorderedFoldersList = dirs.map { it.path }
-            config.customFoldersOrder = TextUtils.join("|||", reorderedFoldersList)
-            config.directorySorting = SORT_BY_CUSTOM
         }
 
         isDragAndDropping = false
+    }
+
+    private fun saveOrder() {
+        val saved = config.customFoldersOrder.split("|||")
+        config.customFoldersOrder = TextUtils.join("|||", FolderTree.mergeOrder(saved, dirs.map { it.path }))
+        config.directorySorting = SORT_BY_CUSTOM
     }
 
     override fun onViewRecycled(holder: ViewHolder) {
@@ -981,6 +985,10 @@ class DirectoryAdapter(
     }
 
     override fun onRowClear(myViewHolder: ViewHolder?) {
+        // save right after each drop, leaving the app must not lose the new order
+        if (isDragAndDropping) {
+            saveOrder()
+        }
         swipeRefreshLayout?.isEnabled = activity.config.enablePullToRefresh
     }
 

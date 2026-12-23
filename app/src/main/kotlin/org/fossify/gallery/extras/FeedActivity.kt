@@ -1,0 +1,265 @@
+package org.fossify.gallery.extras
+
+import android.content.Intent
+import android.graphics.BitmapFactory
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.ViewGroup
+import android.widget.ImageView
+import androidx.exifinterface.media.ExifInterface
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.PagerSnapHelper
+import androidx.recyclerview.widget.RecyclerView
+import org.fossify.commons.extensions.applyColorFilter
+import org.fossify.commons.extensions.beVisibleIf
+import org.fossify.commons.extensions.getFilenameFromPath
+import org.fossify.commons.extensions.getProperTextColor
+import org.fossify.commons.extensions.toast
+import org.fossify.commons.helpers.ensureBackgroundThread
+import org.fossify.gallery.R
+import org.fossify.gallery.databinding.ItemFeedBinding
+
+/** An endless list of picks from the gallery. Only the photos around the visible ones are kept in memory. */
+class FeedActivity : ExtrasListActivity() {
+    private class Post(val item: FeedItem, val ratio: Float, var liked: Boolean, var tags: List<TagRow>, var page: Int = 0)
+
+    private val posts = ArrayList<Post>()
+    private val postsAdapter = PostsAdapter()
+    private val photoPool = RecyclerView.RecycledViewPool()
+    private lateinit var layout: LinearLayoutManager
+    private var engine: FeedEngine? = null
+    private var isLoading = false
+    private var watchedPath: String? = null
+    private var watchedSince = 0L
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding.extrasToolbar.setTitle(R.string.feed)
+        binding.extrasToolbar.inflateMenu(R.menu.menu_feed)
+        binding.extrasToolbar.setOnMenuItemClickListener {
+            if (it.itemId == R.id.stories) startActivity(Intent(this, StoriesActivity::class.java)) else restart()
+            true
+        }
+        layout = LinearLayoutManager(this)
+        binding.extrasList.layoutManager = layout
+        binding.extrasList.adapter = postsAdapter
+        binding.extrasPlaceholder.setText(R.string.feed_empty)
+        binding.extrasList.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(list: RecyclerView, dx: Int, dy: Int) {
+                watch()
+                if (layout.findLastVisibleItemPosition() > posts.size - 5) more()
+            }
+        })
+        restart()
+    }
+
+    private fun restart() {
+        isLoading = true
+        posts.clear()
+        postsAdapter.notifyDataSetChanged()
+        load({ FeedEngine(Extras.feedItems(this), System.currentTimeMillis()) }) {
+            engine = it
+            isLoading = false
+            more()
+        }
+    }
+
+    private fun more() {
+        val source = engine ?: return
+        if (isLoading) return
+        isLoading = true
+        load({
+            val picks = generateSequence { source.next() }.take(10).toList()
+            val tags = Extras.tagsOf(this, picks.map { it.unit.paths.first() })
+            picks.map { Post(it, ratioOf(it.unit.paths.first()), it.liked, tags[it.unit.paths.first()].orEmpty()) }
+        }) { added ->
+            isLoading = false
+            if (added.isEmpty()) {
+                engine = null
+                if (posts.isNotEmpty()) toast(R.string.feed_end)
+            }
+            val from = posts.size
+            posts.addAll(added)
+            postsAdapter.notifyItemRangeInserted(from, added.size)
+            binding.extrasPlaceholder.beVisibleIf(posts.isEmpty())
+            binding.extrasList.post { watch() }
+        }
+    }
+
+    /** Height to width, read from the file header only. */
+    private fun ratioOf(path: String): Float {
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, options)
+        if (options.outWidth <= 0 || options.outHeight <= 0) return 1f
+        val turned = try {
+            ExifInterface(path).rotationDegrees % 180 != 0
+        } catch (_: Exception) {
+            false
+        }
+        val ratio = options.outHeight.toFloat() / options.outWidth
+        return if (turned) 1 / ratio else ratio
+    }
+
+    // ---- what is being looked at ----
+
+    private fun watch() {
+        val middle = binding.extrasList.height / 2
+        val post = (layout.findFirstVisibleItemPosition()..layout.findLastVisibleItemPosition()).firstOrNull {
+            val view = layout.findViewByPosition(it) ?: return@firstOrNull false
+            view.top <= middle && view.bottom > middle
+        }?.let(posts::getOrNull)
+        val path = post?.item?.unit?.paths?.getOrNull(post.page)
+        if (path != watchedPath) {
+            logWatched()
+            watchedPath = path
+            watchedSince = SystemClock.elapsedRealtime()
+        }
+    }
+
+    private fun logWatched() {
+        val path = watchedPath ?: return
+        val time = SystemClock.elapsedRealtime() - watchedSince
+        watchedPath = null
+        val app = applicationContext
+        ensureBackgroundThread {
+            try {
+                Extras.logView(app, path, time)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        logWatched()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        binding.extrasList.post { watch() }
+    }
+
+    private fun openPost(post: Post) {
+        val unit = post.item.unit
+        if (unit.isStory) RandomActivity.startStory(this, unit.id.removePrefix("s:")) else RandomActivity.startList(this, unit.paths, 0)
+    }
+
+    private fun setLiked(post: Post, holder: Holder) {
+        post.liked = !post.liked
+        holder.showLiked(post.liked)
+        val path = post.item.unit.paths[post.page]
+        load({ Extras.setReaction(this, path, if (post.liked) 1 else 0) }) {}
+    }
+
+    private fun hide(post: Post) {
+        val at = posts.indexOf(post)
+        if (at < 0) return
+        posts.removeAt(at)
+        postsAdapter.notifyItemRemoved(at)
+        toast(R.string.less_like_this_done)
+        load({ post.item.unit.paths.forEach { Extras.setReaction(this, it, -1) } }) {
+            if (posts.size < 5) more()
+        }
+    }
+
+    private inner class Holder(val views: ItemFeedBinding) : RecyclerView.ViewHolder(views.root) {
+        init {
+            views.feedPages.layoutManager = LinearLayoutManager(this@FeedActivity, LinearLayoutManager.HORIZONTAL, false)
+            views.feedPages.setRecycledViewPool(photoPool)
+            PagerSnapHelper().attachToRecyclerView(views.feedPages)
+            views.feedPages.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                override fun onScrollStateChanged(list: RecyclerView, state: Int) {
+                    val post = posts.getOrNull(bindingAdapterPosition) ?: return
+                    val page = (list.layoutManager as LinearLayoutManager).findFirstCompletelyVisibleItemPosition()
+                    if (page >= 0 && page != post.page) {
+                        post.page = page
+                        showPosition(post)
+                        watch()
+                    }
+                }
+            })
+        }
+
+        fun showLiked(liked: Boolean) {
+            views.feedLike.setImageResource(if (liked) R.drawable.ic_heart_filled_vector else R.drawable.ic_heart_outline_vector)
+            views.feedLike.applyColorFilter(if (liked) RandomActivity.LIKED_COLOR else getProperTextColor())
+        }
+
+        fun showPosition(post: Post) {
+            val total = post.item.unit.paths.size
+            views.feedPosition.beVisibleIf(total > 1)
+            views.feedPosition.text = "${post.page + 1}/$total"
+        }
+
+        fun showTags(post: Post) {
+            views.feedChips.removeAllViews()
+            post.tags.take(8).forEach { row ->
+                views.feedChips.addView(makeChip(row.tag, if (row.source == TAG_FROM_AGENT) ChipLook.AGENT else ChipLook.ON).apply {
+                    setOnClickListener { TagsActivity.start(this@FeedActivity, tag = row.tag) }
+                })
+            }
+            views.feedChips.beVisibleIf(post.tags.isNotEmpty())
+        }
+    }
+
+    private inner class PostsAdapter : RecyclerView.Adapter<Holder>() {
+        override fun getItemCount() = posts.size
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Holder(ItemFeedBinding.inflate(layoutInflater, parent, false))
+
+        override fun onBindViewHolder(holder: Holder, position: Int) = with(holder.views) {
+            val post = posts[position]
+            val unit = post.item.unit
+            val color = getProperTextColor()
+            feedTitle.text = unit.title ?: post.item.folder.getFilenameFromPath()
+            feedTitle.setTextColor(color)
+            feedPosition.setTextColor(color)
+            feedTags.applyColorFilter(color)
+            feedLess.applyColorFilter(color)
+            val width = binding.extrasList.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+            feedPages.layoutParams = feedPages.layoutParams.apply { height = (width * post.ratio.coerceIn(0.5f, 1.35f)).toInt() }
+            feedPages.adapter = PhotosAdapter(post)
+            if (post.page > 0) feedPages.scrollToPosition(post.page)
+            holder.showLiked(post.liked)
+            holder.showPosition(post)
+            holder.showTags(post)
+            feedLike.setOnClickListener { setLiked(post, holder) }
+            feedLess.setOnClickListener { hide(post) }
+            feedTags.setOnClickListener {
+                val path = unit.paths[post.page]
+                TagsDialog(this@FeedActivity, listOf(path)) {
+                    load({ Extras.tagsOf(this@FeedActivity, listOf(path))[path].orEmpty() }) {
+                        post.tags = it
+                        val at = posts.indexOf(post)
+                        if (at >= 0) postsAdapter.notifyItemChanged(at)
+                    }
+                }
+            }
+        }
+
+        override fun onViewRecycled(holder: Holder) {
+            holder.views.feedPages.adapter = null
+        }
+    }
+
+    private class PhotoHolder(val image: ImageView) : RecyclerView.ViewHolder(image)
+
+    private inner class PhotosAdapter(private val post: Post) : RecyclerView.Adapter<PhotoHolder>() {
+        override fun getItemCount() = post.item.unit.paths.size
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = PhotoHolder(ImageView(parent.context).apply {
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        })
+
+        override fun onBindViewHolder(holder: PhotoHolder, position: Int) {
+            val isStory = post.item.unit.isStory
+            // photos in a story differ in shape, so show each of them whole
+            holder.image.scaleType = if (isStory) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
+            holder.image.contentDescription = post.item.unit.title ?: post.item.folder.getFilenameFromPath()
+            holder.image.showPhoto(post.item.unit.paths[position])
+            holder.image.setOnClickListener { openPost(post) }
+        }
+
+        override fun onViewRecycled(holder: PhotoHolder) = holder.image.showPhoto(null)
+    }
+}
