@@ -18,6 +18,7 @@
     <item
         android:id="@+id/cab_shuffle"
         android:icon="@drawable/ic_shuffle_vector"
+        android:showAsAction="always"
         android:title="@string/shuffle_photos"
         app:showAsAction="always" />
     <item
