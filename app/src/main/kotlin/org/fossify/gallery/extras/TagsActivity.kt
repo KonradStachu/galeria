@@ -102,6 +102,13 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
         }
 
         setupPanel()
+        // set before the list is on the screen, both the list and its scroll bar count on it
+        val columns = config.mediaColumnCnt
+        grid.layoutManager = MyGridLayoutManager(this, columns).apply {
+            spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+                override fun getSpanSize(position: Int) = if ((grid.adapter as? MediaAdapter)?.isFullWidth(position) == true) columns else 1
+            }
+        }
         binding.extrasList.beGone()
         (binding.extrasList.parent as FrameLayout).addView(gridBinding.root, 0)
         grid.addItemDecoration(frames)
@@ -382,12 +389,6 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
         adapter.onFoldersToggle = {
             areComicsExpanded = !areComicsExpanded
             showGrid()
-        }
-        val columns = config.mediaColumnCnt
-        grid.layoutManager = MyGridLayoutManager(this, columns).apply {
-            spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
-                override fun getSpanSize(position: Int) = if (adapter.isFullWidth(position)) columns else 1
-            }
         }
         grid.adapter = adapter
     }
