@@ -1,7 +1,8 @@
 package org.fossify.gallery.extras
 
 import android.view.inputmethod.EditorInfo
-import android.widget.ArrayAdapter
+import androidx.core.widget.doAfterTextChanged
+import com.google.android.material.chip.Chip
 import org.fossify.commons.activities.BaseSimpleActivity
 import org.fossify.commons.extensions.applyColorFilter
 import org.fossify.commons.extensions.beVisibleIf
@@ -23,28 +24,36 @@ class TagsDialog(private val activity: BaseSimpleActivity, private val paths: Li
     private val fromAgent = HashSet<String>()
     // tapped twice: a guess of the agent confirmed by hand
     private val confirmed = HashSet<String>()
+    private val chips = HashMap<Pair<String, ChipLook>, Chip>()
 
     init {
-        activity.load({ Extras.tagsOf(activity, paths) to Extras.dao(activity).tagCounts() }) { (tags, counts) ->
+        activity.load({
+            Triple(Extras.tagsOf(activity, paths), Extras.dao(activity).tagCounts(), Extras.dao(activity).mainTags().toSet())
+        }) { (tags, counts, main) ->
             val uses = tags.values.flatten().groupBy { it.tag }
-            counts.map { it.tag }.sortedByDescending { uses[it]?.size ?: 0 }.forEach { tag ->
+            // tags of these photos, then own ones, then those of the agent, always the most used first
+            val known = counts.sortedByDescending { it.cnt }.map { it.tag }
+            known.sortedWith(compareByDescending<String> { uses[it]?.size ?: 0 }.thenByDescending { it in main }).forEach { tag ->
                 val rows = uses[tag].orEmpty()
                 val state = if (rows.isEmpty()) State.NONE else if (rows.size >= tags.size) State.ALL else State.SOME
                 before[tag] = state
                 now[tag] = state
                 if (rows.isNotEmpty() && rows.all { it.source == TAG_FROM_AGENT }) fromAgent.add(tag)
             }
-            show(counts.map { it.tag })
+            show()
         }
     }
 
-    private fun show(known: List<String>) {
+    private fun show() {
         val text = activity.getProperTextColor()
         binding.tagsInput.setColors(text, activity.getProperPrimaryColor(), activity.getProperBackgroundColor())
         binding.tagsPartial.setTextColor(text)
         binding.tagsAdd.applyColorFilter(text)
-        binding.tagsInput.setAdapter(ArrayAdapter(activity, android.R.layout.simple_dropdown_item_1line, known))
-        binding.tagsInput.setOnItemClickListener { _, _, _, _ -> addTyped() }
+        // nothing pops up over the field, matching tags only move to the front of the list below
+        binding.tagsInput.doAfterTextChanged {
+            draw()
+            binding.tagsScroll.scrollTo(0, 0)
+        }
         binding.tagsAdd.setOnClickListener { addTyped() }
         binding.tagsInput.setOnEditorActionListener { _, action, _ ->
             // also the Enter key of keyboards that do not send the action
@@ -76,28 +85,34 @@ class TagsDialog(private val activity: BaseSimpleActivity, private val paths: Li
             now[it] = State.ALL
             if (fromAgent.remove(it)) confirmed.add(it)
         }
+        // this also draws the tags again
         binding.tagsInput.setText("")
-        draw()
     }
 
     private fun draw() {
         binding.tagsChips.removeAllViews()
-        now.entries.sortedBy { it.value.ordinal }.take(80).forEach { (tag, state) ->
+        val typed = cleanTag(binding.tagsInput.text.toString().substringAfterLast(','))
+        val matches = { tag: String -> typed.isNotEmpty() && tag.contains(typed) }
+        now.entries.sortedWith(compareByDescending<Map.Entry<String, State>> { matches(it.key) }.thenBy { it.value.ordinal }).take(300).forEach { (tag, state) ->
             val look = when {
                 state == State.NONE -> ChipLook.OFF
                 state == State.SOME -> ChipLook.EXCLUDED
                 tag in fromAgent -> ChipLook.AGENT
                 else -> ChipLook.ON
             }
-            val chip = activity.makeChip(if (state == State.SOME) "– $tag" else tag, look)
-            chip.setOnClickListener {
-                now[tag] = if (now[tag] == State.ALL) State.NONE else State.ALL
-                if (fromAgent.remove(tag)) confirmed.add(tag)
-                draw()
-            }
-            binding.tagsChips.addView(chip)
+            // drawn on every letter, so the chips are kept
+            binding.tagsChips.addView(chips.getOrPut(tag to look) {
+                activity.makeChip(if (state == State.SOME) "– $tag" else tag, look).apply { setOnClickListener { toggle(tag) } }
+            })
         }
         binding.tagsPartial.beVisibleIf(now.values.any { it == State.SOME })
+    }
+
+    private fun toggle(tag: String) {
+        now[tag] = if (now[tag] == State.ALL) State.NONE else State.ALL
+        if (fromAgent.remove(tag)) confirmed.add(tag)
+        // a tag found by typing is picked, the field is free for the next one
+        if (binding.tagsInput.text.toString().isNotEmpty()) binding.tagsInput.setText("") else draw()
     }
 
     private fun save() {

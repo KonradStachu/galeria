@@ -1,15 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- the field stays in place, the tags below it take as much of the screen as they need and scroll -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/tags_holder"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content">
-
-    <LinearLayout
-        android:id="@+id/tags_holder"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:paddingHorizontal="@dimen/big_margin"
-        android:paddingTop="@dimen/activity_margin">
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingHorizontal="@dimen/big_margin"
+    android:paddingTop="@dimen/activity_margin">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -17,12 +15,11 @@
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
-            <org.fossify.commons.views.MyAutoCompleteTextView
+            <org.fossify.commons.views.MyEditText
                 android:id="@+id/tags_input"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:completionThreshold="1"
                 android:hint="@string/add_tag"
                 android:imeOptions="actionDone"
                 android:inputType="textNoSuggestions"
@@ -39,11 +36,19 @@
                 android:src="@drawable/ic_plus_vector" />
         </LinearLayout>
 
-        <com.google.android.material.chip.ChipGroup
-            android:id="@+id/tags_chips"
+        <ScrollView
+            android:id="@+id/tags_scroll"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/medium_margin" />
+            android:layout_marginTop="@dimen/medium_margin"
+            android:layout_weight="1">
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/tags_chips"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:chipSpacingVertical="0dp" />
+        </ScrollView>
 
         <org.fossify.commons.views.MyTextView
             android:id="@+id/tags_partial"
@@ -53,5 +58,4 @@
             android:paddingTop="@dimen/medium_margin"
             android:text="@string/tags_partial"
             android:visibility="gone" />
-    </LinearLayout>
-</ScrollView>
+</LinearLayout>

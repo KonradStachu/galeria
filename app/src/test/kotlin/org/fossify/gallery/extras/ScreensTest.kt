@@ -605,6 +605,11 @@ class ScreensTest {
             settle(200)
             assertTrue(dialog.isShowing)
         }
+        input.text = "roo"
+        settle(200)
+        val chips = dialog.findViewById<ViewGroup>(R.id.tags_chips)!!
+        assertEquals("a match comes first, the others stay", listOf("roof", "ninja"), (0 until chips.childCount).map { (chips.getChildAt(it) as TextView).text.toString() })
+        input.text = ""
         dialog.onBackPressed()
         assertTrue("back closes it", dialog.isShowing)
         dialog.cancelIfOutside()
@@ -612,6 +617,25 @@ class ScreensTest {
         dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
         settle()
         assertEquals(setOf("ninja", "roof"), background { Extras.tagsOf(app, listOf(path("Ninja/dach.png"))) }.values.flatten().map { it.tag }.toSet())
+    }
+
+    @Test
+    fun manyTagsFillTheWindowUnderTheField() {
+        background { Extras.changeTags(app, listOf(path("Ninja/cien.png")), (1..140).map { "category $it" }.toSet(), emptySet()) }
+        val screen = open(AgentNotesActivity::class.java)
+        TagsDialog(screen, listOf(path("Ninja/dach.png"))) {}
+        settle(1500)
+        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+        val decor = dialog.window!!.decorView
+        val scroll = dialog.findViewById<ViewGroup>(R.id.tags_scroll)!!
+        val ok = dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE)
+        assertEquals(140, dialog.findViewById<ViewGroup>(R.id.tags_chips)!!.childCount)
+        assertTrue("list ${scroll.height} of ${scroll.getChildAt(0).height}", scroll.height > screen.resources.displayMetrics.heightPixels / 2 && scroll.canScrollVertically(1))
+        assertTrue("the buttons stay", ok.isShown && ok.height > 0 && android.graphics.Rect().let { ok.getGlobalVisibleRect(it) && it.height() == ok.height })
+        val picture = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+        decor.draw(Canvas(picture))
+        File("/tmp/shots").mkdirs()
+        File("/tmp/shots/tags_many.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 90, it) }
     }
 
     private fun android.app.Dialog.cancelIfOutside() {
