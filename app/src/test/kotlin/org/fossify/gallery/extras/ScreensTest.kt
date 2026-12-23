@@ -416,6 +416,26 @@ class ScreensTest {
     }
 
     @Test
+    fun copiesMadeAMomentAgoAreFound() {
+        // copied after the gallery built its own list
+        listOf("rynek_01_1.png", "rynek_01_2.png").forEach { File(path("rynek_01.png")).copyTo(File(dcim, it)) }
+        val screen = open(DuplicatesActivity::class.java, Intent(app, DuplicatesActivity::class.java).putExtra(SCOPE_FOLDER, dcim.path))
+        val shown = texts(screen.findViewById(R.id.extras_list))
+        assertTrue("$shown", listOf("rynek_01.png", "rynek_01_1.png", "rynek_01_2.png").all { name -> shown.any { it.endsWith(name) } })
+        screen.findViewById<View>(R.id.extras_button).let { assertTrue((it as TextView).text.contains("3")) }
+    }
+
+    @Test
+    fun barsHideByThemselves() {
+        val screen = open(RandomActivity::class.java, Intent(app, RandomActivity::class.java).putExtra(SCOPE_FOLDER, dcim.path))
+        val bar = screen.findViewById<View>(R.id.random_bottom)
+        assertTrue(bar.isShown)
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(4))
+        settle(300)
+        assertTrue(!bar.isShown && !screen.findViewById<View>(R.id.random_top).isShown)
+    }
+
+    @Test
     fun feedShowsPhotosStoriesAndRemembersHearts() {
         makeStoryAndTags()
         val screen = open(FeedActivity::class.java)

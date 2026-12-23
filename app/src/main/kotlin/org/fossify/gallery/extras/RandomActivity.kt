@@ -23,6 +23,7 @@ import com.bumptech.glide.Glide
 import com.bumptech.glide.load.resource.bitmap.DownsampleStrategy
 import org.fossify.commons.dialogs.RadioGroupDialog
 import org.fossify.commons.extensions.applyColorFilter
+import org.fossify.commons.extensions.beVisible
 import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.getFilenameFromPath
 import org.fossify.commons.extensions.getParentPath
@@ -51,6 +52,8 @@ class RandomActivity : SimpleActivity() {
     private var shownPath: String? = null
     private var liked = false
     private var isStarted = false
+    private var areBarsShown = true
+    private val barsTimer = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -115,6 +118,7 @@ class RandomActivity : SimpleActivity() {
         val start = intent.getIntExtra(START_AT, 0).coerceIn(0, pages.lastIndex)
         binding.randomPager.setCurrentItem(start, false)
         pageShown(start)
+        showBars(true)
     }
 
     private fun append(unit: PlayUnit) {
@@ -214,6 +218,26 @@ class RandomActivity : SimpleActivity() {
         if (isPlaying) timer.postDelayed(::next, config.slideshowSeconds * 1000L)
     }
 
+    private fun showBars(show: Boolean) {
+        areBarsShown = show
+        barsTimer.removeCallbacksAndMessages(null)
+        listOf(binding.randomTop, binding.randomBottom).forEach { bar ->
+            bar.animate().cancel()
+            if (show) bar.beVisible()
+            bar.animate().alpha(if (show) 1f else 0f).setDuration(180).withEndAction { bar.beVisibleIf(areBarsShown) }.start()
+        }
+        if (show) barsTimer.postDelayed({ showBars(false) }, BARS_TIME)
+    }
+
+    /** Using a button keeps the bars for a while longer. */
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        if (areBarsShown && isStarted) {
+            barsTimer.removeCallbacksAndMessages(null)
+            barsTimer.postDelayed({ showBars(false) }, BARS_TIME)
+        }
+    }
+
     private fun next() {
         val position = binding.randomPager.currentItem + 1
         if (position < pages.size) {
@@ -245,6 +269,7 @@ class RandomActivity : SimpleActivity() {
         super.onPause()
         logCurrent()
         timer.removeCallbacksAndMessages(null)
+        barsTimer.removeCallbacksAndMessages(null)
     }
 
     override fun onResume() {
@@ -253,6 +278,7 @@ class RandomActivity : SimpleActivity() {
             shownPath = current()?.path
             shownAt = SystemClock.elapsedRealtime()
             schedule()
+            if (areBarsShown) showBars(true)
         }
     }
 
@@ -266,7 +292,12 @@ class RandomActivity : SimpleActivity() {
             view.controller.settings.maxZoom = 4f
             view.controller.setOnGesturesListener(object : GestureController.OnGestureListener {
                 override fun onSingleTapConfirmed(event: MotionEvent): Boolean {
-                    if (event.x < view.width * 0.3f) previous() else next()
+                    // the edges turn the page, anywhere else shows or hides the bars
+                    when {
+                        event.x < view.width * 0.2f -> previous()
+                        event.x > view.width * 0.8f -> next()
+                        else -> showBars(!areBarsShown)
+                    }
                     return true
                 }
 
@@ -300,6 +331,7 @@ class RandomActivity : SimpleActivity() {
         private const val START_AT = "start_at"
         private const val SHUFFLE = "shuffle"
         private const val MAX_SIDE = 2560
+        private const val BARS_TIME = 3000L
         const val LIKED_COLOR = 0xFFFF4D5E.toInt()
 
         fun startRandom(context: Context, folder: String) =

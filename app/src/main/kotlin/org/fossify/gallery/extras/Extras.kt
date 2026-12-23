@@ -2,6 +2,9 @@ package org.fossify.gallery.extras
 
 import android.content.Context
 import org.fossify.commons.extensions.getParentPath
+import org.fossify.commons.extensions.isGif
+import org.fossify.commons.extensions.isImageFast
+import org.fossify.commons.extensions.isVideoFast
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extensions.getFavoriteFromPath
 import org.fossify.gallery.extensions.getFavoritePaths
@@ -10,6 +13,9 @@ import org.fossify.gallery.extensions.mediaDB
 import org.fossify.gallery.extras.FolderTree.isInside
 import org.fossify.commons.helpers.FAVORITES
 import org.fossify.gallery.helpers.MediaFetcher
+import org.fossify.gallery.helpers.TYPE_GIFS
+import org.fossify.gallery.helpers.TYPE_IMAGES
+import org.fossify.gallery.helpers.TYPE_VIDEOS
 import org.fossify.gallery.models.Medium
 import org.json.JSONArray
 import org.json.JSONObject
@@ -29,13 +35,33 @@ object Extras {
             MediaFetcher(context).getFoldersToScan()
                 .filter { folder.isEmpty() || it.isInside(folder) }
                 .filter { it.equals(folder, true) || !config.isFolderProtected(it) }
-                .flatMap { context.mediaDB.getMediaFromPath(it) }
+                .flatMap { folderMedia(context, it) }
         }
         val showHidden = config.shouldShowHidden
         return media
             .filter { it.isImage() || it.isGIF() || (withVideos && it.isVideo()) }
             .filter { showHidden || !it.path.contains("/.") }
             .distinctBy { it.path }
+    }
+
+    /** The gallery's own list can be behind, e.g. right after copying a photo, so the files on disk decide. */
+    private fun folderMedia(context: Context, folder: String): List<Medium> {
+        val known = context.mediaDB.getMediaFromPath(folder)
+        val files = File(folder).listFiles() ?: return known
+        val byPath = known.associateBy { it.path }
+        return files.mapNotNull { file ->
+            byPath[file.path] ?: run {
+                val type = when {
+                    file.path.isGif() -> TYPE_GIFS
+                    file.path.isImageFast() -> TYPE_IMAGES
+                    file.path.isVideoFast() -> TYPE_VIDEOS
+                    else -> return@mapNotNull null
+                }
+                if (!file.isFile) return@mapNotNull null
+                val modified = file.lastModified()
+                Medium(null, file.name, file.path, folder, modified, modified, file.length(), type, 0, false, 0L, 0L)
+            }
+        }
     }
 
     /** Makes sure every given file has an up to date content key. Returns path to key. */
