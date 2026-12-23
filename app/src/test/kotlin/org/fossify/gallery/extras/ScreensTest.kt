@@ -307,7 +307,12 @@ class ScreensTest {
         val photoOnly = setOf("Losuj zdjęcia", "Zmień Kolejność Losowo", "Tagi folderu")
         listOf("Samuraje" to dcim.path, "komiksy/akcja" to path("komiksy"), "Anime" to dcim.path).forEach { (name, parent) ->
             val screen = open(MainActivity::class.java, Intent(app, MainActivity::class.java).putExtra(MANAGE_FOLDER, parent).putExtra(SELECT_FOLDER, path(name)))
-            settle(2500)
+            // the simulated clock stands still on its own, and opening the menu may need a second try
+            repeat(5) {
+                settle(500)
+                shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(200))
+            }
+            settle(500)
             val menu = screen.findViewById<RecyclerView>(R.id.directories_grid).adapter!!.actMode()!!.menu
             val shown = (0 until menu.size()).map(menu::getItem).filter { it.isVisible }.map { it.title.toString() }
             assertTrue("$shown", "Typ folderu" in shown && "Tagi komiksu" !in shown && shown.none { it.startsWith("Ukryj") || it.startsWith("Przypnij") })

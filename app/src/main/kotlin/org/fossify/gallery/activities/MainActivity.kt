@@ -1515,7 +1515,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private fun selectRequestedFolder() {
         val path = intent.getStringExtra(SELECT_FOLDER) ?: return
         intent.removeExtra(SELECT_FOLDER)
-        holdFolder(path, 20)
+        holdFolder(path, 60)
     }
 
     /** The list can be sorted again at any moment, so the folder is looked up by its path right before it is held. */
