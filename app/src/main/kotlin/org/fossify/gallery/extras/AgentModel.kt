@@ -25,6 +25,9 @@ class Sight(val features: FloatArray, val scores: FloatArray)
 interface Eyes : AutoCloseable {
     /** Null when the file cannot be read as a picture. */
     fun look(path: String): Sight?
+
+    /** Also looks at parts of the picture, to see things too small in the whole one. Takes several times longer. */
+    fun lookClosely(path: String): Sight? = look(path)
 }
 
 fun knownTags(context: Context): List<KnownTag> = context.assets.open("agent/tags.tsv").bufferedReader().useLines { lines ->
@@ -65,7 +68,31 @@ class ModelEyes(context: Context) : Eyes {
     }
 
     override fun look(path: String): Sight? {
-        if (!paintSquare(path)) return null
+        val picture = open(path, SIDE) ?: return null
+        val turn = turnOf(path)
+        paint(picture, turn, 0.5f, 0.5f, 1f)
+        picture.recycle()
+        return see()
+    }
+
+    override fun lookClosely(path: String): Sight? {
+        val picture = open(path, (SIDE / PART).toInt()) ?: return null
+        val turn = turnOf(path)
+        paint(picture, turn, 0.5f, 0.5f, 1f)
+        val whole = see()
+        val scores = whole.scores.copyOf()
+        val near = PART / 2
+        for ((x, y) in listOf(near to near, 1 - near to near, near to 1 - near, 1 - near to 1 - near)) {
+            paint(picture, turn, x, y, PART)
+            // a part alone is easier to mistake for something else, so it counts a little less
+            see().scores.forEachIndexed { i, score -> scores[i] = maxOf(scores[i], score * 0.85f) }
+        }
+        picture.recycle()
+        // the features stay those of the whole picture, to be comparable with every other photo
+        return Sight(whole.features, scores)
+    }
+
+    private fun see(): Sight {
         square.getPixels(pixels, 0, SIDE, 0, 0, SIDE, SIDE)
         input.rewind()
         pixels.forEach {
@@ -85,24 +112,28 @@ class ModelEyes(context: Context) : Eyes {
         return FloatArray(buffer.remaining()).also(buffer::get)
     }
 
-    /** The whole picture in the middle of a white square, turned the way it is shown. */
-    private fun paintSquare(path: String): Boolean {
+    private fun open(path: String, needed: Int): Bitmap? {
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, options)
         val longer = maxOf(options.outWidth, options.outHeight)
-        if (longer <= 0) return false
+        if (longer <= 0) return null
         options.inJustDecodeBounds = false
         options.inSampleSize = 1
-        while (longer / (options.inSampleSize * 2) >= SIDE) options.inSampleSize *= 2
-        val picture = BitmapFactory.decodeFile(path, options) ?: return false
-        val turn = try {
-            ExifInterface(path).rotationDegrees
-        } catch (_: Exception) {
-            0
-        }
-        val scale = SIDE.toFloat() / maxOf(picture.width, picture.height)
+        while (longer / (options.inSampleSize * 2) >= needed) options.inSampleSize *= 2
+        return BitmapFactory.decodeFile(path, options)
+    }
+
+    private fun turnOf(path: String) = try {
+        ExifInterface(path).rotationDegrees
+    } catch (_: Exception) {
+        0
+    }
+
+    /** The [part] of the picture around a point goes to the middle of a white square, turned the way it is shown. */
+    private fun paint(picture: Bitmap, turn: Int, x: Float, y: Float, part: Float) {
+        val scale = SIDE.toFloat() / (maxOf(picture.width, picture.height) * part)
         val matrix = Matrix().apply {
-            postTranslate(-picture.width / 2f, -picture.height / 2f)
+            postTranslate(-picture.width * x, -picture.height * y)
             postScale(scale, scale)
             postRotate(turn.toFloat())
             postTranslate(SIDE / 2f, SIDE / 2f)
@@ -111,14 +142,13 @@ class ModelEyes(context: Context) : Eyes {
             drawColor(Color.WHITE)
             drawBitmap(picture, matrix, paint)
         }
-        picture.recycle()
-        return true
     }
 
     override fun close() = session.close()
 
     private companion object {
         const val SIDE = 448
+        const val PART = 0.6f
         const val MODEL = "agent/model.onnx"
     }
 }

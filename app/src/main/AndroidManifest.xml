@@ -163,13 +163,23 @@
             android:label="@string/tag_history" />
 
         <activity
+            android:name=".extras.AgentPickActivity"
+            android:exported="false"
+            android:label="@string/agent" />
+
+        <activity
+            android:name=".extras.AgentBellActivity"
+            android:exported="false"
+            android:label="@string/agent_bell" />
+
+        <activity
             android:name=".extras.AgentReviewActivity"
             android:configChanges="orientation"
             android:exported="false"
             android:label="@string/agent_review" />
 
         <activity
-            android:name=".extras.AgentNotesActivity"
+            android:name=".extras.AgentActivity"
             android:configChanges="orientation"
             android:exported="false"
             android:label="@string/agent_notes" />

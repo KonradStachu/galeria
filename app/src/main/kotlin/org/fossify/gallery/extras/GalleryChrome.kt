@@ -140,6 +140,6 @@ fun GalleryBottomBarBinding.setup(activity: Activity, isTagView: Boolean = false
     listOf(barFeed, barTags, barAgent).forEach { it.applyColorFilter(color.adjustAlpha(0.65f)) }
     barHome.setOnClickListener { swap() }
     barFeed.setOnClickListener { activity.startActivity(android.content.Intent(activity, FeedActivity::class.java)) }
-    barAgent.setOnClickListener { activity.startActivity(android.content.Intent(activity, AgentNotesActivity::class.java)) }
+    barAgent.setOnClickListener { activity.startActivity(android.content.Intent(activity, AgentActivity::class.java)) }
     barTags.setOnClickListener { activity.startActivity(android.content.Intent(activity, TagManagerActivity::class.java)) }
 }

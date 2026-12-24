@@ -582,6 +582,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
     private fun updateMenuColors() {
         binding.mainMenu.updateColors()
+        if (!mIsThirdPartyIntent) bellMenu = binding.mainMenu.requireToolbar().menu
         updateTitle()
     }
 

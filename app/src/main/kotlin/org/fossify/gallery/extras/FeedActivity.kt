@@ -39,6 +39,7 @@ class FeedActivity : ExtrasListActivity() {
         super.onCreate(savedInstanceState)
         binding.extrasToolbar.setTitle(R.string.feed)
         binding.extrasToolbar.inflateMenu(R.menu.menu_feed)
+        bellMenu = binding.extrasToolbar.menu
         binding.extrasToolbar.setOnMenuItemClickListener {
             restart()
             true

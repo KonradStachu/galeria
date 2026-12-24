@@ -428,6 +428,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         updateTitle()
         val isPicking = mIsGetImageIntent || mIsGetVideoIntent || mIsGetAnyIntent || isSetWallpaperIntent()
         binding.bottomBar.root.beVisibleIf(!isPicking && mPath != RECYCLE_BIN)
+        if (!isPicking) bellMenu = binding.mediaMenu.requireToolbar().menu
         binding.bottomBar.setup(this) { TagsActivity.start(this) }
     }
 

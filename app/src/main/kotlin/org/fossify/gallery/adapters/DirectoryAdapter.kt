@@ -88,7 +88,6 @@ import org.fossify.gallery.extensions.showRecycleBinEmptyingDialog
 import org.fossify.gallery.extensions.tryCopyMoveFilesTo
 import org.fossify.commons.dialogs.RadioGroupDialog
 import org.fossify.commons.models.RadioItem
-import org.fossify.gallery.extras.Agent
 import org.fossify.gallery.extras.CoverActivity
 import org.fossify.gallery.extras.CoverImageView
 import org.fossify.gallery.extras.Extras
@@ -207,8 +206,6 @@ class DirectoryAdapter(
             findItem(R.id.cab_folder_tags).isVisible = isPlainFolder && isOneItemSelected && (kind == Folders.PHOTOS || kind == Folders.PHOTO_SET)
             findItem(R.id.cab_folder_type).isVisible = isPlainFolder
             findItem(R.id.cab_comic_tags).isVisible = isComic
-            findItem(R.id.cab_agent_tags).isVisible = isPlainFolder
-            findItem(R.id.cab_match_folders).isVisible = isPlainFolder && arePhotos
 
             checkHideBtnVisibility(this, selectedPaths)
         }
@@ -234,14 +231,6 @@ class DirectoryAdapter(
             }
             R.id.cab_shuffle_order -> shuffleOrder()
             R.id.cab_folder_type -> chooseType()
-            R.id.cab_match_folders -> {
-                Agent.startFor(activity, getSelectedPaths(), sort = true)
-                finishActMode()
-            }
-            R.id.cab_agent_tags -> {
-                Agent.startFor(activity, getSelectedPaths())
-                finishActMode()
-            }
             R.id.cab_comic_tags, R.id.cab_folder_tags -> TagsDialog(activity, getSelectedPaths()) { finishActMode() }
             R.id.cab_unlock -> unlockFolder()
             R.id.cab_copy_to -> copyFilesTo()

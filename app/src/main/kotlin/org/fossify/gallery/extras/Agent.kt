@@ -2,11 +2,11 @@ package org.fossify.gallery.extras
 
 import android.content.Context
 import android.content.Intent
-import android.widget.Toast
 import androidx.core.content.ContextCompat
 import org.fossify.commons.activities.BaseSimpleActivity
 import org.fossify.commons.extensions.toast
 import org.fossify.gallery.R
+import org.fossify.gallery.extensions.config
 import java.io.File
 import kotlin.math.ln
 import kotlin.random.Random
@@ -17,6 +17,8 @@ import kotlin.random.Random
  */
 object Agent {
     enum class Phase { IDLE, LOOKING, TAGGING, DONE, FAILED }
+
+    enum class Job { TAGS, SORT, ANALYZE }
 
     /** Own tags waiting for more photos, with how many they have. */
     class Report(
@@ -33,7 +35,23 @@ object Agent {
 
     @Volatile
     var state = State()
-        private set
+        private set(value) {
+            val isNew = field.phase != value.phase
+            field = value
+            if (isNew) changed()
+        }
+
+    private val watchers = java.util.concurrent.CopyOnWriteArraySet<() -> Unit>()
+    private val main by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+
+    /** Called on the main thread when the agent starts, ends or leaves a message. */
+    fun watch(watcher: () -> Unit) = watchers.add(watcher)
+
+    fun unwatch(watcher: () -> Unit) = watchers.remove(watcher)
+
+    fun changed() {
+        main.post { watchers.forEach { it() } }
+    }
 
     @Volatile
     private var isStopped = false
@@ -43,12 +61,12 @@ object Agent {
     private var scope: List<String>? = null
 
     @Volatile
-    private var isSorting = false
+    private var job = Job.ANALYZE
 
-    fun start(context: Context, only: List<String>? = null, sort: Boolean = false) {
+    fun start(context: Context, only: List<String>? = null, job: Job = Job.ANALYZE) {
         if (state.isBusy) return
         scope = only
-        isSorting = sort
+        this.job = job
         state = State(Phase.LOOKING)
         ContextCompat.startForegroundService(context, Intent(context, AgentService::class.java))
     }
@@ -58,33 +76,46 @@ object Agent {
         isStopped = true
     }
 
-    /** Started from a folder or from chosen photos. */
-    fun startFor(activity: BaseSimpleActivity, paths: List<String>, sort: Boolean = false) = when {
-        paths.isEmpty() -> activity.toast(R.string.agent_no_photos)
+    /** With null for the whole gallery. */
+    fun startFor(activity: BaseSimpleActivity, paths: List<String>?, job: Job, done: () -> Unit = {}) = when {
+        paths?.isEmpty() == true -> activity.toast(R.string.agent_no_photos)
         state.isBusy -> activity.toast(R.string.agent_is_busy)
         else -> activity.handleNotificationPermission {
-            start(activity.applicationContext, paths, sort)
-            activity.toast(R.string.agent_started, Toast.LENGTH_LONG)
+            // works without the permission too, only the progress stays out of the notifications
+            start(activity.applicationContext, paths, job)
+            done()
         }
     }
 
-    fun work(context: Context, only: List<String>? = scope, sort: Boolean = isSorting, open: () -> Eyes = { ModelEyes(context) }) {
+    fun work(context: Context, only: List<String>? = scope, job: Job = this.job, open: () -> Eyes = { ModelEyes(context) }) {
         isStopped = false
         state = State(Phase.LOOKING)
-        state = try {
-            if (sort) {
-                val matching = FolderMatcher.match(context, only.orEmpty(), { look(context, it, open) }) { state = State(Phase.TAGGING) }
-                state = State(Phase.DONE, sorted = matching)
-                return
+        val result = run(context, only, job, open)
+        // the message first, so that it is there when the screens hear about the end
+        AgentNotes.add(context, job, result, tagged)
+        state = result
+    }
+
+    private var tagged = emptyList<String>()
+
+    private fun run(context: Context, only: List<String>?, job: Job, open: () -> Eyes): State {
+        tagged = emptyList()
+        return try {
+            if (job == Job.SORT) {
+                val matching = FolderMatcher.match(context, only.orEmpty(), { look(context, it, emptySet(), open) }) { state = State(Phase.TAGGING) }
+                return State(Phase.DONE, sorted = matching)
             }
             val everything = subjects(context, only)
             val targets = if (only == null) everything else everything.filterValues { it.isTarget }
+            // a chosen folder is analysed again because something is wrong there, so it gets a closer look
+            val again = if (job == Job.ANALYZE && only != null) targets.keys else emptySet()
             // photos tagged by hand are the lessons, so they are looked at even when only others get tags
-            look(context, everything.filterValues { it.isTarget || it.isLesson }.mapValues { it.value.files }, open)
+            look(context, everything.filterValues { it.isTarget || it.isLesson }.mapValues { it.value.files }, again, open)
+            if (only == null && !isStopped) context.config.wasGalleryAnalyzed = true
             state = State(Phase.TAGGING, state.done, state.total)
             val report = tag(context, everything.keys, targets.keys)
             val shown = if (only == null) report.taggedKeys else report.seenKeys
-            lastFile(context).writeText(targets.filterKeys(shown::contains).values.joinToString("\n") { it.path })
+            tagged = targets.filterKeys(shown::contains).values.map { it.path }
             State(Phase.DONE, report = report)
         } catch (e: FolderMatcher.TooFewFolders) {
             State(Phase.FAILED, error = context.getString(R.string.sort_too_few))
@@ -125,10 +156,10 @@ object Agent {
         return result
     }
 
-    private fun look(context: Context, subjects: Map<String, List<String>>, open: () -> Eyes) {
+    private fun look(context: Context, subjects: Map<String, List<String>>, again: Set<String>, open: () -> Eyes) {
         val dao = Extras.dao(context)
         val known = dao.lookedAt().toHashSet()
-        val left = subjects.filterKeys { it !in known }
+        val left = subjects.filterKeys { it !in known || it in again }
         if (left.isEmpty()) return
         open().use { eyes ->
             val fresh = ArrayList<Look>()
@@ -136,7 +167,7 @@ object Agent {
             var done = 0
             for ((key, paths) in left) {
                 if (isStopped) break
-                val sights = paths.mapNotNull(eyes::look)
+                val sights = paths.mapNotNull { if (key in again) eyes.lookClosely(it) else eyes.look(it) }
                 fresh.add(if (sights.isEmpty()) Look(key, ByteArray(0), "") else remember(key, sights))
                 done++
                 val each = (System.nanoTime() - started) / done / 1e9
@@ -267,17 +298,12 @@ object Agent {
 
     fun undo(context: Context) {
         Extras.dao(context).undoAgent()
-        lastFile(context).delete()
         state = State()
     }
 
-    private fun lastFile(context: Context) = File(context.filesDir, "agent_last.txt")
-
-    /** Photos and comics from the last run, for going through their tags. */
-    fun lastTagged(context: Context): List<String> = lastFile(context).takeIf { it.exists() }?.readLines().orEmpty().filter { it.isNotEmpty() && File(it).exists() }
 
     private const val PAGES = 6
     private const val PAGE = 300
-    private const val PROPOSALS = 6
-    private const val MOST_PROPOSED = 300
+    private const val PROPOSALS = 10
+    private const val MOST_PROPOSED = 500
 }

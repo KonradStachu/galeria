@@ -88,6 +88,7 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
         seed = savedInstanceState?.getLong(SEED) ?: 0L
 
         binding.extrasToolbar.inflateMenu(R.menu.menu_tag_results)
+        bellMenu = binding.extrasToolbar.menu
         binding.extrasToolbar.setOnMenuItemClickListener {
             when (it.itemId) {
                 R.id.shuffle -> reorder(System.nanoTime() or 1L)

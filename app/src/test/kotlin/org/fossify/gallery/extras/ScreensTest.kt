@@ -153,6 +153,7 @@ class ScreensTest {
         controllers.reversed().forEach { runCatching { it.pause().stop().destroy() } }
         settle()
         ExtrasDatabase.closeForTests()
+        AgentNotes.forgetForTests()
         GalleryDatabase.destroyInstance()
         Folders.forget()
     }
@@ -315,7 +316,7 @@ class ScreensTest {
             settle(500)
             val menu = screen.findViewById<RecyclerView>(R.id.directories_grid).adapter!!.actMode()!!.menu
             val shown = (0 until menu.size()).map(menu::getItem).filter { it.isVisible }.map { it.title.toString() }
-            assertTrue("$shown", "Typ folderu" in shown && "Nadaj tagi AI" in shown && ("Dopasuj foldery AI" in shown) == (name == "Samuraje") && "Tagi komiksu" !in shown && shown.none { it.startsWith("Ukryj") || it.startsWith("Przypnij") })
+            assertTrue("$shown", "Typ folderu" in shown && shown.none { "AI" in it } && "Tagi komiksu" !in shown && shown.none { it.startsWith("Ukryj") || it.startsWith("Przypnij") })
             assertEquals("$shown", when (name) {
                 "Samuraje" -> photoOnly
                 "Anime" -> setOf("Tagi folderu")
@@ -431,7 +432,7 @@ class ScreensTest {
         val seen = ArrayList<String>()
         val names = knownTags(app).map { it.name }
         fun tags(name: String) = background { Extras.tagsOf(app, listOf(path(name))).values.flatten() }.associate { it.tag to it.source }
-        fun run() = background { Agent.work(app, null, false) { FakeEyes(names, seen) } }.also { assertEquals(Agent.state.error, Agent.Phase.DONE, Agent.state.phase) }
+        fun run() = background { Agent.work(app, null, Agent.Job.ANALYZE) { FakeEyes(names, seen) } }.also { assertEquals(Agent.state.error, Agent.Phase.DONE, Agent.state.phase) }
         background {
             Extras.changeTags(app, (1..6).map { path("Ninja/n$it.png") }, setOf("moi ninja"), emptySet())
             Extras.changeTags(app, listOf(path("Samuraje/zbroja 1.png")), setOf("sword"), emptySet())
@@ -447,7 +448,7 @@ class ScreensTest {
         val report = Agent.state.report!!
         assertEquals(listOf("moi ninja"), report.learned)
         assertEquals(listOf(TagCount("rzadkie", 1)), report.waiting)
-        val screen = open(AgentNotesActivity::class.java)
+        val screen = open(AgentBellActivity::class.java)
         shoot(screen, "agent_done")
 
         background { Extras.changeTags(app, listOf(path("Samuraje/zbroja 2.png")), emptySet(), setOf("sword")) }
@@ -463,6 +464,109 @@ class ScreensTest {
         assertEquals(TAG_FROM_USER, tags("Ninja/n1.png")["moi ninja"])
     }
 
+    private fun lastPhotos() = AgentNotes.photos(app, AgentNotes.all(app).first().id)
+
+    @Test
+    fun otherOptionsWaitForTheFirstAnalysis() {
+        app.config.wasGalleryAnalyzed = false
+        val names = knownTags(app).map { it.name }
+        val before = open(AgentActivity::class.java)
+        fun isOn(screen: Activity, id: Int) = screen.findViewById<View>(id).isEnabled
+        assertEquals(listOf(false, false, true), listOf(R.id.agent_tags, R.id.agent_folders, R.id.agent_analyze).map { isOn(before, it) })
+        shoot(before, "ai_first")
+
+        // the violet look while it works, seen from inside of the run
+        val normal = app.config.backgroundColor
+        var during = 0
+        val latch = java.util.concurrent.CountDownLatch(1)
+        val go = java.util.concurrent.CountDownLatch(1)
+        val eyes = object : Eyes {
+            val fake = FakeEyes(names, ArrayList())
+            override fun look(path: String): Sight? {
+                latch.countDown()
+                go.await()
+                return fake.look(path)
+            }
+
+            override fun close() = Unit
+        }
+        val work = kotlin.concurrent.thread { Agent.work(app, null, Agent.Job.ANALYZE) { eyes } }
+        latch.await()
+        settle(600)
+        during = app.config.backgroundColor
+        shoot(before, "ai_working")
+        assertEquals(AgentLook.VIOLET, during)
+        assertTrue(!isOn(before, R.id.agent_analyze) && before.findViewById<View>(R.id.extras_button).isShown)
+        val gallery = open(MainActivity::class.java, Intent(app, MainActivity::class.java).putExtra(MANAGE_FOLDER, dcim.path))
+        settle(1000)
+        shoot(gallery, "violet")
+        go.countDown()
+        work.join()
+        settle(800)
+        assertEquals(Agent.state.error, Agent.Phase.DONE, Agent.state.phase)
+        assertEquals(normal, app.config.backgroundColor)
+        assertEquals("the open screen goes back too", normal, (gallery.window.decorView.background as android.graphics.drawable.ColorDrawable).color)
+        assertTrue(listOf(R.id.agent_tags, R.id.agent_folders, R.id.agent_analyze).all { isOn(before, it) })
+        shoot(before, "ai_ready")
+
+        assertEquals(1, AgentNotes.unseen(app))
+        shoot(gallery, "bell_dot")
+        val bell = open(AgentBellActivity::class.java)
+        shoot(bell, "bell")
+        assertEquals(0, AgentNotes.unseen(app))
+        val row = bell.findViewById<RecyclerView>(R.id.extras_list).findViewHolderForAdapterPosition(0)!!.itemView
+        row.performClick()
+        assertEquals(AgentReviewActivity::class.java.name, shadowOf(bell).nextStartedActivity.component!!.className)
+        AgentNotes.forgetForTests()
+        assertEquals("kept after a restart", 1, AgentNotes.all(app).size)
+    }
+
+    @Test
+    fun choosingForTheAgent() {
+        (1..5).forEach { picture("Download/d$it.png", it, 60, 60) }
+        makeComics()
+        background { fillGalleryCache() }
+        fun Activity.tiles() = findViewById<RecyclerView>(R.id.extras_list)
+        fun Activity.tile(name: String): View = (0 until tiles().childCount).map { tiles().getChildAt(it) }.first { it.contentDescription == name }
+        fun Activity.names() = (0 until tiles().childCount).map { tiles().getChildAt(it).contentDescription.toString() }
+        fun Activity.button() = findViewById<TextView>(R.id.agent_pick)
+
+        val screen = open(AgentPickActivity::class.java, Intent(app, AgentPickActivity::class.java).putExtra("job", "TAGS"))
+        assertEquals("above DCIM", listOf("DCIM", "Download"), screen.names())
+        assertTrue("nothing chosen yet", !screen.button().isEnabled)
+        screen.tile("Download").performLongClick()
+        settle(200)
+        assertEquals("Wybierz (5)", screen.button().text.toString())
+        shoot(screen, "pick_folder")
+        // inside a chosen folder photos can be taken off
+        screen.tile("Download").performClick()
+        settle(300)
+        screen.tile("d2.png").performClick()
+        settle(200)
+        assertEquals("Wybierz (4)", screen.button().text.toString())
+        shoot(screen, "pick_photos")
+        screen.onBackPressedDispatcher.onBackPressed()
+        settle(300)
+        assertEquals(listOf("DCIM", "Download"), screen.names())
+        screen.tile("DCIM").performClick()
+        settle(300)
+        assertTrue("${screen.names()}", screen.names().containsAll(listOf("Ninja", "Samuraje", "rynek_01.png")))
+        screen.findViewById<View>(R.id.agent_pick_cancel).performClick()
+        assertTrue(screen.isFinishing)
+
+        val sort = open(AgentPickActivity::class.java, Intent(app, AgentPickActivity::class.java).putExtra("job", "SORT"))
+        sort.tile("Download").performLongClick()
+        settle(200)
+        assertTrue("no folders here", !sort.button().isEnabled)
+        sort.tile("Download").performClick()
+        settle(300)
+        sort.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.extras_toolbar).menu.getItem(0).let {
+            sort.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.extras_toolbar).menu.performIdentifierAction(it.itemId, 0)
+        }
+        settle(200)
+        assertEquals("Wybierz (5)", sort.button().text.toString())
+    }
+
     @Test
     fun agentCanTagOnlyChosenFoldersOrPhotos() {
         (1..12).forEach { picture("DCIM/Ninja/n$it.png", it, 60, 60) }
@@ -473,7 +577,7 @@ class ScreensTest {
         val download = File(dcim.parentFile, "Download").path
         fun all() = background { Extras.dao(app).agentTags() }.map { it.ckey to it.tag }.toSet()
         fun tags(path: String) = background { Extras.tagsOf(app, listOf(path)).values.flatten() }.associate { it.tag to it.source }
-        fun run(vararg paths: String) = background { Agent.work(app, paths.toList(), false) { FakeEyes(names, seen) } }
+        fun run(vararg paths: String) = background { Agent.work(app, paths.toList(), Agent.Job.TAGS) { FakeEyes(names, seen) } }
             .also { assertEquals(Agent.state.error, Agent.Phase.DONE, Agent.state.phase) }
         background { Extras.changeTags(app, (1..6).map { path("Ninja/n$it.png") }, setOf("moi ninja"), emptySet()) }
 
@@ -481,7 +585,7 @@ class ScreensTest {
         assertEquals("only the folder and the lessons are looked at", 10, seen.size)
         assertEquals(setOf("sword", "armor"), tags("$download/zbroja n1.png").keys)
         assertEquals("nothing outside gets tags", emptyMap<String, Int>(), tags(path("Samuraje/zbroja 1.png")) + tags(path("Ninja/n9.png")))
-        assertEquals(4, background { Agent.lastTagged(app) }.size)
+        assertEquals(4, background { lastPhotos() }.size)
 
         val first = all()
         run(path("Ninja/n9.png"))
@@ -491,14 +595,14 @@ class ScreensTest {
         assertEquals(first, all())
 
         run(download)
-        val screen = open(AgentReviewActivity::class.java)
+        val screen = open(AgentReviewActivity::class.java, AgentNotes.all(app).first().screen(app)!!)
         settle(800)
         shoot(screen, "agent_review")
         fun tap(name: String) {
             chip(screen, name)!!.performClick()
             settle(500)
         }
-        val shown = background { Agent.lastTagged(app) }.first()
+        val shown = background { lastPhotos() }.first()
         tap("armor")
         assertEquals(mapOf("sword" to TAG_FROM_AGENT), tags(shown))
         tap("✕ armor")
@@ -509,7 +613,7 @@ class ScreensTest {
         folder.findViewById<RecyclerView>(R.id.media_grid).findViewHolderForAdapterPosition(0)!!.itemView.performLongClick()
         settle()
         val menu = folder.findViewById<RecyclerView>(R.id.media_grid).adapter!!.actMode()!!.menu
-        assertTrue(menu.findItem(R.id.cab_agent_tags).isVisible)
+        assertTrue("the agent has one place of its own", (0 until menu.size()).none { "AI" in menu.getItem(it).title.toString() })
     }
 
     @Test
@@ -541,7 +645,7 @@ class ScreensTest {
             // a story keeps the stranger with the ninja
             val keys = Extras.index(app, listOf(File(download, "Ninja d1.png").path, File(download, "Ninja d2.png").path))
             Extras.saveStory(app, null, "", keys.values.toList())
-            Agent.work(app, listOf(download.path), true) { eyes }
+            Agent.work(app, listOf(download.path), Agent.Job.SORT) { eyes }
         }
         assertEquals(Agent.state.error, Agent.Phase.DONE, Agent.state.phase)
         val found = background { FolderMatcher.last(app) }!!
@@ -583,6 +687,9 @@ class ScreensTest {
             assertEquals(768, sight.features.size)
             assertEquals(knownTags(app).size, sight.scores.size)
             assertTrue(sight.scores.all { it in 0f..1f })
+            val close = eyes.lookClosely(path("rynek_01.png"))!!
+            assertTrue("a closer look only adds", close.scores.indices.all { close.scores[it] >= sight.scores[it] - 1e-4f })
+            assertTrue(close.features.contentEquals(sight.features))
             // pictures and answers from outside the repository, for checking by hand
             val folder = System.getenv("AGENT_CHECK") ?: return
             File(folder, "list.txt").readLines().forEach { line ->
@@ -633,7 +740,7 @@ class ScreensTest {
     @Test
     fun addingToAStoryNeedsNoNames() {
         makeStoryAndTags()
-        val host = open(AgentNotesActivity::class.java)
+        val host = open(AgentBellActivity::class.java)
         fun next(vararg names: String): Intent? {
             StoryEditActivity.startWithPhotos(host, names.map(::path))
             settle(500)
@@ -656,7 +763,7 @@ class ScreensTest {
 
     @Test
     fun tagWindowStaysOpenWhileTagsAreAdded() {
-        val screen = open(AgentNotesActivity::class.java)
+        val screen = open(AgentBellActivity::class.java)
         shoot(screen, "agent")
         TagsDialog(screen, listOf(path("Ninja/dach.png"))) {}
         settle()
@@ -685,7 +792,7 @@ class ScreensTest {
     @Test
     fun manyTagsFillTheWindowUnderTheField() {
         background { Extras.changeTags(app, listOf(path("Ninja/cien.png")), (1..140).map { "category $it" }.toSet(), emptySet()) }
-        val screen = open(AgentNotesActivity::class.java)
+        val screen = open(AgentBellActivity::class.java)
         TagsDialog(screen, listOf(path("Ninja/dach.png"))) {}
         settle(1500)
         val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
@@ -710,7 +817,7 @@ class ScreensTest {
         val photo = path("Ninja/dach.png")
         val key = background { Extras.index(app, listOf(photo)) }.getValue(photo)
         background { Extras.dao(app).replaceAgentTags(listOf(key), listOf(TagRow(key, "roof", TAG_FROM_AGENT))) }
-        val screen = open(AgentNotesActivity::class.java)
+        val screen = open(AgentBellActivity::class.java)
         fun tap(times: Int) {
             TagsDialog(screen, listOf(photo)) {}
             settle(800)

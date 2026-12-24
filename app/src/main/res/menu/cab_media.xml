@@ -48,14 +48,6 @@
         android:title="@string/properties"
         app:showAsAction="ifRoom" />
     <item
-        android:id="@+id/cab_agent_tags"
-        android:title="@string/agent_tag_these"
-        app:showAsAction="never" />
-    <item
-        android:id="@+id/cab_match_folders"
-        android:title="@string/sort_action"
-        app:showAsAction="never" />
-    <item
         android:id="@+id/cab_create_story_text"
         android:title="@string/create_story"
         app:showAsAction="never" />

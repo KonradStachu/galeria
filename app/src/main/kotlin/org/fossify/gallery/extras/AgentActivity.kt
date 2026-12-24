@@ -1,0 +1,191 @@
+package org.fossify.gallery.extras
+
+import android.content.Context
+import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import com.google.android.material.progressindicator.LinearProgressIndicator
+import org.fossify.commons.dialogs.RadioGroupDialog
+import org.fossify.commons.extensions.adjustAlpha
+import org.fossify.commons.extensions.applyColorFilter
+import org.fossify.commons.extensions.beGone
+import org.fossify.commons.extensions.beVisible
+import org.fossify.commons.extensions.beVisibleIf
+import org.fossify.commons.extensions.getProperTextColor
+import org.fossify.commons.models.RadioItem
+import org.fossify.commons.views.MyTextView
+import org.fossify.gallery.R
+import org.fossify.gallery.extensions.config
+
+const val GREEN = 0xFF2E7D32.toInt()
+
+fun describe(context: Context, state: Agent.State): String = when (state.phase) {
+    Agent.Phase.IDLE -> ""
+    Agent.Phase.LOOKING -> when {
+        state.total == 0 -> context.getString(R.string.agent_preparing)
+        state.secondsLeft < 0 -> context.getString(R.string.agent_looking, state.done, state.total)
+        else -> context.getString(R.string.agent_looking_left, state.done, state.total, state.secondsLeft / 3600, state.secondsLeft / 60 % 60)
+    }
+    Agent.Phase.TAGGING -> context.getString(R.string.agent_tagging)
+    Agent.Phase.DONE -> state.sorted?.let { found ->
+        context.getString(R.string.sort_done, found.matches.count { it.folder != null }, found.matches.size)
+    } ?: state.report?.let { context.getString(R.string.agent_done, it.tags, it.photos) }.orEmpty()
+    Agent.Phase.FAILED -> context.getString(R.string.agent_failed, state.error)
+}
+
+/** The only place where the agent is started. */
+class AgentActivity : ExtrasListActivity() {
+    private class Card(val view: LinearLayout, val icon: ImageView, val title: MyTextView, val text: MyTextView)
+
+    private val timer = Handler(Looper.getMainLooper())
+    private lateinit var status: MyTextView
+    private lateinit var progress: LinearProgressIndicator
+    private lateinit var tags: Card
+    private lateinit var folders: Card
+    private lateinit var analyze: Card
+    private var looked = -1
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding.extrasToolbar.setTitle(R.string.agent)
+        bellMenu = binding.extrasToolbar.menu
+        binding.extrasList.beGone()
+        val margin = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.activity_margin)
+        status = MyTextView(this).apply {
+            id = R.id.agent_status
+            textSize = 16f
+        }
+        progress = LinearProgressIndicator(this).apply { beGone() }
+        tags = card(R.id.agent_tags, R.drawable.ic_tag_vector, R.string.agent_assign_tags, R.string.agent_assign_tags_help) {
+            AgentPickActivity.start(this, Agent.Job.TAGS)
+        }
+        folders = card(R.id.agent_folders, R.drawable.ic_folders_vector, R.string.agent_assign_folder, R.string.agent_assign_folder_help) {
+            AgentPickActivity.start(this, Agent.Job.SORT)
+        }
+        analyze = card(R.id.agent_analyze, R.drawable.ic_agent_plain_vector, R.string.agent_analyze, R.string.agent_analyze_first, ::chooseAnalysis)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(margin, margin / 2, margin, margin)
+            listOf(status, progress, tags.view, folders.view, analyze.view).forEach {
+                addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = margin })
+            }
+        }
+        (binding.extrasList.parent as FrameLayout).addView(ScrollView(this).apply { addView(content) }, 0)
+        binding.extrasButton.setText(R.string.agent_stop)
+        binding.extrasButton.setOnClickListener {
+            Agent.stop()
+            binding.extrasButton.isEnabled = false
+        }
+    }
+
+    private fun card(cardId: Int, picture: Int, name: Int, help: Int, action: () -> Unit): Card {
+        val margin = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.activity_margin)
+        val icon = ImageView(this).apply { setImageResource(picture) }
+        val title = MyTextView(this).apply {
+            setText(name)
+            textSize = 18f
+        }
+        val text = MyTextView(this).apply {
+            setText(help)
+            alpha = 0.75f
+        }
+        val words = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(title)
+            addView(text)
+        }
+        val view = LinearLayout(this).apply {
+            id = cardId
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(margin, margin, margin, margin)
+            addView(icon, LinearLayout.LayoutParams(margin * 2, margin * 2).apply { marginEnd = margin })
+            addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            setOnClickListener { action() }
+        }
+        return Card(view, icon, title, text)
+    }
+
+    private fun paint(card: Card, isEnabled: Boolean, isGreen: Boolean = false) {
+        val ink = getProperTextColor()
+        card.view.background = GradientDrawable().apply {
+            cornerRadius = 16 * resources.displayMetrics.density
+            setColor(if (isGreen) GREEN else ink.adjustAlpha(0.08f))
+        }
+        card.view.isEnabled = isEnabled
+        card.view.alpha = if (isEnabled) 1f else 0.35f
+        card.icon.applyColorFilter(ink)
+        card.title.setTextColor(ink)
+        card.text.setTextColor(ink)
+    }
+
+    private fun chooseAnalysis() {
+        if (!config.wasGalleryAnalyzed) {
+            Agent.startFor(this, null, Agent.Job.ANALYZE, ::refresh)
+            return
+        }
+        val items = arrayListOf(RadioItem(0, getString(R.string.agent_analyze_all)), RadioItem(1, getString(R.string.agent_analyze_folder)))
+        RadioGroupDialog(this, items, -1, R.string.agent_analyze) {
+            if (it == 0) Agent.startFor(this, null, Agent.Job.ANALYZE, ::refresh) else AgentPickActivity.start(this, Agent.Job.ANALYZE)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        load({ Extras.dao(this).lookedAt().size }) {
+            looked = it
+            refresh()
+        }
+        tick()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        timer.removeCallbacksAndMessages(null)
+    }
+
+    override fun agentStateChanged() = refresh()
+
+    private fun tick() {
+        refresh()
+        timer.postDelayed(::tick, 500)
+    }
+
+    private fun refresh() {
+        val state = Agent.state
+        val isReady = config.wasGalleryAnalyzed
+        paint(tags, isReady && !state.isBusy)
+        paint(folders, isReady && !state.isBusy)
+        paint(analyze, !state.isBusy, isGreen = !isReady && !state.isBusy)
+        analyze.text.setText(if (isReady) R.string.agent_analyze_again else R.string.agent_analyze_first)
+
+        progress.beVisibleIf(state.isBusy)
+        binding.extrasButton.beVisibleIf(state.isBusy)
+        if (state.phase == Agent.Phase.TAGGING) binding.extrasButton.isEnabled = false else if (!state.isBusy) binding.extrasButton.isEnabled = true
+        if (state.isBusy) {
+            val isUnknown = state.total == 0 || state.phase == Agent.Phase.TAGGING
+            if (progress.isIndeterminate != isUnknown) {
+                // the view refuses to switch while it is shown
+                progress.beGone()
+                progress.isIndeterminate = isUnknown
+                progress.beVisible()
+            }
+            progress.max = state.total.coerceAtLeast(1)
+            if (!isUnknown) progress.progress = state.done
+        }
+        status.text = when {
+            state.isBusy -> "${describe(this, state)}\n${getString(R.string.agent_busy_hint)}"
+            state.phase != Agent.Phase.IDLE -> describe(this, state)
+            !isReady && looked > 0 -> getString(R.string.agent_unfinished, looked)
+            !isReady -> getString(R.string.agent_start_here)
+            else -> ""
+        }
+        status.beVisibleIf(status.text.isNotEmpty())
+    }
+}

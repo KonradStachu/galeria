@@ -600,6 +600,15 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getBoolean("dark_look_applied", false)
         set(wasDarkLookApplied) = prefs.edit().putBoolean("dark_look_applied", wasDarkLookApplied).apply()
 
+    var wasGalleryAnalyzed: Boolean
+        get() = prefs.getBoolean("gallery_analyzed", false)
+        set(wasGalleryAnalyzed) = prefs.edit().putBoolean("gallery_analyzed", wasGalleryAnalyzed).apply()
+
+    // the usual background, kept while the agent has the app in violet
+    var restingBackground: Int
+        get() = prefs.getInt("resting_background", 0)
+        set(restingBackground) = prefs.edit().putInt("resting_background", restingBackground).apply()
+
     var slideshowSeconds: Int
         get() = prefs.getInt("random_slideshow_seconds", 5)
         set(slideshowSeconds) = prefs.edit().putInt("random_slideshow_seconds", slideshowSeconds).apply()

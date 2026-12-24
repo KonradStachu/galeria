@@ -44,6 +44,6 @@
         android:background="?attr/selectableItemBackgroundBorderless"
         android:contentDescription="@string/agent_notes"
         android:padding="16dp"
-        android:src="@drawable/ic_bell_plain_vector"
+        android:src="@drawable/ic_agent_plain_vector"
         android:tooltipText="@string/agent_notes" />
 </LinearLayout>

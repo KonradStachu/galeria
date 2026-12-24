@@ -1,0 +1,83 @@
+package org.fossify.gallery.extras
+
+import android.content.Context
+import android.content.Intent
+import org.fossify.gallery.R
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/** A message from the agent, shown under the bell. */
+class AgentNote(val id: Long, val job: Agent.Job, val isFailed: Boolean, val text: String, val isSeen: Boolean) {
+    /** Where a tap leads, null when there is nothing to look through. */
+    fun screen(context: Context): Intent? = when {
+        isFailed -> null
+        job == Agent.Job.SORT -> Intent(context, FolderMatchActivity::class.java)
+        else -> Intent(context, AgentReviewActivity::class.java).putExtra(AgentReviewActivity.NOTE, id)
+    }
+}
+
+object AgentNotes {
+    private var loaded: List<AgentNote>? = null
+
+    private fun file(context: Context) = File(context.filesDir, "agent_notes.json")
+
+    private fun photosFile(context: Context, id: Long) = File(context.filesDir, "agent_note_$id.txt")
+
+    @Synchronized
+    fun all(context: Context): List<AgentNote> = loaded ?: read(context).also { loaded = it }
+
+    private fun read(context: Context): List<AgentNote> = try {
+        val rows = JSONArray(file(context).readText())
+        (0 until rows.length()).map(rows::getJSONObject).map {
+            AgentNote(it.getLong("id"), Agent.Job.valueOf(it.getString("job")), it.getBoolean("failed"), it.getString("text"), it.getBoolean("seen"))
+        }
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    @Synchronized
+    private fun save(context: Context, notes: List<AgentNote>) {
+        all(context).filter { old -> notes.none { it.id == old.id } }.forEach { photosFile(context, it.id).delete() }
+        val rows = JSONArray()
+        notes.forEach { rows.put(JSONObject().put("id", it.id).put("job", it.job.name).put("failed", it.isFailed).put("text", it.text).put("seen", it.isSeen)) }
+        file(context).writeText(rows.toString())
+        loaded = notes
+        Agent.changed()
+    }
+
+    fun unseen(context: Context) = all(context).count { !it.isSeen }
+
+    fun add(context: Context, job: Agent.Job, state: Agent.State, photos: List<String>) {
+        val id = maxOf(System.currentTimeMillis(), (all(context).maxOfOrNull { it.id } ?: 0) + 1)
+        photosFile(context, id).writeText(photos.joinToString("\n"))
+        val report = state.report
+        val text = listOfNotNull(
+            describe(context, state),
+            report?.learned?.takeIf { it.isNotEmpty() }?.let { context.getString(R.string.agent_learned, it.joinToString(", ")) },
+            report?.waiting?.takeIf { it.isNotEmpty() }?.let { list ->
+                context.getString(R.string.agent_waiting, TagRule.MIN_EXAMPLES, list.take(10).joinToString(", ") { "${it.tag} (${it.cnt})" })
+            }
+        ).joinToString("\n")
+        val isFailed = state.phase == Agent.Phase.FAILED
+        // only the newest matching is kept, an older message about folders would lead to it too
+        val rest = all(context).filter { isFailed || job != Agent.Job.SORT || it.job != Agent.Job.SORT || it.isFailed }
+        save(context, listOf(AgentNote(id, job, isFailed, text, false)) + rest.take(29))
+    }
+
+    fun markSeen(context: Context) {
+        if (unseen(context) > 0) save(context, all(context).map { AgentNote(it.id, it.job, it.isFailed, it.text, true) })
+    }
+
+    fun clear(context: Context) = save(context, emptyList())
+
+    /** The latest message about tags, the only one whose tagging can still be undone. */
+    fun lastTagging(context: Context) = all(context).firstOrNull { it.job != Agent.Job.SORT && !it.isFailed }?.id
+
+    fun photos(context: Context, id: Long): List<String> =
+        photosFile(context, id).takeIf { it.exists() }?.readLines().orEmpty().filter { it.isNotEmpty() && File(it).exists() }
+
+    fun forgetForTests() {
+        loaded = null
+    }
+}

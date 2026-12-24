@@ -16,6 +16,9 @@ import org.fossify.gallery.dialogs.StoragePermissionRequiredDialog
 import org.fossify.gallery.extensions.addPathToDB
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extensions.updateDirectoryPath
+import org.fossify.gallery.extras.Agent
+import org.fossify.gallery.extras.AgentLook
+import org.fossify.gallery.extras.showBell
 import org.fossify.gallery.helpers.getPermissionsToRequest
 
 open class SimpleActivity : BaseSimpleActivity() {
@@ -34,6 +37,42 @@ open class SimpleActivity : BaseSimpleActivity() {
             }
         }
     }
+
+    /** The bar with the bell, on screens that have one. */
+    protected var bellMenu: android.view.Menu? = null
+        set(value) {
+            field = value
+            value?.showBell(this)
+        }
+
+    private var paintedColor = 0
+    private val onAgentChanged: () -> Unit = ::showAgentState
+
+    override fun onResume() {
+        if (paintedColor == 0) paintedColor = getProperBackgroundColor()
+        AgentLook.sync(this)
+        super.onResume()
+        Agent.watch(onAgentChanged)
+        showAgentState()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        Agent.unwatch(onAgentChanged)
+    }
+
+    private fun showAgentState() {
+        AgentLook.sync(this)
+        val color = getProperBackgroundColor()
+        if (color != paintedColor) {
+            AgentLook.repaint(window.decorView, paintedColor, color)
+            paintedColor = color
+        }
+        bellMenu?.showBell(this)
+        agentStateChanged()
+    }
+
+    protected open fun agentStateChanged() {}
 
     override fun getAppIconIDs() = arrayListOf(
         R.mipmap.ic_launcher_red,

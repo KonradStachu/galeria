@@ -29,11 +29,13 @@ class AgentReviewActivity : ExtrasListActivity() {
     private class Holder(val image: ImageView, val chips: ChipGroup, view: LinearLayout) : RecyclerView.ViewHolder(view)
 
     private var rows = emptyList<Row>()
+    private val noteId by lazy { intent.getLongExtra(NOTE, 0) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding.extrasToolbar.setTitle(R.string.agent_review)
-        binding.extrasToolbar.menu.add(R.string.agent_undo).setOnMenuItemClickListener {
+        // an older tagging was already replaced by the next one
+        if (noteId == AgentNotes.lastTagging(this)) binding.extrasToolbar.menu.add(R.string.agent_undo).setOnMenuItemClickListener {
             ConfirmationDialog(this, getString(R.string.agent_undo_question)) {
                 load({ Agent.undo(this) }) {
                     toast(R.string.agent_undone)
@@ -54,7 +56,7 @@ class AgentReviewActivity : ExtrasListActivity() {
         binding.extrasList.layoutManager = LinearLayoutManager(this)
         binding.extrasList.adapter = Adapter()
         load({
-            val paths = Agent.lastTagged(this)
+            val paths = AgentNotes.photos(this, noteId)
             val tags = Extras.tagsOf(this, paths)
             paths.map { path ->
                 Row(path, if (File(path).isDirectory) Extras.pagesOf(File(path)).firstOrNull()?.path else path, tags[path].orEmpty())
@@ -140,5 +142,9 @@ class AgentReviewActivity : ExtrasListActivity() {
         }
 
         override fun onViewRecycled(holder: Holder) = holder.image.showPhoto(null)
+    }
+
+    companion object {
+        const val NOTE = "note"
     }
 }

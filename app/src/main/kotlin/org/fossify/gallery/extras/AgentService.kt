@@ -64,21 +64,21 @@ class AgentService : Service() {
         worker = null
         handler.removeCallbacksAndMessages(null)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        if (Agent.state.phase == Agent.Phase.DONE) notifications.notify(ID + 1, notification())
+        if (!Agent.state.isBusy) notifications.notify(ID + 1, notification())
         stopSelf()
     }
 
     private fun notification() = NotificationCompat.Builder(this, CHANNEL).apply {
         val state = Agent.state
-        val isTagged = state.phase == Agent.Phase.DONE && (state.report?.photos ?: 0) > 0
-        val isSorted = state.phase == Agent.Phase.DONE && state.sorted != null
-        val screen = if (isSorted) FolderMatchActivity::class.java else if (isTagged) AgentReviewActivity::class.java else AgentNotesActivity::class.java
+        // what a tap opens: the result of this run, or the screen of the agent
+        val note = if (state.isBusy) null else AgentNotes.all(this@AgentService).firstOrNull()
+        val screen = note?.screen(this@AgentService) ?: Intent(this@AgentService, AgentActivity::class.java)
         setSmallIcon(R.drawable.ic_bell_plain_vector)
         setContentTitle(getString(R.string.agent))
         setContentText(describe(this@AgentService, state))
-        setContentIntent(PendingIntent.getActivity(this@AgentService, if (isSorted) 3 else if (isTagged) 2 else 0, Intent(this@AgentService, screen), PendingIntent.FLAG_IMMUTABLE))
+        setContentIntent(PendingIntent.getActivity(this@AgentService, if (note == null) 0 else 2, screen, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
         setOnlyAlertOnce(true)
-        if (state.phase == Agent.Phase.DONE) {
+        if (!state.isBusy) {
             setAutoCancel(true)
         } else {
             setOngoing(true)

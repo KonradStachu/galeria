@@ -70,6 +70,22 @@ object FolderTree {
 
     private fun Directory.single() = copy(subfoldersCount = 1, subfoldersMediaCount = mediaCnt, containsMediaFilesDirectly = true)
 
+    /** Folders shown directly under [prefix], or on the first level when it is empty. [folders] are those that hold photos. */
+    fun children(folders: Collection<String>, prefix: String, roots: List<String>): List<String> {
+        val result = LinkedHashMap<String, String>()
+        folders.filter { prefix.isEmpty() || (it.isInside(prefix) && !it.equals(prefix, true)) }.forEach { folder ->
+            val base = prefix.ifEmpty { roots.filter { folder.isInside(it) }.maxByOrNull { it.length }.orEmpty() }
+            var child = if (base.isEmpty()) folder else childOf(folder, base)
+            // skip folders which only lead to one other folder
+            while (folders.none { it.equals(child, true) }) {
+                val next = folders.filter { it.isInside(child) }.map { childOf(it, child) }.distinctBy { it.lowercase() }
+                child = next.singleOrNull() ?: break
+            }
+            result.putIfAbsent(child.lowercase(), child)
+        }
+        return result.values.toList()
+    }
+
     private fun childOf(path: String, base: String): String {
         val rest = path.drop(base.trimEnd('/').length).trimStart('/')
         return if (rest.isEmpty()) path else "${base.trimEnd('/')}/${rest.substringBefore('/')}"
