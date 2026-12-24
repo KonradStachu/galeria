@@ -85,7 +85,11 @@ class SettingsActivity : SimpleActivity() {
         setupAllowDownGesture()
         setupAllowRotatingWithGestures()
         setupShowNotch()
-        setupBottomActions()
+        // the buttons under a photo are fixed
+        listOf(
+            binding.settingsBottomActionsLabel, binding.settingsBottomActionsCheckboxHolder,
+            binding.settingsManageBottomActionsHolder, binding.settingsBottomActionsDivider
+        ).forEach { it.beGone() }
         setupFileThumbnailStyle()
         setupFolderThumbnailStyle()
         setupKeepLastModified()
@@ -98,7 +102,6 @@ class SettingsActivity : SimpleActivity() {
         setupHideExtendedDetails()
         setupManageExtendedDetails()
         setupSkipDeleteConfirmation()
-        setupManageBottomActions()
         setupUseRecycleBin()
         setupShowRecycleBin()
         setupShowRecycleBinLast()
@@ -678,28 +681,6 @@ class SettingsActivity : SimpleActivity() {
             else -> R.string.screen_rotation_aspect_ratio
         }
     )
-
-    private fun setupBottomActions() {
-        binding.settingsBottomActionsCheckbox.isChecked = config.bottomActions
-        binding.settingsManageBottomActionsHolder.beVisibleIf(config.bottomActions)
-        binding.settingsBottomActionsCheckboxHolder.setOnClickListener {
-            binding.settingsBottomActionsCheckbox.toggle()
-            config.bottomActions = binding.settingsBottomActionsCheckbox.isChecked
-            binding.settingsManageBottomActionsHolder.beVisibleIf(config.bottomActions)
-        }
-    }
-
-    private fun setupManageBottomActions() {
-        binding.settingsManageBottomActionsHolder.setOnClickListener {
-            ManageBottomActionsDialog(this) {
-                if (config.visibleBottomActions == 0) {
-                    binding.settingsBottomActionsCheckboxHolder.callOnClick()
-                    config.bottomActions = false
-                    config.visibleBottomActions = DEFAULT_BOTTOM_ACTIONS
-                }
-            }
-        }
-    }
 
     private fun setupUseRecycleBin() {
         updateRecycleBinButtons()

@@ -522,6 +522,36 @@ class ScreensTest {
     }
 
     @Test
+    @Config(shadows = [NoGifLibrary::class], instrumentedPackages = ["pl.droidsonroids.gif"])
+    fun photoHasItsFourButtonsAndAShortMenu() {
+        val photo = path("Ninja/cien.png")
+        val viewer = org.fossify.gallery.activities.ViewPagerActivity::class.java
+        val screen = open(viewer, Intent(app, viewer).putExtra(org.fossify.gallery.helpers.PATH, photo).putExtra(org.fossify.gallery.helpers.SKIP_AUTHENTICATION, true))
+        settle(2500)
+        val bar = screen.findViewById<ViewGroup>(R.id.bottom_actions)
+        val shown = (0 until bar.childCount).map(bar::getChildAt).filter { it.visibility == View.VISIBLE }.sortedBy { it.left }.map { it.id }
+        assertEquals(listOf(R.id.bottom_favorite, R.id.bottom_tags, R.id.bottom_edit, R.id.bottom_delete), shown)
+        shoot(screen, "photo")
+        val menu = screen.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.medium_viewer_toolbar).menu
+        val names = (0 until menu.size()).map(menu::getItem).filter { it.isVisible }.map { it.title.toString() }
+        println("MENU $names")
+        assertTrue("$names", names.containsAll(listOf("Tagi", "Losuj zdjęcia w tym folderze")))
+        val dao = Extras.dao(app)
+        val key = background { Extras.index(app, listOf(photo)) }.getValue(photo)
+        bar.findViewById<View>(R.id.bottom_favorite).performClick()
+        settle(800)
+        assertEquals("the heart is the same one everywhere", 1, background { dao.reactionFor(key) }?.value)
+        bar.findViewById<View>(R.id.bottom_favorite).performClick()
+        settle(800)
+        assertEquals("and can be taken back", null, background { dao.reactionFor(key) }?.value)
+        menu.performIdentifierAction(R.id.menu_shuffle, 0)
+        assertEquals(path("Ninja"), shadowOf(screen).nextStartedActivity.getStringExtra(SCOPE_FOLDER))
+        bar.findViewById<View>(R.id.bottom_tags).performClick()
+        settle(800)
+        assertTrue(org.robolectric.shadows.ShadowDialog.getLatestDialog().findViewById<View>(R.id.tags_input) != null)
+    }
+
+    @Test
     fun choosingForTheAgent() {
         (1..5).forEach { picture("Download/d$it.png", it, 60, 60) }
         makeComics()
@@ -1262,5 +1292,15 @@ class ScreensTest {
         picture("DCIM/rynek_01.png", 88, 400, 400)
         File(file).setLastModified(1_800_000_000_000)
         assertEquals(listOf("city"), Extras.tagsOf(app, listOf(file))[file]!!.map { it.tag })
+    }
+}
+
+/** The GIF library has native code, which does not exist on a computer. */
+@org.robolectric.annotation.Implements(className = "pl.droidsonroids.gif.GifInfoHandle", isInAndroidSdk = false)
+class NoGifLibrary {
+    companion object {
+        @JvmStatic
+        @org.robolectric.annotation.Implementation
+        fun __staticInitializer__() = Unit
     }
 }

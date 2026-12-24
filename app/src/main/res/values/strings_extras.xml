@@ -167,6 +167,7 @@
     <string name="agent_pick">Choose</string>
     <string name="agent_pick_count">Choose (%d)</string>
     <string name="agent_pick_inside">Open the folder and choose photos</string>
+    <string name="shuffle_folder">Shuffle photos in this folder</string>
     <plurals name="story_photos">
         <item quantity="one">%d photo</item>
         <item quantity="other">%d photos</item>
