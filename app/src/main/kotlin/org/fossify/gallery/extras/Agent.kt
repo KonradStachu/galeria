@@ -26,7 +26,7 @@ object Agent {
 
     class State(
         val phase: Phase = Phase.IDLE, val done: Int = 0, val total: Int = 0, val secondsLeft: Long = -1,
-        val report: Report? = null, val error: String? = null
+        val report: Report? = null, val sorted: Matching? = null, val error: String? = null
     ) {
         val isBusy get() = phase == Phase.LOOKING || phase == Phase.TAGGING
     }
@@ -42,9 +42,13 @@ object Agent {
     @Volatile
     private var scope: List<String>? = null
 
-    fun start(context: Context, only: List<String>? = null) {
+    @Volatile
+    private var isSorting = false
+
+    fun start(context: Context, only: List<String>? = null, sort: Boolean = false) {
         if (state.isBusy) return
         scope = only
+        isSorting = sort
         state = State(Phase.LOOKING)
         ContextCompat.startForegroundService(context, Intent(context, AgentService::class.java))
     }
@@ -55,19 +59,24 @@ object Agent {
     }
 
     /** Started from a folder or from chosen photos. */
-    fun startFor(activity: BaseSimpleActivity, paths: List<String>) = when {
+    fun startFor(activity: BaseSimpleActivity, paths: List<String>, sort: Boolean = false) = when {
         paths.isEmpty() -> activity.toast(R.string.agent_no_photos)
         state.isBusy -> activity.toast(R.string.agent_is_busy)
         else -> activity.handleNotificationPermission {
-            start(activity.applicationContext, paths)
+            start(activity.applicationContext, paths, sort)
             activity.toast(R.string.agent_started, Toast.LENGTH_LONG)
         }
     }
 
-    fun work(context: Context, only: List<String>? = scope, open: () -> Eyes = { ModelEyes(context) }) {
+    fun work(context: Context, only: List<String>? = scope, sort: Boolean = isSorting, open: () -> Eyes = { ModelEyes(context) }) {
         isStopped = false
         state = State(Phase.LOOKING)
         state = try {
+            if (sort) {
+                val matching = FolderMatcher.match(context, only.orEmpty(), { look(context, it, open) }) { state = State(Phase.TAGGING) }
+                state = State(Phase.DONE, sorted = matching)
+                return
+            }
             val everything = subjects(context, only)
             val targets = if (only == null) everything else everything.filterValues { it.isTarget }
             // photos tagged by hand are the lessons, so they are looked at even when only others get tags
@@ -77,6 +86,8 @@ object Agent {
             val shown = if (only == null) report.taggedKeys else report.seenKeys
             lastFile(context).writeText(targets.filterKeys(shown::contains).values.joinToString("\n") { it.path })
             State(Phase.DONE, report = report)
+        } catch (e: FolderMatcher.TooFewFolders) {
+            State(Phase.FAILED, error = context.getString(R.string.sort_too_few))
         } catch (e: UnsatisfiedLinkError) {
             State(Phase.FAILED, error = context.getString(R.string.agent_unsupported))
         } catch (e: OutOfMemoryError) {
@@ -249,7 +260,7 @@ object Agent {
 
     private fun priorOf(photo: Photo, index: Int?) = if (index == null) 0f else logit(photo.guesses[index] ?: 0f)
 
-    private fun readGuesses(text: String): Map<Int, Float> = if (text.isEmpty()) emptyMap() else text.split(';').associate {
+    fun readGuesses(text: String): Map<Int, Float> = if (text.isEmpty()) emptyMap() else text.split(';').associate {
         val at = it.indexOf(':')
         it.substring(0, at).toInt() to it.substring(at + 1).toInt() / 100f
     }

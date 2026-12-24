@@ -41,6 +41,10 @@
         android:title="@string/agent_tag_these"
         app:showAsAction="never" />
     <item
+        android:id="@+id/cab_match_folders"
+        android:title="@string/sort_action"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/cab_folder_tags"
         android:title="@string/folder_tags"
         app:showAsAction="never" />

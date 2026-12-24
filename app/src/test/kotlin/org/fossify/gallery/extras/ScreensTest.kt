@@ -315,7 +315,7 @@ class ScreensTest {
             settle(500)
             val menu = screen.findViewById<RecyclerView>(R.id.directories_grid).adapter!!.actMode()!!.menu
             val shown = (0 until menu.size()).map(menu::getItem).filter { it.isVisible }.map { it.title.toString() }
-            assertTrue("$shown", "Typ folderu" in shown && "Nadaj tagi AI" in shown && "Tagi komiksu" !in shown && shown.none { it.startsWith("Ukryj") || it.startsWith("Przypnij") })
+            assertTrue("$shown", "Typ folderu" in shown && "Nadaj tagi AI" in shown && ("Dopasuj foldery AI" in shown) == (name == "Samuraje") && "Tagi komiksu" !in shown && shown.none { it.startsWith("Ukryj") || it.startsWith("Przypnij") })
             assertEquals("$shown", when (name) {
                 "Samuraje" -> photoOnly
                 "Anime" -> setOf("Tagi folderu")
@@ -431,7 +431,7 @@ class ScreensTest {
         val seen = ArrayList<String>()
         val names = knownTags(app).map { it.name }
         fun tags(name: String) = background { Extras.tagsOf(app, listOf(path(name))).values.flatten() }.associate { it.tag to it.source }
-        fun run() = background { Agent.work(app, null) { FakeEyes(names, seen) } }.also { assertEquals(Agent.state.error, Agent.Phase.DONE, Agent.state.phase) }
+        fun run() = background { Agent.work(app, null, false) { FakeEyes(names, seen) } }.also { assertEquals(Agent.state.error, Agent.Phase.DONE, Agent.state.phase) }
         background {
             Extras.changeTags(app, (1..6).map { path("Ninja/n$it.png") }, setOf("moi ninja"), emptySet())
             Extras.changeTags(app, listOf(path("Samuraje/zbroja 1.png")), setOf("sword"), emptySet())
@@ -473,7 +473,7 @@ class ScreensTest {
         val download = File(dcim.parentFile, "Download").path
         fun all() = background { Extras.dao(app).agentTags() }.map { it.ckey to it.tag }.toSet()
         fun tags(path: String) = background { Extras.tagsOf(app, listOf(path)).values.flatten() }.associate { it.tag to it.source }
-        fun run(vararg paths: String) = background { Agent.work(app, paths.toList()) { FakeEyes(names, seen) } }
+        fun run(vararg paths: String) = background { Agent.work(app, paths.toList(), false) { FakeEyes(names, seen) } }
             .also { assertEquals(Agent.state.error, Agent.Phase.DONE, Agent.state.phase) }
         background { Extras.changeTags(app, (1..6).map { path("Ninja/n$it.png") }, setOf("moi ninja"), emptySet()) }
 
@@ -510,6 +510,69 @@ class ScreensTest {
         settle()
         val menu = folder.findViewById<RecyclerView>(R.id.media_grid).adapter!!.actMode()!!.menu
         assertTrue(menu.findItem(R.id.cab_agent_tags).isVisible)
+    }
+
+    @Test
+    fun agentMatchesFoldersAndMovesOnlyWhenAsked() {
+        (1..10).forEach { picture("DCIM/Ninja/n$it.png", it, 60, 60) }
+        (1..10).forEach { picture("DCIM/Miecze/zbroja m$it.png", 20 + it, 60, 61) }
+        (1..3).forEach { picture("Download/zbroja d$it.png", 40 + it, 60, 62) }
+        (1..2).forEach { picture("Download/Ninja d$it.png", 50 + it, 60, 63) }
+        picture("Download/obce.png", 60, 60, 64)
+        background { fillGalleryCache() }
+        val download = File(dcim.parentFile, "Download")
+        // Samuraje would be just as good a home for armor as Miecze
+        File(path("Samuraje")).deleteRecursively()
+        val names = knownTags(app).map { it.name }
+        val eyes = object : Eyes {
+            override fun look(path: String): Sight {
+                val random = kotlin.random.Random(path.hashCode())
+                val at = if (path.contains("Ninja")) 0 else if (path.contains("zbroja")) 100 else 200
+                return Sight(FloatArray(768) { random.nextFloat() - 0.5f + if (it in at until at + 60) 1.5f else 0f }, FloatArray(names.size))
+            }
+
+            override fun close() = Unit
+        }
+        val stranger = File(download, "obce.png").path
+        val first = File(download, "zbroja d1.png").path
+        background {
+            Extras.changeTags(app, listOf(first), setOf("sword"), emptySet())
+            Extras.setReaction(app, first, 1)
+            // a story keeps the stranger with the ninja
+            val keys = Extras.index(app, listOf(File(download, "Ninja d1.png").path, File(download, "Ninja d2.png").path))
+            Extras.saveStory(app, null, "", keys.values.toList())
+            Agent.work(app, listOf(download.path), true) { eyes }
+        }
+        assertEquals(Agent.state.error, Agent.Phase.DONE, Agent.state.phase)
+        val found = background { FolderMatcher.last(app) }!!
+        val folders = found.matches.associate { File(it.path).name to it.folder?.let { folder -> File(folder).name } }
+        assertEquals(mapOf("zbroja d1.png" to "Miecze", "zbroja d2.png" to "Miecze", "zbroja d3.png" to "Miecze",
+            "Ninja d1.png" to "Ninja", "Ninja d2.png" to "Ninja", "obce.png" to null), folders)
+        assertEquals("nothing has moved yet", 6, download.listFiles()!!.size)
+
+        val screen = open(FolderMatchActivity::class.java)
+        settle(800)
+        shoot(screen, "match_folders")
+        val button = screen.findViewById<TextView>(R.id.extras_button)
+        assertEquals("Przenieś wszystkie dopasowane (5)", button.text.toString())
+        button.performClick()
+        settle(1500)
+        assertEquals(listOf("obce.png"), download.list()!!.toList())
+        val now = path("Miecze/zbroja d1.png")
+        assertTrue(File(now).exists())
+        background {
+            assertEquals("tags follow", listOf("sword"), Extras.tagsOf(app, listOf(now)).values.flatten().map { it.tag })
+            // the gallery lists the new place as soon as it is opened
+            fillGalleryCache()
+            Extras.refresh(app)
+            assertEquals("hearts follow", listOf(now), app.favoritesDB.getValidFavoritePaths())
+            assertEquals(listOf(path("Ninja/Ninja d1.png"), path("Ninja/Ninja d2.png")), Folders.storyGroups(app).single().paths.sorted())
+            assertEquals(5, Extras.dao(app).placed().size)
+            assertEquals(listOf(stranger), FolderMatcher.last(app)!!.matches.map { it.path })
+            assertEquals(5, FolderMatcher.undo(app))
+            assertEquals(6, download.list()!!.size)
+            assertTrue(Extras.dao(app).placed().isEmpty() && !FolderMatcher.canUndo(app))
+        }
     }
 
     @Test
@@ -767,7 +830,7 @@ class ScreensTest {
         ExtrasDatabase.closeForTests()
         val file = app.getDatabasePath("extras.db").path
         android.database.sqlite.SQLiteDatabase.openDatabase(file, null, 0).use { db ->
-            listOf("folder_types", "photo_order", "liked_tags", "main_tags", "looks", "rejected_tags", "agent_before").forEach { db.execSQL("DROP TABLE $it") }
+            listOf("folder_types", "photo_order", "liked_tags", "main_tags", "looks", "rejected_tags", "agent_before", "placed").forEach { db.execSQL("DROP TABLE $it") }
             db.version = 1
         }
         background {

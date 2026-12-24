@@ -217,6 +217,7 @@ class MediaAdapter(
             findItem(R.id.cab_create_story_text).isVisible = isNormal
             findItem(R.id.cab_tags).isVisible = isNormal
             findItem(R.id.cab_agent_tags).isVisible = isNormal
+            findItem(R.id.cab_match_folders).isVisible = isNormal
             findItem(R.id.cab_add_comic).isVisible = isNormal && selectedItems.size > 1
             findItem(R.id.cab_add_to_favorites).isVisible = !isInRecycleBin
             findItem(R.id.cab_move_to).isVisible = !isInRecycleBin
@@ -239,6 +240,10 @@ class MediaAdapter(
             R.id.cab_properties -> showProperties()
             R.id.cab_create_story, R.id.cab_create_story_text -> createStory()
             R.id.cab_tags -> editTags()
+            R.id.cab_match_folders -> {
+                Agent.startFor(activity, getSelectedItems().filter { it.isImage() || it.isGIF() }.map { it.path }, sort = true)
+                finishActMode()
+            }
             R.id.cab_agent_tags -> {
                 Agent.startFor(activity, getSelectedItems().filter { it.isImage() || it.isGIF() }.map { it.path })
                 finishActMode()

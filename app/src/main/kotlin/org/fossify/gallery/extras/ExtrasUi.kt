@@ -77,9 +77,11 @@ fun ImageView.showPhoto(path: String?, size: Int = 0) {
     (if (size > 0) request.override(size) else request).into(this)
 }
 
-enum class ChipLook { ON, OFF, EXCLUDED, AGENT }
+enum class ChipLook { ON, OFF, EXCLUDED, AGENT, SOME }
 
-/** Own tags are filled. Tags added by the agent only have an outline. */
+private const val DARK_ORANGE = 0xFFA84B00.toInt()
+
+/** Own tags are filled, orange ones are only on some of the chosen photos. Tags added by the agent only have an outline. */
 fun BaseSimpleActivity.makeChip(label: String, look: ChipLook): Chip {
     val primary = getProperPrimaryColor()
     val text = getProperTextColor()
@@ -91,6 +93,7 @@ fun BaseSimpleActivity.makeChip(label: String, look: ChipLook): Chip {
             ChipLook.ON -> Triple(primary, primary, primary.getContrastColor())
             ChipLook.OFF -> Triple(getProperBackgroundColor(), text.adjustAlpha(0.4f), text)
             ChipLook.EXCLUDED -> Triple(text.adjustAlpha(0.15f), text.adjustAlpha(0.15f), text)
+            ChipLook.SOME -> Triple(DARK_ORANGE, DARK_ORANGE, 0xFFFFFFFF.toInt())
             ChipLook.AGENT -> Triple(getProperBackgroundColor(), primary, text)
         }
         chipBackgroundColor = ColorStateList.valueOf(fill)

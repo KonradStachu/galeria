@@ -96,13 +96,13 @@ class TagsDialog(private val activity: BaseSimpleActivity, private val paths: Li
         now.entries.sortedWith(compareByDescending<Map.Entry<String, State>> { matches(it.key) }.thenBy { it.value.ordinal }).take(300).forEach { (tag, state) ->
             val look = when {
                 state == State.NONE -> ChipLook.OFF
-                state == State.SOME -> ChipLook.EXCLUDED
+                state == State.SOME -> ChipLook.SOME
                 tag in fromAgent -> ChipLook.AGENT
                 else -> ChipLook.ON
             }
             // drawn on every letter, so the chips are kept
             binding.tagsChips.addView(chips.getOrPut(tag to look) {
-                activity.makeChip(if (state == State.SOME) "– $tag" else tag, look).apply { setOnClickListener { toggle(tag) } }
+                activity.makeChip(tag, look).apply { setOnClickListener { toggle(tag) } }
             })
         }
         binding.tagsPartial.beVisibleIf(now.values.any { it == State.SOME })

@@ -29,7 +29,7 @@ private const val STEPS = 150
 
 fun logit(p: Float): Float = p.coerceIn(0.02f, 0.98f).let { ln(it / (1 - it)) }
 
-private fun dot(a: FloatArray, b: FloatArray): Float {
+fun dot(a: FloatArray, b: FloatArray): Float {
     var sum = 0f
     for (i in a.indices) sum += a[i] * b[i]
     return sum
@@ -129,7 +129,7 @@ fun unpackFeatures(bytes: ByteArray, mean: FloatArray? = null): FloatArray {
     return x
 }
 
-private fun normalize(x: FloatArray) {
+fun normalize(x: FloatArray) {
     val length = sqrt(dot(x, x)).coerceAtLeast(1e-9f)
     for (i in x.indices) x[i] /= length
 }

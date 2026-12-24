@@ -151,6 +151,12 @@
             android:label="@string/tags" />
 
         <activity
+            android:name=".extras.FolderMatchActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/sort_title" />
+
+        <activity
             android:name=".extras.AgentReviewActivity"
             android:configChanges="orientation"
             android:exported="false"

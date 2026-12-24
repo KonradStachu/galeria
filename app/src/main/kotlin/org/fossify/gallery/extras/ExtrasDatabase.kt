@@ -70,6 +70,10 @@ data class RejectedTag(val ckey: String, val tag: String)
 @Entity(tableName = "agent_before", primaryKeys = ["ckey", "tag"])
 data class AgentBefore(val ckey: String, val tag: String)
 
+/** A photo put into its folder with the help of the agent, checked by the owner. The best lesson about that folder. */
+@Entity(tableName = "placed")
+data class Placed(@PrimaryKey val ckey: String)
+
 data class StoryPhoto(val storyId: String, val name: String, val path: String)
 
 data class TagCount(val tag: String, val cnt: Int)
@@ -257,6 +261,18 @@ abstract class ExtrasDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract fun putLooks(rows: List<Look>)
 
+    @Query("SELECT ckey FROM placed")
+    abstract fun placed(): List<String>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    abstract fun putPlaced(rows: List<Placed>)
+
+    @Query("DELETE FROM placed WHERE ckey = :key")
+    abstract fun removePlaced(key: String)
+
+    @Query("SELECT * FROM looks WHERE ckey IN (:keys)")
+    abstract fun looksFor(keys: List<String>): List<Look>
+
     @Query("SELECT * FROM rejected_tags")
     abstract fun rejected(): List<RejectedTag>
 
@@ -312,8 +328,8 @@ abstract class ExtrasDao {
 @Database(
     entities = [MediaKey::class, TagRow::class, Story::class, StoryItem::class, Reaction::class, ViewStat::class,
         FolderType::class, PhotoOrder::class, LikedTag::class, MainTag::class,
-        Look::class, RejectedTag::class, AgentBefore::class],
-    version = 4,
+        Look::class, RejectedTag::class, AgentBefore::class, Placed::class],
+    version = 5,
     exportSchema = false
 )
 abstract class ExtrasDatabase : RoomDatabase() {
@@ -325,7 +341,7 @@ abstract class ExtrasDatabase : RoomDatabase() {
 
         fun get(context: Context): ExtrasDatabase = db ?: synchronized(this) {
             db ?: Room.databaseBuilder(context.applicationContext, ExtrasDatabase::class.java, "extras.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build().also { db = it }
         }
 
@@ -348,6 +364,12 @@ abstract class ExtrasDatabase : RoomDatabase() {
                 db.execSQL("CREATE TABLE IF NOT EXISTS `looks` (`ckey` TEXT NOT NULL, `features` BLOB NOT NULL, `guesses` TEXT NOT NULL, PRIMARY KEY(`ckey`))")
                 db.execSQL("CREATE TABLE IF NOT EXISTS `rejected_tags` (`ckey` TEXT NOT NULL, `tag` TEXT NOT NULL, PRIMARY KEY(`ckey`, `tag`))")
                 db.execSQL("CREATE TABLE IF NOT EXISTS `agent_before` (`ckey` TEXT NOT NULL, `tag` TEXT NOT NULL, PRIMARY KEY(`ckey`, `tag`))")
+            }
+        }
+
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `placed` (`ckey` TEXT NOT NULL, PRIMARY KEY(`ckey`))")
             }
         }
 

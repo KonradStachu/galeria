@@ -203,4 +203,46 @@ class LogicTest {
         assertTrue(TagRule.known().score(nothing, logit(0.5f)) > 0)
         assertTrue(TagRule.known().score(nothing, logit(0.2f)) < 0)
     }
+
+    @Test
+    fun foldersAreToldApartAndStrangersAreNot() {
+        val random = kotlin.random.Random(7)
+        // all folders share a strong common style, each differs in a few features only
+        fun photo(kind: Int) = unpackFeatures(packFeatures(FloatArray(768) {
+            random.nextFloat() - 0.5f + (if (it < 200) 1f else 0f) + if (kind >= 0 && it in 300 + kind * 30 until 330 + kind * 30) 0.8f else 0f
+        }))
+        val sizes = listOf(40, 25, 8, 12)
+        val raw = sizes.flatMapIndexed { kind, count -> List(count) { photo(kind) to kind } }
+        val mean = FloatArray(768) { i -> raw.map { it.first[i] }.average().toFloat() }
+        fun centered(x: FloatArray) = FloatArray(768) { x[it] - mean[it] }.also(::normalize)
+        val none = FloatArray(4)
+        val started = System.nanoTime()
+        val judge = FolderJudge(raw.map { (x, kind) -> FolderLesson(centered(x), kind, none) }, 4)
+        println("FOLDERS in ${(System.nanoTime() - started) / 1_000_000} ms, ${judge.right}/${judge.checked}")
+        fun answer(kind: Int, fit: FloatArray = none): Int? {
+            val lesson = FolderLesson(centered(photo(kind)), 0, fit)
+            val p = judge.judge(lesson.x, fit)
+            val best = p.indices.maxBy { p[it] }
+            return best.takeIf { judge.isSure(p, best, listOf(lesson)) }
+        }
+        val answers = (0..3).map { kind -> (1..50).map { answer(kind) } }
+        answers.forEachIndexed { kind, list ->
+            assertTrue("$kind: $list", list.count { it == kind } > 40 && list.count { it != null && it != kind } < 3)
+        }
+        assertTrue("strangers stay out", (1..50).count { answer(-1) == null } > 40)
+        assertTrue("the tag of a folder decides where the picture alone does not", (1..50).count { answer(-1, floatArrayOf(0f, 0f, 1f, 0f)) == 2 } > 40)
+    }
+
+    @Test
+    fun movingNeverWritesOverAnotherFile() {
+        val root = java.nio.file.Files.createTempDirectory("move").toFile()
+        val from = File(root, "a").apply { mkdirs() }
+        val to = File(root, "b").apply { mkdirs() }
+        File(to, "x.png").writeText("old")
+        val moved = moveFile(File(from, "x.png").apply { writeText("new") }, to)!!
+        assertEquals("x_1.png", moved.name)
+        assertEquals(listOf("old", "new"), listOf(File(to, "x.png"), moved).map { it.readText() })
+        assertTrue(from.list()!!.isEmpty())
+        root.deleteRecursively()
+    }
 }

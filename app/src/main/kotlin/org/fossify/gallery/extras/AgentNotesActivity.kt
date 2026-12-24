@@ -28,7 +28,9 @@ fun describe(context: Context, state: Agent.State): String = when (state.phase) 
         else -> context.getString(R.string.agent_looking_left, state.done, state.total, state.secondsLeft / 3600, state.secondsLeft / 60 % 60)
     }
     Agent.Phase.TAGGING -> context.getString(R.string.agent_tagging)
-    Agent.Phase.DONE -> state.report?.let { context.getString(R.string.agent_done, it.tags, it.photos) }.orEmpty()
+    Agent.Phase.DONE -> state.sorted?.let { found ->
+        context.getString(R.string.sort_done, found.matches.count { it.folder != null }, found.matches.size)
+    } ?: state.report?.let { context.getString(R.string.agent_done, it.tags, it.photos) }.orEmpty()
     Agent.Phase.FAILED -> context.getString(R.string.agent_failed, state.error)
 }
 
@@ -40,6 +42,7 @@ class AgentNotesActivity : ExtrasListActivity() {
     private lateinit var progress: LinearProgressIndicator
     private lateinit var undo: MaterialButton
     private lateinit var review: MaterialButton
+    private lateinit var folders: MaterialButton
     private lateinit var chips: ChipGroup
     private var shownReport: Agent.Report? = null
     private var lastPhase: Agent.Phase? = null
@@ -77,11 +80,15 @@ class AgentNotesActivity : ExtrasListActivity() {
             setText(R.string.agent_review)
             setOnClickListener { startActivity(android.content.Intent(this@AgentNotesActivity, AgentReviewActivity::class.java)) }
         }
+        folders = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            setTextColor(getProperTextColor())
+            setOnClickListener { startActivity(android.content.Intent(this@AgentNotesActivity, FolderMatchActivity::class.java)) }
+        }
         chips = ChipGroup(this)
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(margin, margin, margin, margin)
-            listOf(status, progress, details, chips, review, undo).forEach {
+            listOf(status, progress, details, folders, chips, review, undo).forEach {
                 addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = margin })
             }
         }
@@ -143,10 +150,12 @@ class AgentNotesActivity : ExtrasListActivity() {
         chips.removeAllViews()
         undo.beGone()
         review.beGone()
+        folders.beGone()
         details.setTextColor(getProperTextColor())
         val report = state.report
         details.text = when {
             state.isBusy -> getString(R.string.agent_busy_hint)
+            state.sorted != null -> ""
             report == null -> getString(R.string.agent_intro)
             else -> listOfNotNull(
                 report.learned.takeIf { it.isNotEmpty() }?.let { getString(R.string.agent_learned, it.joinToString(", ")) },
@@ -159,10 +168,14 @@ class AgentNotesActivity : ExtrasListActivity() {
         if (state.isBusy) return
         load({
             val dao = Extras.dao(this)
-            Triple(dao.agentBefore().isNotEmpty(), Agent.lastTagged(this).isNotEmpty(), dao.mainTags().toSet())
-        }) { (canUndo, canReview, main) ->
+            val waiting = FolderMatcher.last(this)?.matches?.size ?: 0
+            waiting to Triple(dao.agentBefore().isNotEmpty(), Agent.lastTagged(this).isNotEmpty(), dao.mainTags().toSet())
+        }) { (waiting, tagging) ->
+            val (canUndo, canReview, main) = tagging
             if (Agent.state.isBusy) return@load
             undo.beVisibleIf(canUndo)
+            folders.text = getString(R.string.sort_waiting, waiting)
+            folders.beVisibleIf(waiting > 0)
             review.beVisibleIf(canReview)
             chips.removeAllViews()
             report?.top?.take(60)?.forEach { row ->
