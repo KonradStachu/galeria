@@ -214,6 +214,17 @@
     <string name="tag_guesses">Review new AI tags</string>
     <string name="tag_guesses_count">Reviewed: %1$d of %2$d</string>
     <string name="tag_guesses_finished">There are no new AI tags on the approved photos</string>
+    <string name="recipe_option">What it is made of</string>
+    <string name="recipe_title">What \"%s\" is made of</string>
+    <string name="recipe_without">without %s</string>
+    <string name="recipe_parts">Chosen</string>
+    <string name="recipe_choose">Tags to choose from</string>
+    <string name="recipe_unknown">Neither you nor the AI know such a tag</string>
+    <string name="recipe_help">Tap a tag to change it:\n1. must be on the photo\n2. or: one of these is enough\n3. without: must not be there\n4. not chosen</string>
+    <string name="recipe_or">or</string>
+    <string name="recipe_needs_one">Choose at least one tag that must be on the photo</string>
+    <string name="recipe_saved">Saved. The AI will use it the next time you start it.</string>
+    <string name="recipe_new_tag">New tag</string>
     <plurals name="story_photos">
         <item quantity="one">%d photo</item>
         <item quantity="other">%d photos</item>

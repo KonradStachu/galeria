@@ -6,8 +6,13 @@ typealias Meaning = (Map<Int, Float>) -> Float
 /**
  * The owner's words for things the model calls differently ("male") or only knows by parts ("half human").
  * These are given from the first run on. Examples tagged by hand bend them, like any other tag the model knows.
+ * The owner's own [recipes] put new words together from others.
  */
-class Concepts(vocabulary: List<KnownTag>) {
+class Concepts(vocabulary: List<KnownTag>, recipes: List<RecipePart> = emptyList()) {
+    private val recipeOf = recipes.groupBy { it.tag }
+
+    // numbers of parts the owner has put on a photo by hand, below those of the model
+    private val partNumbers = recipes.map { it.part }.distinct().withIndex().associate { it.value to -1 - it.index }
     private val byName = vocabulary.associate { it.name to it.index }
 
     private fun any(vararg names: String): Meaning = anyOf(names.mapNotNull(byName::get))
@@ -68,7 +73,38 @@ class Concepts(vocabulary: List<KnownTag>) {
     val names get() = own.keys
 
     /** Null for a word the model has never heard of, which it can only learn from examples. */
-    fun meaningOf(tag: String): Meaning? {
+    fun meaningOf(tag: String): Meaning? = meaningOf(tag, emptySet())
+
+    private fun meaningOf(tag: String, asked: Set<String>): Meaning? {
+        val alone = plainMeaning(tag)
+        val parts = recipeOf[tag]?.takeIf { tag !in asked } ?: return alone
+        fun of(kind: Int) = parts.filter { it.kind == kind }.map { partMeaning(it.part, asked + tag) }
+        val either = of(PART_EITHER)
+        val oneOfThem: Meaning = { seen -> either.maxOf { it(seen) } }
+        val needed = of(PART_NEEDED) + if (either.isEmpty()) emptyList() else listOf(oneOfThem)
+        val banned = of(PART_BANNED)
+        if (needed.isEmpty() && alone == null) return null
+        return { seen ->
+            // what the model itself knows about the word still counts
+            val whole = if (needed.isEmpty()) 0f else needed.minOf { it(seen) }
+            minOf(maxOf(alone?.invoke(seen) ?: 0f, whole), 1 - (banned.maxOfOrNull { it(seen) } ?: 0f))
+        }
+    }
+
+    /** A part tagged by hand is certain, whatever the model sees. */
+    private fun partMeaning(part: String, asked: Set<String>): Meaning {
+        val number = partNumbers.getValue(part)
+        val meaning = meaningOf(part, asked)
+        return { seen -> seen[number] ?: meaning?.invoke(seen) ?: 0f }
+    }
+
+    /** What the model saw, with the parts that the owner put on the photo or took off it. */
+    fun withOwnTags(guesses: Map<Int, Float>, own: Set<String>, refused: Set<String>): Map<Int, Float> {
+        val sure = partNumbers.filterKeys { it in own || it in refused }
+        return if (sure.isEmpty()) guesses else guesses + sure.entries.associate { it.value to if (it.key in own) 1f else 0f }
+    }
+
+    private fun plainMeaning(tag: String): Meaning? {
         val plain = tag.replace('-', ' ').replace('_', ' ')
         own[plain]?.let { return it }
         own[SAME[plain]]?.let { return it }

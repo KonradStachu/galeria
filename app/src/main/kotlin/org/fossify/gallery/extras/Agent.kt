@@ -226,18 +226,23 @@ object Agent {
     private fun learn(context: Context, present: Set<String>): Knowledge? {
         val dao = Extras.dao(context)
         val vocabulary = knownTags(context)
-        val concepts = Concepts(vocabulary)
+        val concepts = Concepts(vocabulary, dao.recipes())
+        val rows = dao.allTags()
+        val own = rows.filter { it.source == TAG_FROM_USER && it.tag !in FILE_TAGS }.groupBy({ it.ckey }, { it.tag }).mapValues { it.value.toSet() }
+        val rejected = dao.rejected()
+        val refused = rejected.groupBy({ it.tag }, { it.ckey }).mapValues { it.value.toSet() }
+        val refusedOn = rejected.groupBy({ it.ckey }, { it.tag }).mapValues { it.value.toSet() }
         val photos = generateSequence(0) { it + PAGE }.map { dao.looks(it, PAGE) }.takeWhile { it.isNotEmpty() }.flatten()
             .filter { it.ckey in present && it.features.isNotEmpty() }
-            .map { Photo(it.ckey, it.features, readGuesses(it.guesses)) }.toList()
+            .map { look ->
+                val guesses = concepts.withOwnTags(readGuesses(look.guesses), own[look.ckey].orEmpty(), refusedOn[look.ckey].orEmpty())
+                Photo(look.ckey, look.features, guesses)
+            }.toList()
         if (photos.isEmpty()) return null
 
         val mean = FloatArray(photos[0].packed.size)
         photos.forEach { photo -> unpackFeatures(photo.packed).forEachIndexed { i, x -> mean[i] += x / photos.size } }
 
-        val rows = dao.allTags()
-        val own = rows.filter { it.source == TAG_FROM_USER && it.tag !in FILE_TAGS }.groupBy({ it.ckey }, { it.tag }).mapValues { it.value.toSet() }
-        val refused = dao.rejected().groupBy({ it.tag }, { it.ckey }).mapValues { it.value.toSet() }
         val main = (dao.mainTags() + concepts.names).distinct().filter { it !in FILE_TAGS && "*" !in refused[it].orEmpty() }
 
         val learned = ArrayList<String>()

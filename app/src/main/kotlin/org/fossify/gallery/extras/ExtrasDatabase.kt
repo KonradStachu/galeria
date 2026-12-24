@@ -80,6 +80,14 @@ data class Placed(@PrimaryKey val ckey: String)
 @Entity(tableName = "confirmed_tags", primaryKeys = ["ckey", "tag"])
 data class ConfirmedTag(val ckey: String, val tag: String)
 
+const val PART_NEEDED = 0
+const val PART_EITHER = 1
+const val PART_BANNED = 2
+
+/** One ingredient of [tag]: a photo has the tag with all needed parts, at least one of the "either" ones and none of the banned. */
+@Entity(tableName = "recipes", primaryKeys = ["tag", "part"])
+data class RecipePart(val tag: String, val part: String, val kind: Int)
+
 /** A photo whose tags the owner has gone through and approved in [TagSessionActivity]. */
 @Entity(tableName = "reviewed")
 data class Reviewed(@PrimaryKey val ckey: String, val ts: Long)
@@ -165,6 +173,9 @@ abstract class ExtrasDao {
         note(mapOf(new to rows.size), RENAMED)
         if (old in likedTags()) likeTags(listOf(LikedTag(new)))
         if (old in mainTags()) addMainTags(listOf(MainTag(new)))
+        putRecipes(recipes().filter { it.tag == old || it.part == old }.map {
+            RecipePart(if (it.tag == old) new else it.tag, if (it.part == old) new else it.part, it.kind)
+        }.filter { it.tag != it.part })
         removeTag(old, RENAMED)
     }
 
@@ -174,6 +185,7 @@ abstract class ExtrasDao {
         deleteTagEverywhere(tag)
         unlikeTag(tag)
         removeMainTag(tag)
+        forgetInRecipes(tag)
         reject(listOf(RejectedTag("*", tag)))
     }
 
@@ -298,6 +310,28 @@ abstract class ExtrasDao {
 
     @Query("SELECT * FROM looks WHERE ckey IN (:keys)")
     abstract fun looksFor(keys: List<String>): List<Look>
+
+    @Query("SELECT * FROM recipes ORDER BY rowid")
+    abstract fun recipes(): List<RecipePart>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract fun putRecipes(rows: List<RecipePart>)
+
+    @Query("DELETE FROM recipes WHERE tag = :tag")
+    abstract fun deleteRecipe(tag: String)
+
+    @Query("DELETE FROM recipes WHERE tag = :tag OR part = :tag")
+    abstract fun forgetInRecipes(tag: String)
+
+    @Transaction
+    open fun saveRecipe(tag: String, parts: List<RecipePart>) {
+        deleteRecipe(tag)
+        if (parts.isEmpty()) return
+        putRecipes(parts)
+        addMainTags(listOf(MainTag(tag)))
+        // deleted once, wanted again now
+        allow(listOf("*"), tag)
+    }
 
     @Query("SELECT * FROM reviewed")
     abstract fun reviewed(): List<Reviewed>
@@ -467,8 +501,8 @@ abstract class ExtrasDao {
 @Database(
     entities = [MediaKey::class, TagRow::class, Story::class, StoryItem::class, Reaction::class, ViewStat::class,
         FolderType::class, PhotoOrder::class, LikedTag::class, MainTag::class,
-        Look::class, RejectedTag::class, AgentBefore::class, Placed::class, TagChange::class, ConfirmedTag::class, Reviewed::class],
-    version = 8,
+        Look::class, RejectedTag::class, AgentBefore::class, Placed::class, TagChange::class, ConfirmedTag::class, Reviewed::class, RecipePart::class],
+    version = 9,
     exportSchema = false
 )
 abstract class ExtrasDatabase : RoomDatabase() {
@@ -480,7 +514,7 @@ abstract class ExtrasDatabase : RoomDatabase() {
 
         fun get(context: Context): ExtrasDatabase = db ?: synchronized(this) {
             db ?: Room.databaseBuilder(context.applicationContext, ExtrasDatabase::class.java, "extras.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                 .build().also { db = it }
         }
 
@@ -509,6 +543,12 @@ abstract class ExtrasDatabase : RoomDatabase() {
         private val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE IF NOT EXISTS `placed` (`ckey` TEXT NOT NULL, PRIMARY KEY(`ckey`))")
+            }
+        }
+
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `recipes` (`tag` TEXT NOT NULL, `part` TEXT NOT NULL, `kind` INTEGER NOT NULL, PRIMARY KEY(`tag`, `part`))")
             }
         }
 

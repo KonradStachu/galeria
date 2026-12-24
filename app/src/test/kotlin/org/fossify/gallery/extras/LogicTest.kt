@@ -263,6 +263,37 @@ class LogicTest {
     }
 
     @Test
+    fun aTagCanBeMadeOfOthers() {
+        val vocabulary = File("src/main/assets/agent/tags.tsv").readLines().mapIndexed { i, line -> line.split('\t').let { KnownTag(i, it[0], it[1] == "4", it[2].toInt(), it[3] == "1") } }
+        val number = vocabulary.associate { it.name to it.index }
+        val concepts = Concepts(vocabulary, listOf(
+            RecipePart("ronin", "samurai", PART_NEEDED), RecipePart("ronin", "katana", PART_NEEDED), RecipePart("ronin", "japanese armor", PART_BANNED),
+            RecipePart("old ronin", "ronin", PART_NEEDED), RecipePart("old ronin", "old man", PART_NEEDED),
+            RecipePart("samurai", "japanese armor", PART_NEEDED), RecipePart("samurai", "katana", PART_NEEDED),
+            RecipePart("a", "b", PART_NEEDED), RecipePart("b", "a", PART_NEEDED), RecipePart("mine", "moj tag", PART_NEEDED),
+            RecipePart("fighter", "armor", PART_NEEDED), RecipePart("fighter", "sword", PART_EITHER), RecipePart("fighter", "polearm", PART_EITHER),
+            RecipePart("beast", "wolf", PART_EITHER), RecipePart("beast", "lion", PART_EITHER)
+        ))
+        fun sure(tag: String, vararg seen: Pair<String, Float>) = concepts.meaningOf(tag)!!(seen.associate { number.getValue(it.first) to it.second })
+        assertEquals("the weakest part decides", 0.6f, sure("ronin", "samurai" to 0.9f, "katana" to 0.6f), 0.001f)
+        assertEquals(0f, sure("ronin", "samurai" to 0.9f), 0.001f)
+        assertEquals("a forbidden part", 0.1f, sure("ronin", "samurai" to 0.9f, "katana" to 0.9f, "japanese armor" to 0.9f), 0.001f)
+        assertEquals("made of a made one", 0.7f, sure("old ronin", "samurai" to 0.9f, "katana" to 0.8f, "old man" to 0.7f), 0.001f)
+        assertEquals("known without its parts", 0.9f, sure("samurai", "samurai" to 0.9f), 0.001f)
+        assertEquals("or by its parts alone", 0.7f, sure("samurai", "japanese armor" to 0.7f, "katana" to 0.8f), 0.001f)
+        assertEquals("one of the weapons is enough", 0.8f, sure("fighter", "armor" to 0.9f, "polearm" to 0.8f), 0.001f)
+        assertEquals("but there must be one", 0f, sure("fighter", "armor" to 0.9f), 0.001f)
+        assertEquals("and the rest as well", 0f, sure("fighter", "sword" to 0.9f), 0.001f)
+        assertEquals("only alternatives", 0.7f, sure("beast", "lion" to 0.7f), 0.001f)
+        assertEquals("two made of each other do not loop", 0f, sure("a"), 0.001f)
+        val byHand = concepts.withOwnTags(mapOf(number.getValue("samurai") to 0.9f), setOf("katana", "moj tag"), emptySet())
+        assertEquals("tagged by hand counts as seen", 0.9f, concepts.meaningOf("ronin")!!(byHand), 0.001f)
+        assertEquals("also a word the model does not know", 1f, concepts.meaningOf("mine")!!(byHand), 0.001f)
+        val refused = concepts.withOwnTags(mapOf(number.getValue("samurai") to 0.9f, number.getValue("katana") to 0.9f), emptySet(), setOf("katana"))
+        assertEquals("taken off by hand is not there", 0f, concepts.meaningOf("ronin")!!(refused), 0.001f)
+    }
+
+    @Test
     fun movingNeverWritesOverAnotherFile() {
         val root = java.nio.file.Files.createTempDirectory("move").toFile()
         val from = File(root, "a").apply { mkdirs() }

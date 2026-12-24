@@ -279,6 +279,7 @@ object Extras {
             .put("mainTags", JSONArray(dao.mainTags()))
             .put("rejected", JSONArray().apply { dao.rejected().forEach { put(JSONArray().put(it.ckey).put(it.tag)) } })
             .put("reviewed", JSONArray().apply { dao.reviewed().forEach { put(JSONArray().put(it.ckey).put(it.ts)) } })
+            .put("recipes", JSONArray().apply { dao.recipes().forEach { put(JSONArray().put(it.tag).put(it.part).put(it.kind)) } })
             .put("folderTypes", JSONArray().apply { dao.folderTypes().forEach { put(JSONArray().put(it.path).put(it.type)) } })
             .put("photoOrder", JSONArray().apply { dao.allPhotoOrders().forEach { put(JSONArray().put(it.folder).put(it.name).put(it.position)) } })
             .put("tags", JSONArray().apply { dao.allTags().forEach { put(JSONArray().put(it.ckey).put(it.tag).put(it.source)) } })
@@ -317,6 +318,7 @@ object Extras {
         val main = json.optJSONArray("mainTags")?.let { list -> (0 until list.length()).map { MainTag(list.getString(it)) } }.orEmpty()
         val rejected = json.optJSONArray("rejected")?.arrays().orEmpty().map { RejectedTag(it.getString(0), it.getString(1)) }
         val reviewed = json.optJSONArray("reviewed")?.arrays().orEmpty().map { Reviewed(it.getString(0), it.getLong(1)) }
+        val recipes = json.optJSONArray("recipes")?.arrays().orEmpty().map { RecipePart(it.getString(0), it.getString(1), it.getInt(2)) }
         val types = json.optJSONArray("folderTypes")?.arrays().orEmpty().map { FolderType(it.getString(0), it.getInt(1)) }
         val orders = json.optJSONArray("photoOrder")?.arrays().orEmpty().map { PhotoOrder(it.getString(0), it.getString(1), it.getInt(2)) }
 
@@ -329,6 +331,7 @@ object Extras {
             dao.addMainTags(main)
             dao.reject(rejected)
             dao.putReviewed(reviewed)
+            dao.putRecipes(recipes)
             dao.putFolderTypes(types)
             dao.putPhotoOrder(orders)
             val newer = dao.allReactions().associateBy { it.ckey }

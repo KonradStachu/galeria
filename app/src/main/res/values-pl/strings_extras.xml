@@ -214,6 +214,17 @@
     <string name="tag_guesses">Przejrzyj nowe tagi AI</string>
     <string name="tag_guesses_count">Przejrzane: %1$d z %2$d</string>
     <string name="tag_guesses_finished">Nie ma nowych tagów AI na zatwierdzonych zdjęciach</string>
+    <string name="recipe_option">Z czego się składa</string>
+    <string name="recipe_title">Z czego składa się „%s”</string>
+    <string name="recipe_without">bez %s</string>
+    <string name="recipe_parts">Wybrane</string>
+    <string name="recipe_choose">Tagi do wyboru</string>
+    <string name="recipe_unknown">Takiego tagu nie ma u Ciebie i AI go nie zna</string>
+    <string name="recipe_help">Kolejne stuknięcia zmieniają tag:\n1. musi być na zdjęciu\n2. albo: wystarczy jeden z tych\n3. bez: nie może go być\n4. usunięty z listy</string>
+    <string name="recipe_or">albo</string>
+    <string name="recipe_needs_one">Wybierz choć jeden tag, który musi być na zdjęciu</string>
+    <string name="recipe_saved">Zapisane. AI użyje tego przy następnym uruchomieniu.</string>
+    <string name="recipe_new_tag">Nowy tag</string>
     <plurals name="story_photos">
         <item quantity="one">%d zdjęcie</item>
         <item quantity="few">%d zdjęcia</item>

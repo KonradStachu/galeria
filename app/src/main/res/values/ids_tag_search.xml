@@ -2,4 +2,6 @@
 <resources>
     <item name="tag_search" type="id" />
     <item name="tag_search_clear" type="id" />
+    <item name="tag_new" type="id" />
+    <item name="tag_new_name" type="id" />
 </resources>

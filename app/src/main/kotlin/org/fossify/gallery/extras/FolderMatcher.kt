@@ -197,7 +197,7 @@ object FolderMatcher {
         val learned = usable.flatMap(inFolders::get)
         val mean = FloatArray(learned.first().features.size)
         learned.forEach { row -> unpackFeatures(row.features).forEachIndexed { i, x -> mean[i] += x / learned.size } }
-        val concepts = Concepts(knownTags(context))
+        val concepts = Concepts(knownTags(context), dao.recipes())
         val tags = rows.groupBy({ it.ckey }, { it.tag }).mapValues { it.value.toSet() }
         // a folder also answers for the tags of the folders above it
         val wanted = usable.map { i -> folderTags.filterKeys { folders[i].lowercase().isInside(it) }.values.flatten().distinct().map { it to concepts.meaningOf(it) } }

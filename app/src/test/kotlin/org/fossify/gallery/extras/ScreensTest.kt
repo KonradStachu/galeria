@@ -597,6 +597,77 @@ class ScreensTest {
     }
 
     @Test
+    fun aNewTagIsMadeOfOthersAndGivenByTheAgent() {
+        background { Extras.changeTags(app, listOf(path("Ninja/dach.png")), setOf("human"), emptySet()) }
+        val screen = open(TagManagerActivity::class.java)
+        settle(800)
+        fun dialog() = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+        fun ok() {
+            dialog().getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+            settle(800)
+        }
+        screen.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.extras_toolbar).menu.performIdentifierAction(R.id.tag_new, 0)
+        settle(300)
+        dialog().findViewById<TextView>(R.id.tag_new_name)!!.text = "Zbrojny"
+        ok()
+        fun chip(label: String) = find(dialog().window!!.decorView, com.google.android.material.chip.Chip::class.java) { it.text.toString() == label }
+        fun pick(word: String) {
+            dialog().findViewById<TextView>(R.id.tags_input)!!.text = word
+            settle(300)
+            chip(word)!!.performClick()
+            settle(300)
+        }
+        assertTrue("own tags are offered at once", chip("human") != null)
+        pick("sword")
+        chip("sword")!!.performClick()
+        settle(300)
+        chip("albo sword")!!.performClick()
+        settle(300)
+        val open = dialog()
+        ok()
+        assertTrue("only a forbidden one is not enough", open.isShowing)
+        chip("bez sword")!!.performClick()
+        settle(300)
+        pick("sword")
+        pick("armor")
+        pick("hat")
+        listOf("hat", "albo hat").forEach {
+            chip(it)!!.performClick()
+            settle(300)
+        }
+        listOf("bow (weapon)", "polearm").forEach { pick(it) }
+        chip("bow (weapon)")!!.performClick()
+        settle(300)
+        chip("polearm")!!.performClick()
+        settle(300)
+        chip("sword")!!.performClick()
+        settle(300)
+        assertTrue(dialog().findViewById<TextView>(R.id.tags_partial)!!.text.startsWith("zbrojny = armor + (sword albo bow (weapon) albo polearm), bez hat"))
+        dialog().window!!.decorView.let { view ->
+            val picture = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(picture))
+            File("/tmp/shots/recipe.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 90, it) }
+        }
+        ok()
+        assertEquals(5, background { Extras.dao(app).recipes() }.size)
+        assertTrue(texts(screen.findViewById(R.id.extras_list)).any { it == "= armor + (sword albo bow (weapon) albo polearm), bez hat" })
+        shoot(screen, "recipe_list")
+
+        // sword and armor are seen on the photos called "zbroja"
+        val names = knownTags(app).map { it.name }
+        background { Agent.work(app, null, Agent.Job.ANALYZE) { FakeEyes(names, ArrayList()) } }
+        assertEquals(Agent.state.error, Agent.Phase.DONE, Agent.state.phase)
+        val given = background { Extras.dao(app).rowsWithTag("zbrojny") }.map { it.ckey }.toSet()
+        val expected = background { Extras.index(app, listOf(1, 2, 10).map { path("Samuraje/zbroja $it.png") }) }.values.toSet()
+        assertEquals("without a single example", expected, given)
+
+        background { Extras.dao(app).renameTag("armor", "pancerz") }
+        assertTrue(background { Extras.dao(app).recipes() }.any { it.tag == "zbrojny" && it.part == "pancerz" && it.kind == PART_NEEDED })
+        background { Extras.dao(app).removeTag("zbrojny") }
+        assertTrue(background { Extras.dao(app).recipes() }.isEmpty())
+    }
+
+    @Test
     fun clearingTagsAsksFirst() {
         val inFolder = listOf(path("Samuraje/zbroja 1.png"), path("Samuraje/zbroja 2.png"))
         val other = path("Ninja/dach.png")
@@ -1158,6 +1229,7 @@ class ScreensTest {
         android.database.sqlite.SQLiteDatabase.openDatabase(app.getDatabasePath("extras.db").path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
             it.execSQL("DROP TABLE confirmed_tags")
             it.execSQL("DROP TABLE reviewed")
+            it.execSQL("DROP TABLE recipes")
             it.version = 6
         }
         assertEquals(listOf("samurai"), background { Extras.tagsOf(app, listOf(path("Ninja/dach.png"))) }.values.flatten().map { it.tag })
