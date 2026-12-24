@@ -701,6 +701,36 @@ class ScreensTest {
         File("/tmp/shots/tags_many.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 90, it) }
     }
 
+    @Test
+    fun tagsOfAWholeFolderAreSavedAtOnce() {
+        val folder = File(dcim, "Duzy").apply { mkdirs() }
+        val paths = (1..800).map { i -> File(folder, "f$i.png").apply { writeText("photo number $i") }.path }
+        background { Extras.index(app, paths) }
+        val tags = setOf("one", "two", "three", "four")
+        val started = java.util.concurrent.CountDownLatch(1)
+        val saving = kotlin.concurrent.thread {
+            started.countDown()
+            val from = System.nanoTime()
+            Extras.changeTags(app, paths, tags, emptySet())
+            println("SAVED in ${(System.nanoTime() - from) / 1_000_000} ms")
+        }
+        started.await()
+        // coming back to the folder while the tags are still being saved
+        repeat(20) {
+            Thread.sleep(15)
+            val counts = background { Extras.tagsOf(app, paths) }.values.map { it.size }.toSet()
+            assertTrue("half saved: $counts", counts == setOf(0) || counts == setOf(4))
+        }
+        saving.join()
+        assertEquals(setOf(4), background { Extras.tagsOf(app, paths) }.values.map { it.size }.toSet())
+        background { Extras.changeTags(app, paths, emptySet(), setOf("two")) }
+        assertEquals(setOf(setOf("one", "three", "four")), background { Extras.tagsOf(app, paths) }.values.map { rows -> rows.map { it.tag }.toSet() }.toSet())
+        assertEquals(800, background { Extras.dao(app).rejected() }.size)
+        // a broken file cannot be tagged, and must not make a tag look like it is missing somewhere
+        val broken = File(folder, "pusty.png").apply { createNewFile() }.path
+        assertEquals(800, background { Extras.tagsOf(app, paths + broken) }.size)
+    }
+
     private fun android.app.Dialog.cancelIfOutside() {
         val event = android.view.MotionEvent.obtain(0, 0, android.view.MotionEvent.ACTION_DOWN, -500f, -500f, 0)
         onTouchEvent(event)

@@ -137,6 +137,8 @@ object Extras {
 
     // ---- tags ----
 
+    /** Files that cannot be read have no key and are left out. */
+    @Synchronized
     fun tagsOf(context: Context, paths: List<String>): Map<String, List<TagRow>> {
         val keys = index(context, paths)
         val byKey = if (paths.size == 1) {
@@ -144,20 +146,13 @@ object Extras {
         } else {
             dao(context).allTags().groupBy { it.ckey }
         }
-        return paths.associateWith { byKey[keys[it]].orEmpty() }
+        return paths.filter { it in keys }.associateWith { byKey[keys[it]].orEmpty() }
     }
 
-    fun changeTags(context: Context, paths: List<String>, add: Set<String>, remove: Set<String>) {
-        val dao = dao(context)
-        index(context, paths).values.distinct().forEach { key ->
-            dao.putTags(add.map { TagRow(key, it, TAG_FROM_USER) })
-            add.forEach { dao.allow(key, it) }
-            // both a lesson for the agent and a promise that the tag will not come back
-            val here = dao.tagsFor(key).map { it.tag }.toSet()
-            dao.reject(remove.filter { it in here }.map { RejectedTag(key, it) })
-            remove.forEach { dao.deleteTag(key, it) }
-        }
-    }
+    /** All photos or none, and nobody reads the tags in the middle of it. */
+    @Synchronized
+    fun changeTags(context: Context, paths: List<String>, add: Set<String>, remove: Set<String>) =
+        dao(context).changeTags(index(context, paths).values.distinct(), add, remove)
 
     // ---- hearts ----
 

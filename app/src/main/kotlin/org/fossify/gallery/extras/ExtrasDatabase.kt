@@ -282,8 +282,27 @@ abstract class ExtrasDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     abstract fun reject(rows: List<RejectedTag>)
 
-    @Query("DELETE FROM rejected_tags WHERE tag = :tag AND ckey IN (:key, '*')")
-    abstract fun allow(key: String, tag: String)
+    @Query("DELETE FROM rejected_tags WHERE tag = :tag AND ckey IN (:keys)")
+    abstract fun allow(keys: List<String>, tag: String)
+
+    @Query("SELECT ckey FROM tags WHERE tag = :tag AND ckey IN (:keys)")
+    abstract fun keysWithTag(keys: List<String>, tag: String): List<String>
+
+    @Query("DELETE FROM tags WHERE tag = :tag AND ckey IN (:keys)")
+    abstract fun deleteTagFrom(keys: List<String>, tag: String)
+
+    @Transaction
+    open fun changeTags(keys: List<String>, add: Set<String>, remove: Set<String>) = keys.chunked(500).forEach { some ->
+        add.forEach { tag ->
+            putTags(some.map { TagRow(it, tag, TAG_FROM_USER) })
+            allow(some + "*", tag)
+        }
+        remove.forEach { tag ->
+            // both a lesson for the agent and a promise that the tag will not come back
+            reject(keysWithTag(some, tag).map { RejectedTag(it, tag) })
+            deleteTagFrom(some, tag)
+        }
+    }
 
     @Query("SELECT * FROM tags WHERE source = 1")
     abstract fun agentTags(): List<TagRow>
