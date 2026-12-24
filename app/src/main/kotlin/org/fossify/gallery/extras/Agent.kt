@@ -18,7 +18,11 @@ import kotlin.random.Random
 object Agent {
     enum class Phase { IDLE, LOOKING, TAGGING, DONE, FAILED }
 
-    enum class Job { TAGS, SORT, ANALYZE }
+    enum class Job {
+        TAGS, SORT, ANALYZE, CHECK_TAGS, CHECK_FOLDER;
+
+        val isAboutFolders get() = this == SORT || this == CHECK_FOLDER
+    }
 
     /** Own tags waiting for more photos, with how many they have. */
     class Report(
@@ -28,7 +32,7 @@ object Agent {
 
     class State(
         val phase: Phase = Phase.IDLE, val done: Int = 0, val total: Int = 0, val secondsLeft: Long = -1,
-        val report: Report? = null, val sorted: Matching? = null, val error: String? = null
+        val report: Report? = null, val sorted: Matching? = null, val checkedTags: TagCheck? = null, val error: String? = null
     ) {
         val isBusy get() = phase == Phase.LOOKING || phase == Phase.TAGGING
     }
@@ -61,7 +65,8 @@ object Agent {
     private var scope: List<String>? = null
 
     @Volatile
-    private var job = Job.ANALYZE
+    var job = Job.ANALYZE
+        private set
 
     fun start(context: Context, only: List<String>? = null, job: Job = Job.ANALYZE) {
         if (state.isBusy) return
@@ -101,8 +106,8 @@ object Agent {
     private fun run(context: Context, only: List<String>?, job: Job, open: () -> Eyes): State {
         tagged = emptyList()
         return try {
-            if (job == Job.SORT) {
-                val matching = FolderMatcher.match(context, only.orEmpty(), { look(context, it, emptySet(), open) }) { state = State(Phase.TAGGING) }
+            if (job.isAboutFolders) {
+                val matching = FolderMatcher.match(context, only.orEmpty(), job == Job.CHECK_FOLDER, { look(context, it, emptySet(), open) }) { state = State(Phase.TAGGING) }
                 return State(Phase.DONE, sorted = matching)
             }
             lookAgainAtGifs(context)
@@ -112,6 +117,12 @@ object Agent {
             val again = if (job == Job.ANALYZE && only != null) targets.keys else emptySet()
             // photos tagged by hand are the lessons, so they are looked at even when only others get tags
             look(context, everything.filterValues { it.isTarget || it.isLesson }.mapValues { it.value.files }, again, open)
+            if (job == Job.CHECK_TAGS) {
+                state = State(Phase.TAGGING, state.done, state.total)
+                val found = check(context, everything.keys, targets)
+                TagCheck.save(context, found)
+                return State(Phase.DONE, checkedTags = found)
+            }
             if (only == null && !isStopped) context.config.wasGalleryAnalyzed = true
             state = State(Phase.TAGGING, state.done, state.total)
             val report = tag(context, everything.keys, targets.keys)
@@ -203,17 +214,23 @@ object Agent {
 
     private class Photo(val key: String, val packed: ByteArray, val guesses: Map<Int, Float>)
 
-    private class Rule(val tag: String, val meaning: Meaning?, val rule: TagRule, val most: Int)
+    /** [unseen] by photo: judged as if its tags were not known. */
+    private class Rule(val tag: String, val meaning: Meaning?, val rule: TagRule, val most: Int, val unseen: Map<String, Float>, val doubt: Float, val belongs: Float)
 
-    /** Learns from everything in [present], gives tags only to [targets]. */
-    private fun tag(context: Context, present: Set<String>, targets: Set<String>): Report {
+    private class Knowledge(
+        val vocabulary: List<KnownTag>, val photos: List<Photo>, val mean: FloatArray, val rows: List<TagRow>, val own: Map<String, Set<String>>,
+        val refused: Map<String, Set<String>>, val main: List<String>, val rules: List<Rule>, val learned: List<String>, val waiting: List<TagCount>
+    )
+
+    /** Learns from everything in [present]. */
+    private fun learn(context: Context, present: Set<String>): Knowledge? {
         val dao = Extras.dao(context)
         val vocabulary = knownTags(context)
         val concepts = Concepts(vocabulary)
         val photos = generateSequence(0) { it + PAGE }.map { dao.looks(it, PAGE) }.takeWhile { it.isNotEmpty() }.flatten()
             .filter { it.ckey in present && it.features.isNotEmpty() }
             .map { Photo(it.ckey, it.features, readGuesses(it.guesses)) }.toList()
-        if (photos.isEmpty()) return Report(0, 0, emptyList(), emptyList(), emptyList())
+        if (photos.isEmpty()) return null
 
         val mean = FloatArray(photos[0].packed.size)
         photos.forEach { photo -> unpackFeatures(photo.packed).forEachIndexed { i, x -> mean[i] += x / photos.size } }
@@ -231,14 +248,57 @@ object Agent {
             when {
                 yes >= TagRule.MIN_EXAMPLES -> {
                     learned.add(tag)
-                    Rule(tag, meaning, learnTag(lessons(photos, tag, meaning, own, refused[tag].orEmpty(), mean), meaning != null), if (meaning != null) Int.MAX_VALUE else maxOf(20, yes * 3))
+                    val lessons = lessons(photos, tag, meaning, own, refused[tag].orEmpty(), mean)
+                    val study = studyTag(lessons, meaning != null)
+                    val unseen = lessons.indices.associate { lessons[it].key to study.unseen[it] }
+                    Rule(tag, meaning, study.rule, if (meaning != null) Int.MAX_VALUE else maxOf(20, yes * 3), unseen, study.doubt, study.belongs)
                 }
-                meaning != null -> Rule(tag, meaning, TagRule.known(), Int.MAX_VALUE)
+                meaning != null -> Rule(tag, meaning, TagRule.known(), Int.MAX_VALUE, emptyMap(), TagRule.KNOWN_DOUBT, 0f)
                 else -> null.also { if (yes > 0) waiting.add(TagCount(tag, yes)) }
             }
         }
 
-        val chosen = photos.filter { it.key in targets }
+        return Knowledge(vocabulary, photos, mean, rows, own, refused, main, rules, learned, waiting)
+    }
+
+    /** Looks for tags that do not fit their photo and for those that seem to be missing. Changes nothing. */
+    private fun check(context: Context, present: Set<String>, targets: Map<String, Subject>): TagCheck {
+        val known = learn(context, present) ?: return TagCheck(emptyList(), 0)
+        val settled = Extras.dao(context).confirmed().mapTo(HashSet()) { it.ckey to it.tag }
+        val tags = known.rows.groupBy({ it.ckey }, { it.tag }).mapValues { it.value.toSet() }
+        val chosen = known.photos.filter { it.key in targets && tags[it.key].orEmpty().any { tag -> tag !in FILE_TAGS } }
+        val doubts = chosen.mapNotNull { photo ->
+            val x = unpackFeatures(photo.packed, known.mean)
+            val here = tags.getValue(photo.key)
+            val wrong = ArrayList<Pair<Float, String>>()
+            val missing = ArrayList<Pair<Float, String>>()
+            known.rules.forEach { rule ->
+                val score = rule.unseen[photo.key] ?: rule.rule.score(x, priorOf(photo, rule.meaning))
+                if (rule.tag in here) {
+                    if (score < rule.doubt && (photo.key to rule.tag) !in settled) wrong.add(rule.doubt - score to rule.tag)
+                } else if (score > rule.belongs && isFree(photo.key, rule.tag, known.own, known.refused)) {
+                    missing.add(score - rule.belongs to rule.tag)
+                }
+            }
+            if (wrong.isEmpty() && missing.isEmpty()) return@mapNotNull null
+            wrong.sortByDescending { it.first }
+            missing.sortByDescending { it.first }
+            TagDoubt(targets.getValue(photo.key).path, wrong.map { it.second }, missing.take(MOST_MISSING).map { it.second })
+        }
+        // wrong tags do more harm than missing ones
+        return TagCheck(doubts.sortedWith(compareByDescending<TagDoubt> { it.wrong.size }.thenByDescending { it.missing.size }), chosen.size)
+    }
+
+    /** Gives tags to [targets] with what was learned from [present]. */
+    private fun tag(context: Context, present: Set<String>, targets: Set<String>): Report {
+        val known = learn(context, present) ?: return Report(0, 0, emptyList(), emptyList(), emptyList())
+        val dao = Extras.dao(context)
+        val mean = known.mean
+        val own = known.own
+        val refused = known.refused
+        val rules = known.rules
+        val rows = known.rows
+        val chosen = known.photos.filter { it.key in targets }
         val found = ArrayList<TagRow>()
         val scored = rules.map { ArrayList<Pair<Float, String>>() }
         chosen.forEach { photo ->
@@ -252,13 +312,13 @@ object Agent {
             scored[i].sortedByDescending { it.first }.take(rule.most).forEach { found.add(TagRow(it.second, rule.tag, TAG_FROM_AGENT)) }
         }
         val inUse = rows.filter { it.source == TAG_FROM_AGENT && it.ckey !in targets }.mapTo(HashSet()) { it.tag }
-        found.addAll(proposals(chosen, vocabulary, main.toSet(), own, refused, inUse))
+        found.addAll(proposals(chosen, known.vocabulary, known.main.toSet(), own, refused, inUse))
 
         val seen = chosen.mapTo(HashSet()) { it.key }
         dao.replaceAgentTags(seen, found)
         val counts = found.groupingBy { it.tag }.eachCount().map { TagCount(it.key, it.value) }.sortedByDescending { it.cnt }
         val taggedKeys = found.mapTo(HashSet()) { it.ckey }
-        return Report(taggedKeys.size, found.size, counts, learned, waiting.sortedByDescending { it.cnt }, seen, taggedKeys)
+        return Report(taggedKeys.size, found.size, counts, known.learned, known.waiting.sortedByDescending { it.cnt }, seen, taggedKeys)
     }
 
     private fun isFree(key: String, tag: String, own: Map<String, Set<String>>, refused: Map<String, Set<String>>) =
@@ -293,7 +353,7 @@ object Agent {
         val without = rest.filter { it.key !in refused && own[it.key].orEmpty().isNotEmpty() }.shuffled(random).take(300)
         val unknown = rest.filter { own[it.key].orEmpty().isEmpty() && it.key !in refused && (meaning == null || meaning(it.guesses) < 0.35f) }
             .shuffled(random).take(300)
-        val example = { photo: Photo, isYes: Boolean, weight: Float -> Example(unpackFeatures(photo.packed, mean), priorOf(photo, meaning), isYes, weight) }
+        val example = { photo: Photo, isYes: Boolean, weight: Float -> Example(unpackFeatures(photo.packed, mean), priorOf(photo, meaning), isYes, weight, photo.key) }
         return yes.shuffled(random).take(400).map { example(it, true, 1f) } + wrong.map { example(it, false, 3f) } +
             without.map { example(it, false, 1f) } + unknown.map { example(it, false, 0.3f) }
     }
@@ -314,5 +374,6 @@ object Agent {
     private const val PAGES = 6
     private const val PAGE = 300
     private const val PROPOSALS = 10
+    private const val MOST_MISSING = 6
     private const val MOST_PROPOSED = 500
 }

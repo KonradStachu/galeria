@@ -12,7 +12,8 @@ class AgentNote(val id: Long, val job: Agent.Job, val isFailed: Boolean, val tex
     /** Where a tap leads, null when there is nothing to look through. */
     fun screen(context: Context): Intent? = when {
         isFailed -> null
-        job == Agent.Job.SORT -> Intent(context, FolderMatchActivity::class.java)
+        job.isAboutFolders -> Intent(context, FolderMatchActivity::class.java)
+        job == Agent.Job.CHECK_TAGS -> Intent(context, TagCheckActivity::class.java)
         else -> Intent(context, AgentReviewActivity::class.java).putExtra(AgentReviewActivity.NOTE, id)
     }
 }
@@ -60,8 +61,11 @@ object AgentNotes {
             }
         ).joinToString("\n")
         val isFailed = state.phase == Agent.Phase.FAILED
-        // only the newest matching is kept, an older message about folders would lead to it too
-        val rest = all(context).filter { isFailed || job != Agent.Job.SORT || it.job != Agent.Job.SORT || it.isFailed }
+        // only the newest result about folders and the newest check of tags are kept, older messages would lead to them too
+        fun isReplaced(old: AgentNote) = !isFailed && !old.isFailed &&
+            (job.isAboutFolders && old.job.isAboutFolders || job == Agent.Job.CHECK_TAGS && old.job == job)
+
+        val rest = all(context).filterNot(::isReplaced)
         save(context, listOf(AgentNote(id, job, isFailed, text, false)) + rest.take(29))
     }
 
@@ -72,7 +76,7 @@ object AgentNotes {
     fun clear(context: Context) = save(context, emptyList())
 
     /** The latest message about tags, the only one whose tagging can still be undone. */
-    fun lastTagging(context: Context) = all(context).firstOrNull { it.job != Agent.Job.SORT && !it.isFailed }?.id
+    fun lastTagging(context: Context) = all(context).firstOrNull { (it.job == Agent.Job.TAGS || it.job == Agent.Job.ANALYZE) && !it.isFailed }?.id
 
     fun photos(context: Context, id: Long): List<String> =
         photosFile(context, id).takeIf { it.exists() }?.readLines().orEmpty().filter { it.isNotEmpty() && File(it).exists() }

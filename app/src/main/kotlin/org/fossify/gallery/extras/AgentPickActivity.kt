@@ -91,7 +91,7 @@ class AgentPickActivity : ExtrasListActivity() {
         onBackPressedDispatcher.addCallback(this, goUp)
         load({
             Extras.visibleMedia(this, withVideos = true).sortedByDescending { it.modified }.groupBy({ it.parentPath }, { it.path }) to
-                if (canPickFolders) Extras.comics(this).associateBy { it.path } else emptyMap()
+                if (canPickFolders && job != Agent.Job.CHECK_FOLDER) Extras.comics(this).associateBy { it.path } else emptyMap()
         }) { (found, foundComics) ->
             photos = found
             comics = foundComics
@@ -277,6 +277,8 @@ class AgentPickActivity : ExtrasListActivity() {
             Agent.Job.TAGS -> R.string.agent_assign_tags
             Agent.Job.SORT -> R.string.agent_assign_folder
             Agent.Job.ANALYZE -> R.string.agent_analyze
+            Agent.Job.CHECK_TAGS -> R.string.agent_check_tags
+            Agent.Job.CHECK_FOLDER -> R.string.agent_check_folder
         }
 
         fun start(context: Context, job: Agent.Job) = context.startActivity(Intent(context, AgentPickActivity::class.java).putExtra(JOB, job.name))

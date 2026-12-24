@@ -25,15 +25,17 @@ import org.fossify.gallery.dialogs.PickDirectoryDialog
 
 /** Folders proposed by the agent. Nothing moves before a button is pressed, and the last move can be undone. */
 class FolderMatchActivity : ExtrasListActivity() {
-    private class Header(val folder: String?, val count: Int)
+    private class Header(val home: String?, val folder: String?, val photos: List<Match>)
 
-    private class HeaderHolder(val title: MyTextView, val button: MaterialButton, view: View) : RecyclerView.ViewHolder(view)
+    private class HeaderHolder(val title: MyTextView, val button: MaterialButton, val keep: MaterialButton, view: View) : RecyclerView.ViewHolder(view)
 
     private class PhotoHolder(val image: ImageView) : RecyclerView.ViewHolder(image)
 
     private var matches = ArrayList<Match>()
     private var right = 0
     private var checked = 0
+    private var seen = -1
+    private val isCheck get() = seen >= 0
     private var rows = emptyList<Any>()
     private lateinit var summary: MyTextView
 
@@ -69,13 +71,16 @@ class FolderMatchActivity : ExtrasListActivity() {
         matches = ArrayList(it?.matches.orEmpty())
         right = it?.right ?: 0
         checked = it?.checked ?: 0
+        seen = it?.seen ?: -1
+        binding.extrasToolbar.setTitle(if (isCheck) R.string.agent_check_folder else R.string.sort_title)
+        binding.extrasPlaceholder.setText(if (isCheck) R.string.check_folder_empty else R.string.sort_empty)
         show()
     }
 
     private fun show() {
         // the biggest groups first, the unknown ones at the end
-        val groups = matches.groupBy { it.folder }.entries.sortedWith(compareBy({ it.key == null }, { -it.value.size }))
-        rows = groups.flatMap { (folder, list) -> listOf(Header(folder, list.size)) + list }
+        val groups = matches.groupBy { (if (isCheck) it.path.getParentPath() else null) to it.folder }.entries.sortedWith(compareBy({ it.key.second == null }, { -it.value.size }))
+        rows = groups.flatMap { (way, list) -> listOf(Header(way.first, way.second, list)) + list }
         binding.extrasList.adapter?.notifyDataSetChanged()
         val sure = matches.count { it.folder != null }
         binding.extrasButton.text = getString(R.string.sort_move_all, sure)
@@ -83,12 +88,12 @@ class FolderMatchActivity : ExtrasListActivity() {
         binding.extrasPlaceholder.beVisibleIf(matches.isEmpty())
         binding.extrasToolbar.menu.findItem(UNDO).isVisible = FolderMatcher.canUndo(this)
         summary.setTextColor(getProperTextColor())
-        summary.text = listOfNotNull(getString(R.string.sort_help), if (checked > 0) getString(R.string.sort_checked, right, checked) else null).joinToString(" ")
+        summary.text = listOfNotNull(getString(if (isCheck) R.string.check_folder_help else R.string.sort_help), if (checked > 0) getString(R.string.sort_checked, right, checked) else null).joinToString(" ")
         binding.extrasHeader.beVisibleIf(matches.isNotEmpty())
     }
 
     private fun changed() {
-        val now = Matching(ArrayList(matches), right, checked)
+        val now = Matching(ArrayList(matches), right, checked, seen)
         load({ FolderMatcher.save(this, now) }) {}
         show()
     }
@@ -111,6 +116,13 @@ class FolderMatchActivity : ExtrasListActivity() {
     /** Photos of a story stay together, whatever is chosen for one of them. */
     private fun together(match: Match) = if (match.group == null) listOf(match) else matches.filter { it.group == match.group }
 
+    /** In a check this also tells the agent that the photos are where they belong. */
+    private fun leave(list: List<Match>) {
+        matches.removeAll(list.toSet())
+        if (isCheck) load({ FolderMatcher.keep(this, list) }) {}
+        changed()
+    }
+
     private fun choose(list: List<Match>, folder: String) {
         list.forEach { it.folder = folder }
         changed()
@@ -129,9 +141,8 @@ class FolderMatchActivity : ExtrasListActivity() {
             chooseOther(together(match))
             true
         }
-        menu.add(0, 11, 11, R.string.sort_skip).setOnMenuItemClickListener {
-            matches.removeAll(together(match).toSet())
-            changed()
+        menu.add(0, 11, 11, if (isCheck) R.string.check_folder_keep else R.string.sort_skip).setOnMenuItemClickListener {
+            leave(together(match))
             true
         }
         menu.add(0, 12, 12, R.string.sort_show).setOnMenuItemClickListener {
@@ -161,15 +172,29 @@ class FolderMatchActivity : ExtrasListActivity() {
             }
             val margin = (16 * dp).toInt()
             val title = MyTextView(parent.context).apply { textSize = 17f }
-            val button = MaterialButton(parent.context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+            fun button() = MaterialButton(parent.context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+            val move = button()
+            val keep = button()
+            val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
             val view = LinearLayout(parent.context).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(margin, margin / 2, margin, 0)
-                layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                addView(button)
+                layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, wrap)
+                if (isCheck) {
+                    // two folder names and two buttons do not fit next to each other
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.START
+                    addView(title)
+                    addView(LinearLayout(parent.context).apply {
+                        addView(move, LinearLayout.LayoutParams(wrap, wrap).apply { marginEnd = margin / 2 })
+                        addView(keep)
+                    })
+                } else {
+                    addView(title, LinearLayout.LayoutParams(0, wrap, 1f))
+                    addView(move)
+                }
             }
-            return HeaderHolder(title, button, view)
+            return HeaderHolder(title, move, keep, view)
         }
 
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
@@ -181,13 +206,16 @@ class FolderMatchActivity : ExtrasListActivity() {
             } else if (holder is HeaderHolder && row is Header) {
                 val text = getProperTextColor()
                 holder.title.setTextColor(text)
-                holder.title.text = "${row.folder?.let(::shortPath) ?: getString(R.string.sort_unknown)}  ·  ${row.count}"
+                val target = row.folder?.let(::shortPath) ?: getString(R.string.sort_unknown)
+                holder.title.text = "${if (row.home == null) target else getString(R.string.check_folder_way, shortPath(row.home), target)}  ·  ${row.photos.size}"
+                holder.keep.setText(R.string.check_folder_keep)
+                holder.keep.setTextColor(text)
+                holder.keep.setOnClickListener { leave(row.photos) }
                 holder.button.setTextColor(text)
                 holder.button.setText(if (row.folder == null) R.string.sort_choose else R.string.sort_move)
                 holder.button.beVisible()
                 holder.button.setOnClickListener {
-                    val list = matches.filter { it.folder == row.folder }
-                    if (row.folder == null) chooseOther(list) else move(list)
+                    if (row.folder == null) chooseOther(row.photos) else move(row.photos)
                 }
             }
         }

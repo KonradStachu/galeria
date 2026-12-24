@@ -483,6 +483,7 @@ class ScreensTest {
         view(0).performLongClick()
         finger(android.view.MotionEvent.ACTION_UP, 0)
         assertEquals("the first one is only selected", listOf(0), selected())
+        background { Extras.changeTags(app, listOf(name(2)), setOf("samurai", "armor"), emptySet()) }
         assertEquals(null, dialog())
 
         view(3).performLongClick()
@@ -491,14 +492,30 @@ class ScreensTest {
         val shown = dialog()!!
         assertTrue(shown.isShowing)
         assertEquals("looking does not select", listOf(0), selected())
-        assertTrue(shown.findViewById<android.widget.ImageView>(R.id.peek_photo).drawable != null)
+        val pager = shown.findViewById<ViewPager>(R.id.peek_pager)
+        assertEquals(3, pager.currentItem)
+        assertTrue(pager.findViewWithTag<ViewGroup>(3).findViewById<android.widget.ImageView>(R.id.peek_photo).drawable != null)
+        fun shownTags() = shown.findViewById<ViewGroup>(R.id.peek_tags).let { group -> (0 until group.childCount).map { (group.getChildAt(it) as TextView).text.toString() } }
+        assertEquals(listOf("Brak tagów"), shownTags())
+        // the next photo, chosen from there
+        pager.currentItem = 2
+        settle(800)
+        assertEquals(listOf("armor", "samurai"), shownTags())
+        shown.findViewById<View>(R.id.peek_select).performClick()
+        settle(300)
+        assertEquals(listOf(0, 2), selected())
+        assertTrue("stays open for the next ones", shown.isShowing)
+        assertEquals("Odznacz", shown.findViewById<TextView>(R.id.peek_select).text.toString())
         shown.window!!.decorView.let { view ->
             val picture = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
             screen.window.decorView.draw(Canvas(picture))
             view.draw(Canvas(picture))
             File("/tmp/shots/peek.png").apply { parentFile!!.mkdirs() }.outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 90, it) }
         }
-        shown.findViewById<View>(R.id.peek_outside).performClick()
+        shown.findViewById<View>(R.id.peek_select).performClick()
+        settle(300)
+        assertEquals("Zaznacz", shown.findViewById<TextView>(R.id.peek_select).text.toString())
+        pager.findViewWithTag<View>(2).performClick()
         settle(300)
         assertTrue(!shown.isShowing)
         assertEquals(listOf(0), selected())
@@ -512,6 +529,8 @@ class ScreensTest {
         view(3).performLongClick()
         finger(android.view.MotionEvent.ACTION_UP, 3)
         dialog()!!.findViewById<View>(R.id.peek_select).performClick()
+        dialog()!!.findViewById<View>(R.id.peek_tags).performClick()
+        assertTrue(!dialog()!!.isShowing)
         settle(300)
         assertEquals("chosen from the large photo", listOf(0, 3), selected())
 
@@ -907,6 +926,148 @@ class ScreensTest {
             assertEquals(6, download.list()!!.size)
             assertTrue(Extras.dao(app).placed().isEmpty() && !FolderMatcher.canUndo(app))
         }
+    }
+
+    @Test
+    fun agentChecksTagsAndChangesNothingByItself() {
+        (1..24).forEach { picture("DCIM/Ninja/n$it.png", it, 60, 60) }
+        (1..24).forEach { picture("DCIM/Inne/i$it.png", 30 + it, 60, 61) }
+        background { fillGalleryCache() }
+        val seen = ArrayList<String>()
+        val names = knownTags(app).map { it.name }
+        fun tags(path: String) = background { Extras.tagsOf(app, listOf(path)).values.flatten() }.map { it.tag }.toSet()
+        val wrong = path("Inne/i5.png")
+        val lacking = path("Ninja/n7.png")
+        background {
+            Extras.changeTags(app, (1..20).filter { it != 7 }.map { path("Ninja/n$it.png") } + wrong, setOf("moi ninja"), emptySet())
+            Extras.changeTags(app, (1..20).map { path("Inne/i$it.png") } + lacking, setOf("reszta"), emptySet())
+        }
+        val before = background { Extras.dao(app).allTags() }.toSet()
+        fun check() = background { Agent.work(app, listOf(path("Ninja"), path("Inne")), Agent.Job.CHECK_TAGS) { FakeEyes(names, seen) } }
+            .also { assertEquals(Agent.state.error, Agent.Phase.DONE, Agent.state.phase) }
+        check()
+        assertEquals("only a question so far", before, background { Extras.dao(app).allTags() }.toSet())
+        val found = background { TagCheck.last(app) }
+        println("CHECK ${found.seen} " + found.doubts.joinToString { File(it.path).name + it.wrong + it.missing })
+        assertEquals("photos without tags have nothing to check", 40, found.seen)
+        assertTrue("moi ninja" in found.doubts.first { it.path == wrong }.wrong)
+        assertTrue("moi ninja" in found.doubts.first { it.path == lacking }.missing)
+        assertTrue("few false alarms", found.doubts.count { it.wrong.isNotEmpty() } <= 5)
+
+        val screen = open(TagCheckActivity::class.java, AgentNotes.all(app).first().screen(app)!!)
+        settle(800)
+        shoot(screen, "check_tags")
+        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
+        fun row(name: String): View {
+            val at = found.doubts.indexOfFirst { it.path == name }
+            list.scrollToPosition(at)
+            settle(300)
+            return list.findViewHolderForAdapterPosition(at)!!.itemView
+        }
+        fun chipIn(view: View, label: String) = find(view as ViewGroup, com.google.android.material.chip.Chip::class.java) { it.text.toString() == label }
+        chipIn(row(wrong), "moi ninja ?")!!.performClick()
+        settle(500)
+        assertEquals(setOf("reszta"), tags(wrong))
+        chipIn(row(lacking), "+ moi ninja")!!.performClick()
+        settle(500)
+        assertTrue("moi ninja" in tags(lacking))
+        // everything else is right as it is, and that is remembered
+        val rest = found.doubts.size
+        repeat(rest) {
+            find(list, com.google.android.material.button.MaterialButton::class.java) { it.isShown }!!.performClick()
+            settle(700)
+        }
+        assertEquals(0, background { TagCheck.last(app) }.doubts.size)
+        assertTrue(screen.findViewById<View>(R.id.extras_placeholder).isShown)
+        val settled = found.doubts.flatMap { doubt -> doubt.wrong.map { doubt.path to it } }.toSet()
+        check()
+        val again = background { TagCheck.last(app) }.doubts.flatMap { doubt -> doubt.wrong.map { doubt.path to it } }.toSet()
+        assertEquals("not asked twice", emptySet<Any>(), again intersect settled)
+    }
+
+    @Test
+    fun updatingTheAppKeepsAllTags() {
+        background { Extras.changeTags(app, listOf(path("Ninja/dach.png")), setOf("samurai"), emptySet()) }
+        ExtrasDatabase.closeForTests()
+        // the database as version 1.0.23 left it
+        android.database.sqlite.SQLiteDatabase.openDatabase(app.getDatabasePath("extras.db").path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
+            it.execSQL("DROP TABLE confirmed_tags")
+            it.version = 6
+        }
+        assertEquals(listOf("samurai"), background { Extras.tagsOf(app, listOf(path("Ninja/dach.png"))) }.values.flatten().map { it.tag })
+        background { Extras.dao(app).confirm(listOf(ConfirmedTag("a", "b"))) }
+        assertEquals(1, background { Extras.dao(app).confirmed() }.size)
+    }
+
+    @Test
+    fun checksWaitForTheFirstAnalysis() {
+        app.config.wasGalleryAnalyzed = false
+        val locked = open(AgentActivity::class.java)
+        settle(500)
+        val checks = listOf(R.id.agent_check_tags, R.id.agent_check_folder)
+        checks.forEach { assertTrue(!locked.findViewById<View>(it).isEnabled) }
+        app.config.wasGalleryAnalyzed = true
+        val screen = open(AgentActivity::class.java)
+        settle(500)
+        checks.forEach { assertTrue(screen.findViewById<View>(it).isEnabled) }
+        shoot(screen, "agent_cards")
+        screen.findViewById<View>(R.id.agent_check_folder).performClick()
+        val next = shadowOf(screen).nextStartedActivity
+        val pick = open(AgentPickActivity::class.java, next)
+        settle(800)
+        assertEquals("Sprawdź folder", pick.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.extras_toolbar).title.toString())
+        // a whole folder can be chosen here
+        pick.findViewById<RecyclerView>(R.id.extras_list).findViewHolderForAdapterPosition(0)!!.itemView.performLongClick()
+        settle(300)
+        assertTrue(pick.findViewById<View>(R.id.agent_pick).isEnabled)
+    }
+
+    @Test
+    fun agentChecksWhetherPhotosLieInTheRightFolder() {
+        (1..16).forEach { picture("DCIM/Ninja/n$it.png", it, 60, 60) }
+        (1..16).forEach { picture("DCIM/Miecze/m$it.png", 20 + it, 60, 61) }
+        picture("DCIM/Miecze/n zgubiony.png", 60, 60, 62)
+        picture("DCIM/Ninja/m zgubiony.png", 61, 60, 63)
+        File(path("Samuraje")).deleteRecursively()
+        background { fillGalleryCache() }
+        val names = knownTags(app).size
+        val eyes = object : Eyes {
+            override fun look(path: String): Sight {
+                val random = kotlin.random.Random(path.hashCode())
+                val at = if (File(path).name.startsWith("m")) 100 else 0
+                return Sight(FloatArray(768) { random.nextFloat() - 0.5f + if (it in at until at + 60) 1.5f else 0f }, FloatArray(names))
+            }
+
+            override fun close() = Unit
+        }
+        fun check() = background { Agent.work(app, listOf(dcim.path), Agent.Job.CHECK_FOLDER) { eyes } }
+            .also { assertEquals(Agent.state.error, Agent.Phase.DONE, Agent.state.phase) }
+        check()
+        val found = background { FolderMatcher.last(app) }!!
+        println("CHECK ${found.seen} ${found.matches.map { it.path to it.folder }}")
+        assertTrue(found.isCheck)
+        val lost = path("Miecze/n zgubiony.png")
+        val other = path("Ninja/m zgubiony.png")
+        val ways = found.matches.associate { it.path to it.folder }
+        assertEquals(path("Ninja"), ways[lost])
+        assertEquals(path("Miecze"), ways[other])
+        assertTrue("those at home are left alone", ways.keys.none { it.contains("/Ninja/n") || it.contains("/Miecze/m") })
+        assertTrue("nothing has moved yet", File(lost).exists() && File(other).exists())
+
+        val screen = open(FolderMatchActivity::class.java, AgentNotes.all(app).first().screen(app)!!)
+        settle(800)
+        shoot(screen, "check_folder")
+        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
+        val at = (0 until list.childCount).first { i -> find(list.getChildAt(i), TextView::class.java) { it.text.startsWith("DCIM › Miecze → DCIM › Ninja") } != null }
+        find(list.getChildAt(at), TextView::class.java) { it.text.toString() == "Zostaw tutaj" }!!.performClick()
+        settle(800)
+        screen.findViewById<View>(R.id.extras_button).performClick()
+        settle(1500)
+        assertTrue("kept", File(lost).exists())
+        assertTrue("moved", File(path("Miecze/m zgubiony.png")).exists() && !File(other).exists())
+        background { fillGalleryCache() }
+        check()
+        assertTrue("what was decided is not asked again", background { FolderMatcher.last(app) }!!.matches.none { "zgubiony" in it.path })
     }
 
     @Test

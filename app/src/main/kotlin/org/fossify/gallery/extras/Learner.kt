@@ -6,7 +6,7 @@ import kotlin.math.ln
 import kotlin.math.sqrt
 
 /** One lesson: [x] is what the model saw, [prior] how sure it was of this tag itself, [isYes] what the owner says. */
-class Example(val x: FloatArray, val prior: Float, val isYes: Boolean, val weight: Float = 1f)
+class Example(val x: FloatArray, val prior: Float, val isYes: Boolean, val weight: Float = 1f, val key: String = "")
 
 /**
  * Recognises a single tag. For a tag the model knows, learning starts from the model's own opinion and only bends it.
@@ -18,6 +18,9 @@ class TagRule(private val w: FloatArray, private val trust: Float, private val b
     companion object {
         const val SCALE = 4f
         const val MIN_EXAMPLES = 5
+
+        /** A tag the model sees no trace of. */
+        val KNOWN_DOUBT get() = logit(0.05f) - logit(KNOWN_FROM)
 
         /** The model's opinion alone. */
         fun known() = TagRule(FloatArray(0), 1f, -logit(KNOWN_FROM), 0f)
@@ -39,7 +42,16 @@ fun dot(a: FloatArray, b: FloatArray): Float {
  * Examples with a weight below 1 come from photos nobody has tagged yet. Some of them do show the tag, so those that look
  * like the real examples are left out before the final lesson.
  */
-fun learnTag(all: List<Example>, isKnown: Boolean): TagRule {
+fun learnTag(all: List<Example>, isKnown: Boolean): TagRule = studyTag(all, isKnown).rule
+
+/**
+ * [unseen] are the scores of all examples from rules that have not seen them. Below [doubt] a photo looks like
+ * those without the tag, above [belongs] like those with it. Unlike the threshold of the rule, that one can be reached by a photo
+ * the owner has already looked at.
+ */
+class TagStudy(val rule: TagRule, val unseen: FloatArray, val doubt: Float, val belongs: Float)
+
+fun studyTag(all: List<Example>, isKnown: Boolean): TagStudy {
     val first = unseenScores(all, isKnown)
     val typical = all.indices.filter { all[it].isYes }.map { first[it] }.sorted().let { it[it.size / 4] }
     val examples = all.filterIndexed { i, e -> e.weight >= 1f || first[i] < typical }
@@ -62,9 +74,13 @@ fun learnTag(all: List<Example>, isKnown: Boolean): TagRule {
             threshold = order.getOrNull(at + 1)?.let { (scores[i] + scores[it]) / 2 } ?: scores[i]
         }
     }
+    val belongs = maxOf(threshold, typical)
     // a made-up tag has nothing but these examples behind it, so it must beat every sure counterexample
     if (!isKnown) examples.indices.filter { !examples[it].isYes && examples[it].weight >= 1f }.maxOfOrNull { scores[it] }?.let { threshold = maxOf(threshold, it) }
-    return fit(examples, isKnown, threshold)
+    val without = all.indices.filter { !all[it].isYes }
+    val looked = without.filter { all[it].weight >= 1f }.ifEmpty { without }.map { first[it] }.sorted()
+    val doubt = if (looked.size < 5) -Float.MAX_VALUE else minOf(looked[looked.size * 3 / 4], threshold)
+    return TagStudy(fit(examples, isKnown, threshold), first, doubt, belongs)
 }
 
 /** Every example is judged by a rule that has not seen it, that shows how sure is sure enough. */

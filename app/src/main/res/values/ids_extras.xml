@@ -10,6 +10,8 @@
     <item name="agent_tags" type="id" />
     <item name="agent_folders" type="id" />
     <item name="agent_analyze" type="id" />
+    <item name="agent_check_tags" type="id" />
+    <item name="agent_check_folder" type="id" />
     <item name="agent_pick" type="id" />
     <item name="agent_pick_cancel" type="id" />
 </resources>

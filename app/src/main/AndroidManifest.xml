@@ -180,6 +180,12 @@
             android:label="@string/agent_review" />
 
         <activity
+            android:name=".extras.TagCheckActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/agent_check_tags" />
+
+        <activity
             android:name=".extras.AgentActivity"
             android:configChanges="orientation"
             android:exported="false"

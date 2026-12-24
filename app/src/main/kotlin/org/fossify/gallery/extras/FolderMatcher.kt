@@ -15,7 +15,13 @@ import kotlin.random.Random
 class Match(val path: String, var folder: String?, val options: List<String>, val group: String?)
 
 /** [right] of [checked] photos already lying in folders were put back into their own one, which shows how far to trust it. */
-class Matching(val matches: List<Match>, val right: Int, val checked: Int)
+class Matching(
+    val matches: List<Match>, val right: Int, val checked: Int,
+    /** How many photos already in folders were checked, -1 when the photos were only looking for a folder. */
+    val seen: Int = -1
+) {
+    val isCheck get() = seen >= 0
+}
 
 // ---- learning folders, without Android ----
 
@@ -132,13 +138,20 @@ object FolderMatcher {
 
     private class Target(val path: String, val key: String)
 
-    fun match(context: Context, only: List<String>, look: (Map<String, List<String>>) -> Unit, looked: () -> Unit): Matching {
+    /**
+     * With [isCheck] the photos are asked whether they lie in the right folder, and only those that seem not to come back.
+     * Each is judged by a rule that has not seen it, otherwise every photo would look at home.
+     */
+    fun match(context: Context, only: List<String>, isCheck: Boolean, look: (Map<String, List<String>>) -> Unit, looked: () -> Unit): Matching {
         Folders.types(context)
         val dao = Extras.dao(context)
         val media = Extras.visibleMedia(context)
         val chosenFolders = only.filter { File(it).isDirectory }
         val photos = (only - chosenFolders.toSet()) +
-            chosenFolders.flatMap { folder -> Extras.visibleMedia(context, folder).map { it.path }.filter { it.getParentPath().equals(folder, true) } }
+            chosenFolders.flatMap { folder ->
+                val inside = Extras.visibleMedia(context, folder, withVideos = isCheck).map { it.path }
+                if (isCheck) inside else inside.filter { it.getParentPath().equals(folder, true) }
+            }
         val sources = photos.map { it.getParentPath().lowercase() }.toSet()
 
         val rows = dao.allTags()
@@ -147,7 +160,7 @@ object FolderMatcher {
         val downloads = File(Environment.getExternalStorageDirectory(), Environment.DIRECTORY_DOWNLOADS).path
         val groups = media.groupBy({ it.parentPath }, { it.path })
         val folders = groups.filter { (path, inside) ->
-            path.lowercase() !in sources && !path.equals(downloads, true) && !path.contains("/Android/") &&
+            (isCheck || path.lowercase() !in sources) && !path.equals(downloads, true) && !path.contains("/Android/") &&
                 Folders.effectiveKind(path, hasPhotos = true) == Folders.PHOTOS &&
                 // loose photos next to subfolders are the ones still waiting to be sorted
                 groups.keys.none { it != path && it.isInside(path) } &&
@@ -156,13 +169,15 @@ object FolderMatcher {
         if (folders.size < 2) throw TooFewFolders()
 
         val keys = Extras.index(context, photos + folders.flatMap(groups::getValue))
-        val targets = photos.distinct().mapNotNull { path -> keys[path]?.let { Target(path, it) } }
+        // those placed by the owner's own decision are not questioned
+        val agreed = if (isCheck) dao.placed().toHashSet() else emptySet()
+        val targets = photos.distinct().mapNotNull { path -> keys[path]?.takeIf { it !in agreed }?.let { Target(path, it) } }
         val targetKeys = targets.mapTo(HashSet()) { it.key }
         val known = dao.lookedAt().toHashSet()
         val placed = dao.placed().toHashSet()
         val samples = folders.map { folder ->
             val random = Random(folder.hashCode())
-            val own = groups.getValue(folder).mapNotNull { path -> keys[path]?.let { it to path } }.filter { it.first !in targetKeys }.shuffled(random)
+            val own = groups.getValue(folder).mapNotNull { path -> keys[path]?.let { it to path } }.filter { isCheck || it.first !in targetKeys }.shuffled(random)
             val seen = own.filter { it.first in placed } + own.filter { it.first in known && it.first !in placed }
             (seen.take(MOST_SEEN) + own.filter { it.first !in known && it.first !in placed }.take((ENOUGH - seen.size).coerceAtLeast(0))).distinctBy { it.first }
         }
@@ -195,22 +210,38 @@ object FolderMatcher {
         }
 
         fun lesson(look: Look, folder: Int) = FolderLesson(unpackFeatures(look.features, mean), folder, fit(look), if (look.ckey in placed) 2f else 1f)
-        val judge = FolderJudge(usable.flatMapIndexed { i, folder -> inFolders[folder].map { lesson(it, i) } }, usable.size)
+        val lessons = usable.flatMapIndexed { i, folder -> inFolders[folder].mapIndexed { at, seen -> Triple(seen.ckey, at % FOLDS, lesson(seen, i)) } }
+        val judges = if (isCheck) {
+            (0 until FOLDS).map { fold -> FolderJudge(lessons.filter { it.second != fold }.map { it.third }, usable.size) }
+        } else {
+            listOf(FolderJudge(lessons.map { it.third }, usable.size))
+        }
+        val foldOf = if (isCheck) lessons.associate { it.first to it.second } else emptyMap()
+        fun judgeOf(target: Target) = judges[foldOf[target.key] ?: 0]
 
         // photos of one story go to one folder
         val stories = Folders.storyGroups(context)
         val owner = Folders.claim(targets.map { it.path }, stories.map { it.paths })
         val matches = targets.groupBy { owner[it.path]?.let { story -> "s$story" } ?: it.path }.flatMap { (group, together) ->
-            val seen = together.mapNotNull { looks[it.key] }.map { lesson(it, 0) }
+            val asked = together.filter { it.key in looks }
+            val seen = asked.map { lesson(looks.getValue(it.key), 0) }
             val name = group.takeIf { together.size > 1 }
-            if (seen.isEmpty()) return@flatMap together.map { Match(it.path, null, emptyList(), name) }
-            val judged = seen.map { judge.judge(it.x, it.fit) }
+            if (seen.isEmpty()) return@flatMap if (isCheck) emptyList() else together.map { Match(it.path, null, emptyList(), name) }
+            val judged = seen.mapIndexed { i, it -> judgeOf(asked[i]).judge(it.x, it.fit) }
             val p = FloatArray(usable.size) { i -> judged.map { it[i] }.average().toFloat() }
             val order = p.indices.sortedByDescending { p[it] }
-            val best = folders[usable[order[0]]].takeIf { judge.isSure(p, order[0], seen) }
-            together.map { Match(it.path, best, order.take(OPTIONS).map { i -> folders[usable[i]] }, name) }
+            val best = folders[usable[order[0]]].takeIf { judgeOf(asked[0]).isSure(p, order[0], seen) }
+            val options = order.take(OPTIONS).map { i -> folders[usable[i]] }
+            if (!isCheck) return@flatMap together.map { Match(it.path, best, options, name) }
+            val homes = together.map { it.path.getParentPath() }.distinct()
+            val isAtHome = best == null || homes.any { home ->
+                val at = usable.indexOfFirst { folders[it].equals(home, true) }
+                // a folder with a handful of photos is not known well enough to send them away
+                at != -1 && (at == order[0] || inFolders[usable[at]].size < FEWEST_KNOWN || p[order[0]] < 0.5f || p[at] > p[order[0]] / 3)
+            }
+            if (isAtHome) emptyList() else together.map { Match(it.path, best, options, name) }
         }
-        return Matching(matches, judge.right, judge.checked).also { save(context, it) }
+        return Matching(matches, judges.sumOf { it.right }, judges.sumOf { it.checked }, if (isCheck) targets.count { it.key in looks } else -1).also { save(context, it) }
     }
 
     // ---- kept between screens and restarts ----
@@ -222,7 +253,7 @@ object FolderMatcher {
     fun save(context: Context, matching: Matching) {
         val rows = JSONArray()
         matching.matches.forEach { rows.put(JSONObject().put("path", it.path).put("folder", it.folder).put("options", JSONArray(it.options)).put("group", it.group)) }
-        file(context).writeText(JSONObject().put("right", matching.right).put("checked", matching.checked).put("rows", rows).toString())
+        file(context).writeText(JSONObject().put("right", matching.right).put("checked", matching.checked).put("seen", matching.seen).put("rows", rows).toString())
     }
 
     fun last(context: Context): Matching? {
@@ -232,8 +263,11 @@ object FolderMatcher {
             val options = row.getJSONArray("options").let { list -> (0 until list.length()).map(list::getString) }
             Match(row.getString("path"), if (row.isNull("folder")) null else row.getString("folder"), options, if (row.isNull("group")) null else row.getString("group"))
         }
-        return Matching(matches, json.getInt("right"), json.getInt("checked"))
+        return Matching(matches, json.getInt("right"), json.getInt("checked"), json.optInt("seen", -1))
     }
+
+    /** The owner says these photos are where they should be, which is also a lesson. */
+    fun keep(context: Context, matches: List<Match>) = Extras.dao(context).putPlaced(Extras.index(context, matches.map { it.path }).values.map(::Placed))
 
     fun canUndo(context: Context) = movesFile(context).exists()
 
@@ -274,6 +308,8 @@ object FolderMatcher {
     private const val ENOUGH = 15
     private const val MOST_SEEN = 40
     private const val OPTIONS = 4
+    private const val FOLDS = 4
+    private const val FEWEST_KNOWN = 5
 }
 
 /** Nothing is ever written over: a taken name gets a number. The old file goes only when the new one is complete. */

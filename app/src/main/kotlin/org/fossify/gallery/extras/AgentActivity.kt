@@ -35,8 +35,12 @@ fun describe(context: Context, state: Agent.State): String = when (state.phase) 
     }
     Agent.Phase.TAGGING -> context.getString(R.string.agent_tagging)
     Agent.Phase.DONE -> state.sorted?.let { found ->
-        context.getString(R.string.sort_done, found.matches.count { it.folder != null }, found.matches.size)
-    } ?: state.report?.let { context.getString(R.string.agent_done, it.tags, it.photos) }.orEmpty()
+        if (found.isCheck) {
+            context.getString(R.string.check_folder_done, found.seen, found.matches.size)
+        } else {
+            context.getString(R.string.sort_done, found.matches.count { it.folder != null }, found.matches.size)
+        }
+    } ?: state.checkedTags?.let { context.getString(R.string.check_tags_done, it.seen, it.doubts.size) } ?: state.report?.let { context.getString(R.string.agent_done, it.tags, it.photos) }.orEmpty()
     Agent.Phase.FAILED -> context.getString(R.string.agent_failed, state.error)
 }
 
@@ -49,6 +53,8 @@ class AgentActivity : ExtrasListActivity() {
     private lateinit var progress: LinearProgressIndicator
     private lateinit var tags: Card
     private lateinit var folders: Card
+    private lateinit var checkTags: Card
+    private lateinit var checkFolders: Card
     private lateinit var analyze: Card
     private var looked = -1
 
@@ -69,11 +75,17 @@ class AgentActivity : ExtrasListActivity() {
         folders = card(R.id.agent_folders, R.drawable.ic_folders_vector, R.string.agent_assign_folder, R.string.agent_assign_folder_help) {
             AgentPickActivity.start(this, Agent.Job.SORT)
         }
+        checkTags = card(R.id.agent_check_tags, R.drawable.ic_tag_check_vector, R.string.agent_check_tags, R.string.agent_check_tags_help) {
+            AgentPickActivity.start(this, Agent.Job.CHECK_TAGS)
+        }
+        checkFolders = card(R.id.agent_check_folder, R.drawable.ic_folder_check_vector, R.string.agent_check_folder, R.string.agent_check_folder_help) {
+            AgentPickActivity.start(this, Agent.Job.CHECK_FOLDER)
+        }
         analyze = card(R.id.agent_analyze, R.drawable.ic_agent_plain_vector, R.string.agent_analyze, R.string.agent_analyze_first, ::chooseAnalysis)
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(margin, margin / 2, margin, margin)
-            listOf(status, progress, tags.view, folders.view, analyze.view).forEach {
+            listOf(status, progress, tags.view, folders.view, checkTags.view, checkFolders.view, analyze.view).forEach {
                 addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = margin })
             }
         }
@@ -160,8 +172,7 @@ class AgentActivity : ExtrasListActivity() {
     private fun refresh() {
         val state = Agent.state
         val isReady = config.wasGalleryAnalyzed
-        paint(tags, isReady && !state.isBusy)
-        paint(folders, isReady && !state.isBusy)
+        listOf(tags, folders, checkTags, checkFolders).forEach { paint(it, isReady && !state.isBusy) }
         paint(analyze, !state.isBusy, isGreen = !isReady && !state.isBusy)
         analyze.text.setText(if (isReady) R.string.agent_analyze_again else R.string.agent_analyze_first)
 
@@ -180,7 +191,7 @@ class AgentActivity : ExtrasListActivity() {
             if (!isUnknown) progress.progress = state.done
         }
         status.text = when {
-            state.isBusy -> "${describe(this, state)}\n${getString(R.string.agent_busy_hint)}"
+            state.isBusy -> "${describe(this, state)}\n${getString(if (Agent.job == Agent.Job.TAGS || Agent.job == Agent.Job.ANALYZE) R.string.agent_busy_hint else R.string.agent_busy_short)}"
             state.phase != Agent.Phase.IDLE -> describe(this, state)
             !isReady && looked > 0 -> getString(R.string.agent_unfinished, looked)
             !isReady -> getString(R.string.agent_start_here)

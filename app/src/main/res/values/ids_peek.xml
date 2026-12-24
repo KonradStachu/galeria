@@ -3,4 +3,6 @@
     <item name="peek_photo" type="id" />
     <item name="peek_select" type="id" />
     <item name="peek_outside" type="id" />
+    <item name="peek_pager" type="id" />
+    <item name="peek_tags" type="id" />
 </resources>

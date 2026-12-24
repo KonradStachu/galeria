@@ -165,12 +165,25 @@ class MediaAdapter(
             holder.viewLongClicked()
             return
         }
-        val key = medium.path.hashCode()
-        peek = PeekDialog(activity, medium.path, key in selectedKeys, toggle = {
-            val at = getItemKeyPosition(key)
-            if (at != -1) toggleItemSelection(key !in selectedKeys, at, true)
-        }, closed = { peek = null }).apply { show() }
+        val paths = media.filterIsInstance<Medium>().map { it.path }
+        peek = PeekDialog(activity, paths, paths.indexOf(medium.path), { it.hashCode() in selectedKeys }, ::toggleFromPeek, ::closePeek).apply { show() }
         recyclerView.setDragSelectActive(position)
+    }
+
+    private fun toggleFromPeek(path: String) {
+        val at = getItemKeyPosition(path.hashCode())
+        if (at == -1) return
+        toggleItemSelection(path.hashCode() !in selectedKeys, at, true)
+        // with nothing left the selecting is over
+        if (selectedKeys.isEmpty()) peek?.dismiss()
+    }
+
+    /** After swiping far the list follows, so that the place is not lost. */
+    private fun closePeek(path: String) {
+        peek = null
+        val at = getItemKeyPosition(path.hashCode())
+        val manager = recyclerView.layoutManager as? androidx.recyclerview.widget.LinearLayoutManager ?: return
+        if (at != -1 && at !in manager.findFirstVisibleItemPosition()..manager.findLastVisibleItemPosition()) recyclerView.scrollToPosition(at)
     }
 
     override fun getActionMenuId() = R.menu.cab_media
