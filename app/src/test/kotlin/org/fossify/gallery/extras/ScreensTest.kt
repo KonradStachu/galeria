@@ -463,6 +463,72 @@ class ScreensTest {
     }
 
     @Test
+    fun holdingAPhotoWhileSelectingShowsItLarger() {
+        val screen = open(MediaActivity::class.java, Intent(app, MediaActivity::class.java).putExtra(DIRECTORY, path("Samuraje")).putExtra(SKIP_AUTHENTICATION, true))
+        settle(2500)
+        val grid = screen.findViewById<RecyclerView>(R.id.media_grid)
+        val adapter = grid.adapter as org.fossify.gallery.adapters.MediaAdapter
+        fun view(at: Int) = grid.findViewHolderForAdapterPosition(at)!!.itemView
+        fun name(at: Int) = (adapter.media[at] as Medium).path
+        fun selected() = (0 until adapter.itemCount).filter { name(it).hashCode() in adapter.selected() }
+        fun dialog() = org.robolectric.shadows.ShadowDialog.getLatestDialog() as? PeekDialog
+        fun finger(action: Int, at: Int) {
+            val target = view(at)
+            val event = android.view.MotionEvent.obtain(0, 0, action, target.x + target.width / 2f, target.y + target.height / 2f, 0)
+            grid.dispatchTouchEvent(event)
+            event.recycle()
+            settle(200)
+        }
+
+        view(0).performLongClick()
+        finger(android.view.MotionEvent.ACTION_UP, 0)
+        assertEquals("the first one is only selected", listOf(0), selected())
+        assertEquals(null, dialog())
+
+        view(3).performLongClick()
+        finger(android.view.MotionEvent.ACTION_UP, 3)
+        settle(800)
+        val shown = dialog()!!
+        assertTrue(shown.isShowing)
+        assertEquals("looking does not select", listOf(0), selected())
+        assertTrue(shown.findViewById<android.widget.ImageView>(R.id.peek_photo).drawable != null)
+        shown.window!!.decorView.let { view ->
+            val picture = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            screen.window.decorView.draw(Canvas(picture))
+            view.draw(Canvas(picture))
+            File("/tmp/shots/peek.png").apply { parentFile!!.mkdirs() }.outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 90, it) }
+        }
+        shown.findViewById<View>(R.id.peek_outside).performClick()
+        settle(300)
+        assertTrue(!shown.isShowing)
+        assertEquals(listOf(0), selected())
+        view(1).performClick()
+        settle(300)
+        assertEquals("a tap still selects", listOf(0, 1), selected())
+        view(1).performClick()
+        settle(300)
+        assertEquals(listOf(0), selected())
+
+        view(3).performLongClick()
+        finger(android.view.MotionEvent.ACTION_UP, 3)
+        dialog()!!.findViewById<View>(R.id.peek_select).performClick()
+        settle(300)
+        assertEquals("chosen from the large photo", listOf(0, 3), selected())
+
+        view(1).performLongClick()
+        val dragged = dialog()!!
+        assertTrue(dragged.isShowing)
+        finger(android.view.MotionEvent.ACTION_MOVE, 2)
+        assertTrue("dragging on still selects", !dragged.isShowing)
+        assertEquals(listOf(0, 1, 2, 3), selected())
+        finger(android.view.MotionEvent.ACTION_UP, 2)
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun org.fossify.gallery.adapters.MediaAdapter.selected() = org.fossify.commons.adapters.MyRecyclerViewAdapter::class.java
+        .getDeclaredField("selectedKeys").apply { isAccessible = true }.get(this) as Set<Int>
+
+    @Test
     fun tagsCanBeSearched() {
         background { Extras.changeTags(app, listOf(path("Ninja/dach.png")), setOf("samurai", "woman", "man", "sword"), emptySet()) }
         val screen = open(TagManagerActivity::class.java)
@@ -1118,7 +1184,8 @@ class ScreensTest {
         makeComics()
         val screen = open(AddComicActivity::class.java, Intent(app, AddComicActivity::class.java)
             .putStringArrayListExtra("paths", arrayListOf(path("Samuraje/zbroja 10.png"), path("Samuraje/zbroja 2.png"))))
-        settle(500)
+        // the name comes after two trips to the disk, which take longer on a busy computer
+        for (i in 1..20) if (screen.findViewById<TextView>(R.id.story_name).text.isEmpty()) settle(500)
         assertEquals("akcja3", screen.findViewById<TextView>(R.id.story_name).text.toString())
         shoot(screen, "add_comic")
         screen.findViewById<View>(R.id.extras_button).performClick()

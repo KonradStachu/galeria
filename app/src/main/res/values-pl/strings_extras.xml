@@ -180,6 +180,8 @@
     <string name="tag_search">Szukaj tagu</string>
     <string name="tag_search_clear">Wyczyść wyszukiwanie</string>
     <string name="tag_search_none">Nie ma takiego tagu</string>
+    <string name="peek_select">Zaznacz</string>
+    <string name="peek_unselect">Odznacz</string>
     <plurals name="story_photos">
         <item quantity="one">%d zdjęcie</item>
         <item quantity="few">%d zdjęcia</item>

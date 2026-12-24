@@ -18,11 +18,13 @@
     <item
         android:id="@+id/cab_create_story"
         android:icon="@drawable/ic_story_vector"
+        android:showAsAction="always"
         android:title="@string/create_story"
         app:showAsAction="always" />
     <item
         android:id="@+id/cab_tags"
         android:icon="@drawable/ic_tag_vector"
+        android:showAsAction="always"
         android:title="@string/tags"
         app:showAsAction="always" />
     <item

@@ -87,6 +87,7 @@ import org.fossify.gallery.extras.AddComicActivity
 import org.fossify.gallery.extras.Folders
 import org.fossify.gallery.extras.StoryEditActivity
 import org.fossify.gallery.extras.ClearTagsDialog
+import org.fossify.gallery.extras.PeekDialog
 import org.fossify.gallery.extras.TagsDialog
 import org.fossify.gallery.models.Directory
 import org.fossify.gallery.models.ThumbnailFolders
@@ -141,6 +142,35 @@ class MediaAdapter(
 
     init {
         setupDragListener(true)
+        recyclerView.setupDragListener(object : MyRecyclerView.MyDragListener {
+            override fun selectItem(position: Int) {
+                if (peek == null) toggleItemSelection(true, position, true)
+            }
+
+            override fun selectRange(initialSelection: Int, lastDraggedIndex: Int, minReached: Int, maxReached: Int) {
+                // the finger went on to other photos, so it is selecting after all
+                peek?.dismiss()
+                selectItemRange(initialSelection, maxOf(0, lastDraggedIndex), maxOf(0, minReached), maxReached)
+            }
+        })
+    }
+
+    private var peek: PeekDialog? = null
+
+    /** Holding the first photo starts selecting, holding another one then shows it larger. */
+    private fun holdPhoto(holder: ViewHolder) {
+        val position = holder.bindingAdapterPosition
+        val medium = media.getOrNull(position) as? Medium
+        if (!actModeCallback.isSelectable || medium == null) {
+            holder.viewLongClicked()
+            return
+        }
+        val key = medium.path.hashCode()
+        peek = PeekDialog(activity, medium.path, key in selectedKeys, toggle = {
+            val at = getItemKeyPosition(key)
+            if (at != -1) toggleItemSelection(key !in selectedKeys, at, true)
+        }, closed = { peek = null }).apply { show() }
+        recyclerView.setDragSelectActive(position)
     }
 
     override fun getActionMenuId() = R.menu.cab_media
@@ -178,6 +208,12 @@ class MediaAdapter(
                 setupFolders(itemView, tmbItem)
             } else {
                 setupSection(itemView, tmbItem as ThumbnailSection)
+            }
+        }
+        if (allowLongPress) {
+            holder.itemView.setOnLongClickListener {
+                holdPhoto(holder)
+                true
             }
         }
         bindViewHolder(holder)

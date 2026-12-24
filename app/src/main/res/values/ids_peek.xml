@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="peek_photo" type="id" />
+    <item name="peek_select" type="id" />
+    <item name="peek_outside" type="id" />
+</resources>
