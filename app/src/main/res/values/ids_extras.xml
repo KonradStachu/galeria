@@ -12,6 +12,12 @@
     <item name="agent_analyze" type="id" />
     <item name="agent_check_tags" type="id" />
     <item name="agent_check_folder" type="id" />
+    <item name="agent_recipes" type="id" />
+    <item name="recipe_info" type="id" />
+    <item name="recipe_skip" type="id" />
+    <item name="recipe_add" type="id" />
+    <item name="recipe_either" type="id" />
+    <item name="recipe_ban" type="id" />
     <item name="agent_pick" type="id" />
     <item name="agent_pick_cancel" type="id" />
 </resources>

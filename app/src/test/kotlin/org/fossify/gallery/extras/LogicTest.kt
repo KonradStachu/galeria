@@ -294,6 +294,38 @@ class LogicTest {
     }
 
     @Test
+    fun rulesAreReadAsTyped() {
+        assertEquals(RecipeRule(listOf("female", "male")), parseRule("Female / male "))
+        assertEquals(RecipeRule(listOf("european armor"), true), parseRule("-european armour "))
+        assertEquals(null, parseRule(" - "))
+        val rules = listOf(RecipeRule(listOf("japanese armor")), RecipeRule(listOf("female", "male")), RecipeRule(listOf("half human", "human")), RecipeRule(listOf("knight"), true))
+        assertEquals(rules, rulesOf(partsOf("samurai", rules)))
+        assertEquals("japanese armor + female / male + half human / human \u2212 knight", recipeText(partsOf("samurai", rules)))
+        val vocabulary = listOf("a", "b", "c", "d").mapIndexed { i, name -> KnownTag(i, name, false, 1, true) }
+        val meaning = Concepts(vocabulary, partsOf("x", listOf(RecipeRule(listOf("a", "b")), RecipeRule(listOf("c", "d"))))).meaningOf("x")!!
+        assertEquals("one of each pair", 0.8f, meaning(mapOf(0 to 0.9f, 3 to 0.8f)), 0f)
+        assertEquals(0f, meaning(mapOf(0 to 0.9f, 1 to 0.8f)), 0f)
+    }
+
+    @Test
+    fun rulesAreFoundInPhotos() {
+        fun bits(which: (Int) -> Boolean) = java.util.BitSet().apply { (0 until 1000).filter(which).forEach(::set) }
+        // 100 samurai: all in japanese armor, half with a katana and half with a naginata. 60 others in the same armor are statues.
+        val words = mapOf(
+            "japanese armor" to bits { it < 160 }, "katana" to bits { it < 50 || it in 200..230 }, "naginata" to bits { it in 50..99 || it in 300..320 },
+            "statue" to bits { it in 100..175 }, "male" to bits { it % 2 == 0 }, "tree" to bits { it % 3 == 0 }
+        )
+        val found = RecipeFinder.combine("samurai", bits { it < 100 }, bits { it >= 100 }, words)
+        val text = recipeText(partsOf("samurai", found.rules))
+        println("FOUND $text ${found.hits}/${found.examples} +${found.strangers}")
+        assertEquals(100, found.hits)
+        assertEquals(0, found.strangers)
+        assertTrue(text, "male" !in text && "tree" !in text && "japanese armor" in text)
+        val none = RecipeFinder.combine("x", bits { it % 7 == 0 }, bits { it % 7 != 0 }, words)
+        assertTrue("nothing in common", none.rules.isEmpty())
+    }
+
+    @Test
     fun movingNeverWritesOverAnotherFile() {
         val root = java.nio.file.Files.createTempDirectory("move").toFile()
         val from = File(root, "a").apply { mkdirs() }

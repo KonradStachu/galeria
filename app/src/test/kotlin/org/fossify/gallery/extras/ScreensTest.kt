@@ -611,46 +611,59 @@ class ScreensTest {
         dialog().findViewById<TextView>(R.id.tag_new_name)!!.text = "Zbrojny"
         ok()
         fun chip(label: String) = find(dialog().window!!.decorView, com.google.android.material.chip.Chip::class.java) { it.text.toString() == label }
-        fun pick(word: String) {
-            dialog().findViewById<TextView>(R.id.tags_input)!!.text = word
-            settle(300)
-            chip(word)!!.performClick()
+        fun field() = dialog().findViewById<TextView>(R.id.tags_input)!!
+        fun type(text: String) {
+            field().text = text
             settle(300)
         }
+        fun press(id: Int) {
+            dialog().findViewById<View>(id)!!.performClick()
+            settle(300)
+        }
+        fun summary() = dialog().findViewById<TextView>(R.id.tags_partial)!!.text.toString().substringBefore("\n")
         assertTrue("own tags are offered at once", chip("human") != null)
-        pick("sword")
-        chip("sword")!!.performClick()
+        // typed, a space ends the rule
+        type("sword/bow (weapon) ")
+        assertEquals("zbrojny = sword / bow (weapon)", summary())
+        type("japanese ")
+        assertEquals("inside a longer name it does not", "japanese ", field().text.toString())
+        type("-european armour  ")
+        assertEquals("nobody knows it", "-european armor", field().text.toString())
+        assertTrue("similar ones are offered", chip("plate armor") != null)
+        chip("plate armor")!!.performClick()
+        assertEquals("-plate armor", field().text.toString())
+        type("-plate armor ")
+        assertEquals("zbrojny = sword / bow (weapon) \u2212 plate armor", summary())
+        // the same with taps
+        type("armo")
+        chip("armor")!!.performClick()
+        press(R.id.recipe_add)
+        type("hat")
+        press(R.id.recipe_ban)
+        type("male")
+        press(R.id.recipe_either)
+        assertEquals("male/", field().text.toString())
+        type("male/fema")
+        chip("female")!!.performClick()
+        assertEquals("male/female", field().text.toString())
+        press(R.id.recipe_add)
+        assertEquals("zbrojny = armor + sword / bow (weapon) + male / female \u2212 plate armor \u2212 hat", summary())
+        // a rule can be taken back to the field, or away
+        chip("male / female")!!.performClick()
         settle(300)
-        chip("albo sword")!!.performClick()
+        assertEquals("male/female", field().text.toString())
+        type("")
+        chip("\u2212 hat")!!.performCloseIconClick()
         settle(300)
-        val open = dialog()
-        ok()
-        assertTrue("only a forbidden one is not enough", open.isShowing)
-        chip("bez sword")!!.performClick()
-        settle(300)
-        pick("sword")
-        pick("armor")
-        pick("hat")
-        listOf("hat", "albo hat").forEach {
-            chip(it)!!.performClick()
-            settle(300)
-        }
-        listOf("bow (weapon)", "polearm").forEach { pick(it) }
-        chip("bow (weapon)")!!.performClick()
-        settle(300)
-        chip("polearm")!!.performClick()
-        settle(300)
-        chip("sword")!!.performClick()
-        settle(300)
-        assertTrue(dialog().findViewById<TextView>(R.id.tags_partial)!!.text.startsWith("zbrojny = armor + (sword albo bow (weapon) albo polearm), bez hat"))
+        assertEquals("zbrojny = armor + sword / bow (weapon) \u2212 plate armor", summary())
         dialog().window!!.decorView.let { view ->
             val picture = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
             view.draw(Canvas(picture))
             File("/tmp/shots/recipe.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 90, it) }
         }
         ok()
-        assertEquals(5, background { Extras.dao(app).recipes() }.size)
-        assertTrue(texts(screen.findViewById(R.id.extras_list)).any { it == "= armor + (sword albo bow (weapon) albo polearm), bez hat" })
+        assertEquals(4, background { Extras.dao(app).recipes() }.size)
+        assertTrue(texts(screen.findViewById(R.id.extras_list)).any { it == "= armor + sword / bow (weapon) \u2212 plate armor" })
         shoot(screen, "recipe_list")
 
         // sword and armor are seen on the photos called "zbroja"
@@ -665,6 +678,109 @@ class ScreensTest {
         assertTrue(background { Extras.dao(app).recipes() }.any { it.tag == "zbrojny" && it.part == "pancerz" && it.kind == PART_NEEDED })
         background { Extras.dao(app).removeTag("zbrojny") }
         assertTrue(background { Extras.dao(app).recipes() }.isEmpty())
+    }
+
+    @Test
+    fun tagsOfTheAgentWaitInTheirOwnTab() {
+        val photos = listOf("Ninja/dach.png", "Samuraje/zbroja 1.png", "Samuraje/zbroja 2.png").map(::path)
+        fun sources(path: String) = background { Extras.tagsOf(app, listOf(path)).values.flatten() }.associate { it.tag to it.source }
+        background {
+            Extras.changeTags(app, photos.take(1), setOf("human"), emptySet())
+            val keys = Extras.index(app, photos)
+            Extras.dao(app).putTags(photos.flatMap { path -> listOf("sword", "hood", "mask").map { TagRow(keys.getValue(path), it, TAG_FROM_AGENT) } })
+        }
+        val screen = open(TagManagerActivity::class.java)
+        settle(800)
+        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
+        fun rows() = (0 until list.childCount).associate { list.getChildAt(it).findViewById<TextView>(R.id.tag_name).text.toString() to list.getChildAt(it) }
+        fun dialog() = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+        fun yes() {
+            dialog().getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+            settle(1000)
+        }
+        val tabs = screen.findViewById<com.google.android.material.tabs.TabLayout>(R.id.tag_tabs)
+        assertEquals(setOf("human"), rows().keys)
+        assertEquals(listOf("Oficjalne (1)", "AI (3)"), (0..1).map { tabs.getTabAt(it)!!.text.toString() })
+        tabs.getTabAt(1)!!.select()
+        settle(500)
+        assertEquals(setOf("sword", "hood", "mask"), rows().keys)
+        shoot(screen, "tags_agent_tab")
+
+        // accepted as a word only
+        rows().getValue("sword").findViewById<View>(R.id.tag_like).performClick()
+        settle(300)
+        yes()
+        assertEquals(setOf("hood", "mask"), rows().keys)
+        assertTrue("sword" in background { Extras.dao(app).mainTags() })
+        assertEquals("still a guess on the photo", TAG_FROM_AGENT, sources(photos[0])["sword"])
+
+        // its photos, one of them wrong
+        rows().getValue("mask").performClick()
+        val used = open(TagPhotosActivity::class.java, shadowOf(screen).nextStartedActivity)
+        settle(800)
+        val grid = used.findViewById<RecyclerView>(R.id.extras_list)
+        assertEquals("with the copy", 4, grid.adapter!!.itemCount + if (background { Extras.visibleMedia(app).count { it.name == "kopia.png" } } == 1) 1 else 0)
+        val wrong = (0 until grid.childCount).first { grid.getChildAt(it).contentDescription == "dach.png" }
+        grid.getChildAt(wrong).performClick()
+        settle(300)
+        shoot(used, "tag_photos")
+        assertEquals("Zdejmij tag (1)", used.findViewById<TextView>(R.id.extras_button).text.toString())
+        used.findViewById<View>(R.id.extras_button).performClick()
+        settle(800)
+        assertTrue("mask" !in sources(photos[0]) && "mask" in sources(photos[1]))
+        used.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.extras_toolbar).menu.performIdentifierAction(R.id.tag_accept, 0)
+        settle(300)
+        dialog().findViewById<android.widget.CheckBox>(R.id.tag_accept_photos)!!.isChecked = true
+        yes()
+        assertEquals("confirmed on the photos too", TAG_FROM_USER, sources(photos[1])["mask"])
+
+        // banned
+        rows().getValue("hood").findViewById<View>(R.id.tag_menu).performClick()
+        settle(300)
+        yes()
+        assertTrue("hood" !in sources(photos[1]))
+        assertEquals(listOf("hood"), background { Extras.dao(app).bannedTags() })
+        assertTrue(screen.findViewById<View>(R.id.extras_placeholder).isShown)
+    }
+
+    @Test
+    fun theAgentWorksOutWhatATagIsMadeOf() {
+        (1..12).forEach { picture("DCIM/Samuraje/zbroja n$it.png", it, 60, 60) }
+        (1..40).forEach { picture("DCIM/Ninja/inne $it.png", 100 + it, 60, 61) }
+        background { fillGalleryCache() }
+        val names = knownTags(app).map { it.name }
+        background {
+            Extras.changeTags(app, (1..12).map { path("Samuraje/zbroja n$it.png") }, setOf("wojownik"), emptySet())
+            Extras.changeTags(app, (1..40).map { path("Ninja/inne $it.png") }, setOf("reszta"), emptySet())
+            Agent.work(app, null, Agent.Job.ANALYZE) { FakeEyes(names, ArrayList()) }
+        }
+        assertEquals(Agent.state.error, Agent.Phase.DONE, Agent.state.phase)
+        app.config.wasGalleryAnalyzed = true
+        val agent = open(AgentActivity::class.java)
+        settle(500)
+        agent.findViewById<View>(R.id.agent_recipes).performClick()
+        val screen = open(RecipeSuggestActivity::class.java, shadowOf(agent).nextStartedActivity)
+        settle(800)
+        shoot(screen, "recipe_choose")
+        fun chip(start: String) = find(screen.window.decorView as ViewGroup, com.google.android.material.chip.Chip::class.java) { it.isShown && it.text.startsWith(start) }
+        chip("wojownik")!!.performClick()
+        chip("goblin")!!.performClick()
+        screen.findViewById<View>(R.id.extras_button).performClick()
+        settle(1500)
+        shoot(screen, "recipe_found")
+        assertEquals("Pasuje do 12 z 12 zdjęć z tym tagiem i do 0 innych.", screen.findViewById<TextView>(R.id.recipe_info).text.toString())
+        assertTrue(chip("armor") != null || chip("sword") != null)
+        assertTrue("only a suggestion", background { Extras.dao(app).recipes() }.isEmpty())
+        // changed before it is approved
+        screen.findViewById<TextView>(R.id.tags_input).text = "-hat"
+        screen.findViewById<View>(R.id.extras_button).performClick()
+        settle(1000)
+        val saved = background { Extras.dao(app).recipes() }
+        assertTrue("$saved", saved.any { it.part == "hat" && it.kind == PART_BANNED } && saved.all { it.tag == "wojownik" } && saved.size > 1)
+        assertTrue(screen.findViewById<TextView>(R.id.recipe_info).text.startsWith("Za mało zdjęć"))
+        screen.findViewById<View>(R.id.recipe_skip).performClick()
+        settle(300)
+        assertTrue(screen.isFinishing)
     }
 
     @Test
@@ -1235,6 +1351,15 @@ class ScreensTest {
         assertEquals(listOf("samurai"), background { Extras.tagsOf(app, listOf(path("Ninja/dach.png"))) }.values.flatten().map { it.tag })
         background { Extras.dao(app).confirm(listOf(ConfirmedTag("a", "b"))) }
         assertEquals(1, background { Extras.dao(app).confirmed() }.size)
+        ExtrasDatabase.closeForTests()
+        // version 1.0.29 had rules without groups
+        android.database.sqlite.SQLiteDatabase.openDatabase(app.getDatabasePath("extras.db").path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
+            it.execSQL("DROP TABLE recipes")
+            it.execSQL("CREATE TABLE `recipes` (`tag` TEXT NOT NULL, `part` TEXT NOT NULL, `kind` INTEGER NOT NULL, PRIMARY KEY(`tag`, `part`))")
+            it.execSQL("INSERT INTO recipes VALUES ('samurai', 'katana', 1), ('samurai', 'naginata', 1), ('samurai', 'knight', 2)")
+            it.version = 9
+        }
+        assertEquals("katana / naginata \u2212 knight", recipeText(background { Extras.dao(app).recipes() }))
     }
 
     @Test
@@ -1628,7 +1753,7 @@ class ScreensTest {
         ExtrasDatabase.closeForTests()
         val file = app.getDatabasePath("extras.db").path
         android.database.sqlite.SQLiteDatabase.openDatabase(file, null, 0).use { db ->
-            listOf("folder_types", "photo_order", "liked_tags", "main_tags", "looks", "rejected_tags", "agent_before", "placed", "tag_log").forEach { db.execSQL("DROP TABLE $it") }
+            listOf("folder_types", "photo_order", "liked_tags", "main_tags", "looks", "rejected_tags", "agent_before", "placed", "tag_log", "confirmed_tags", "reviewed", "recipes").forEach { db.execSQL("DROP TABLE $it") }
             db.version = 1
         }
         background {

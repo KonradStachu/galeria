@@ -79,9 +79,9 @@ class Concepts(vocabulary: List<KnownTag>, recipes: List<RecipePart> = emptyList
         val alone = plainMeaning(tag)
         val parts = recipeOf[tag]?.takeIf { tag !in asked } ?: return alone
         fun of(kind: Int) = parts.filter { it.kind == kind }.map { partMeaning(it.part, asked + tag) }
-        val either = of(PART_EITHER)
-        val oneOfThem: Meaning = { seen -> either.maxOf { it(seen) } }
-        val needed = of(PART_NEEDED) + if (either.isEmpty()) emptyList() else listOf(oneOfThem)
+        val either: List<Meaning> = parts.filter { it.kind == PART_EITHER }.groupBy({ it.grp }, { partMeaning(it.part, asked + tag) }).values
+            .map { group -> { seen -> group.maxOf { it(seen) } } }
+        val needed = of(PART_NEEDED) + either
         val banned = of(PART_BANNED)
         if (needed.isEmpty() && alone == null) return null
         return { seen ->

@@ -55,6 +55,7 @@ class AgentActivity : ExtrasListActivity() {
     private lateinit var folders: Card
     private lateinit var checkTags: Card
     private lateinit var checkFolders: Card
+    private lateinit var recipes: Card
     private lateinit var analyze: Card
     private var looked = -1
 
@@ -81,11 +82,14 @@ class AgentActivity : ExtrasListActivity() {
         checkFolders = card(R.id.agent_check_folder, R.drawable.ic_folder_check_vector, R.string.agent_check_folder, R.string.agent_check_folder_help) {
             AgentPickActivity.start(this, Agent.Job.CHECK_FOLDER)
         }
+        recipes = card(R.id.agent_recipes, R.drawable.ic_tag_parts_vector, R.string.agent_recipes, R.string.agent_recipes_help) {
+            startActivity(android.content.Intent(this, RecipeSuggestActivity::class.java))
+        }
         analyze = card(R.id.agent_analyze, R.drawable.ic_agent_plain_vector, R.string.agent_analyze, R.string.agent_analyze_first, ::chooseAnalysis)
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(margin, margin / 2, margin, margin)
-            listOf(status, progress, tags.view, folders.view, checkTags.view, checkFolders.view, analyze.view).forEach {
+            listOf(status, progress, tags.view, folders.view, checkTags.view, checkFolders.view, recipes.view, analyze.view).forEach {
                 addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = margin })
             }
         }
@@ -172,7 +176,7 @@ class AgentActivity : ExtrasListActivity() {
     private fun refresh() {
         val state = Agent.state
         val isReady = config.wasGalleryAnalyzed
-        listOf(tags, folders, checkTags, checkFolders).forEach { paint(it, isReady && !state.isBusy) }
+        listOf(tags, folders, checkTags, checkFolders, recipes).forEach { paint(it, isReady && !state.isBusy) }
         paint(analyze, !state.isBusy, isGreen = !isReady && !state.isBusy)
         analyze.text.setText(if (isReady) R.string.agent_analyze_again else R.string.agent_analyze_first)
 

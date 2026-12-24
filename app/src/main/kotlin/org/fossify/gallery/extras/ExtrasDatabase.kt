@@ -84,9 +84,9 @@ const val PART_NEEDED = 0
 const val PART_EITHER = 1
 const val PART_BANNED = 2
 
-/** One ingredient of [tag]: a photo has the tag with all needed parts, at least one of the "either" ones and none of the banned. */
+/** One ingredient of [tag]: a photo has the tag with all needed parts, one of every group [grp] of "either" ones and none of the banned. */
 @Entity(tableName = "recipes", primaryKeys = ["tag", "part"])
-data class RecipePart(val tag: String, val part: String, val kind: Int)
+data class RecipePart(val tag: String, val part: String, val kind: Int, val grp: Int = 0)
 
 /** A photo whose tags the owner has gone through and approved in [TagSessionActivity]. */
 @Entity(tableName = "reviewed")
@@ -174,7 +174,7 @@ abstract class ExtrasDao {
         if (old in likedTags()) likeTags(listOf(LikedTag(new)))
         if (old in mainTags()) addMainTags(listOf(MainTag(new)))
         putRecipes(recipes().filter { it.tag == old || it.part == old }.map {
-            RecipePart(if (it.tag == old) new else it.tag, if (it.part == old) new else it.part, it.kind)
+            RecipePart(if (it.tag == old) new else it.tag, if (it.part == old) new else it.part, it.kind, it.grp)
         }.filter { it.tag != it.part })
         removeTag(old, RENAMED)
     }
@@ -310,6 +310,20 @@ abstract class ExtrasDao {
 
     @Query("SELECT * FROM looks WHERE ckey IN (:keys)")
     abstract fun looksFor(keys: List<String>): List<Look>
+
+    @Query("UPDATE tags SET source = 0 WHERE tag = :tag AND source = 1")
+    abstract fun approveGuesses(tag: String)
+
+    /** From now on one of the owner's tags. With [onPhotos] also the photos the agent gave it to are right. */
+    @Transaction
+    open fun acceptTag(tag: String, onPhotos: Boolean) {
+        addMainTags(listOf(MainTag(tag)))
+        allow(listOf("*"), tag)
+        if (onPhotos) approveGuesses(tag)
+    }
+
+    @Query("SELECT tag FROM rejected_tags WHERE ckey = '*' ORDER BY tag")
+    abstract fun bannedTags(): List<String>
 
     @Query("SELECT * FROM recipes ORDER BY rowid")
     abstract fun recipes(): List<RecipePart>
@@ -502,7 +516,7 @@ abstract class ExtrasDao {
     entities = [MediaKey::class, TagRow::class, Story::class, StoryItem::class, Reaction::class, ViewStat::class,
         FolderType::class, PhotoOrder::class, LikedTag::class, MainTag::class,
         Look::class, RejectedTag::class, AgentBefore::class, Placed::class, TagChange::class, ConfirmedTag::class, Reviewed::class, RecipePart::class],
-    version = 9,
+    version = 10,
     exportSchema = false
 )
 abstract class ExtrasDatabase : RoomDatabase() {
@@ -514,7 +528,7 @@ abstract class ExtrasDatabase : RoomDatabase() {
 
         fun get(context: Context): ExtrasDatabase = db ?: synchronized(this) {
             db ?: Room.databaseBuilder(context.applicationContext, ExtrasDatabase::class.java, "extras.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
                 .build().also { db = it }
         }
 
@@ -543,6 +557,12 @@ abstract class ExtrasDatabase : RoomDatabase() {
         private val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE IF NOT EXISTS `placed` (`ckey` TEXT NOT NULL, PRIMARY KEY(`ckey`))")
+            }
+        }
+
+        private val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `recipes` ADD COLUMN `grp` INTEGER NOT NULL DEFAULT 0")
             }
         }
 

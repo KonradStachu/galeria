@@ -338,7 +338,7 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
                 setCloseIconResource(org.fossify.commons.R.drawable.ic_plus_vector)
                 isCloseIconVisible = true
                 closeIconTint = textColors
-                closeIconContentDescription = getString(R.string.tag_make_main)
+                closeIconContentDescription = getString(R.string.tag_accept)
                 setOnCloseIconClickListener { makeMain(tag) }
             }
         })
