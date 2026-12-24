@@ -417,7 +417,7 @@ class ScreensTest {
             val scores = FloatArray(names.size)
             scores[names.indexOf("sword")] = if (path.contains("zbroja")) 0.9f else 0.1f
             scores[names.indexOf("armor")] = if (path.contains("zbroja")) 0.8f else 0f
-            scores[names.indexOf("1girl")] = 0.99f
+            scores[names.indexOf("solo")] = 0.99f
             return Sight(features, scores)
         }
 

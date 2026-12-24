@@ -182,15 +182,15 @@ object FolderMatcher {
         val learned = usable.flatMap(inFolders::get)
         val mean = FloatArray(learned.first().features.size)
         learned.forEach { row -> unpackFeatures(row.features).forEachIndexed { i, x -> mean[i] += x / learned.size } }
-        val names = knownTags(context).associate { it.name to it.index }
+        val concepts = Concepts(knownTags(context))
         val tags = rows.groupBy({ it.ckey }, { it.tag }).mapValues { it.value.toSet() }
         // a folder also answers for the tags of the folders above it
-        val wanted = usable.map { i -> folderTags.filterKeys { folders[i].lowercase().isInside(it) }.values.flatten().distinct() }
+        val wanted = usable.map { i -> folderTags.filterKeys { folders[i].lowercase().isInside(it) }.values.flatten().distinct().map { it to concepts.meaningOf(it) } }
         fun fit(look: Look): FloatArray {
             val guesses = Agent.readGuesses(look.guesses)
             val own = tags[look.ckey].orEmpty()
             return FloatArray(usable.size) { i ->
-                wanted[i].map { if (it in own) 1f else names[it]?.let(guesses::get) ?: 0f }.ifEmpty { listOf(0f) }.average().toFloat()
+                wanted[i].map { (tag, meaning) -> if (tag in own) 1f else meaning?.invoke(guesses) ?: 0f }.ifEmpty { listOf(0f) }.average().toFloat()
             }
         }
 

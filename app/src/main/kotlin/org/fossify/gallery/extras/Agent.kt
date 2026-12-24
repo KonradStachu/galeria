@@ -203,13 +203,13 @@ object Agent {
 
     private class Photo(val key: String, val packed: ByteArray, val guesses: Map<Int, Float>)
 
-    private class Rule(val tag: String, val index: Int?, val rule: TagRule, val most: Int)
+    private class Rule(val tag: String, val meaning: Meaning?, val rule: TagRule, val most: Int)
 
     /** Learns from everything in [present], gives tags only to [targets]. */
     private fun tag(context: Context, present: Set<String>, targets: Set<String>): Report {
         val dao = Extras.dao(context)
         val vocabulary = knownTags(context)
-        val byName = vocabulary.associateBy { it.name }
+        val concepts = Concepts(vocabulary)
         val photos = generateSequence(0) { it + PAGE }.map { dao.looks(it, PAGE) }.takeWhile { it.isNotEmpty() }.flatten()
             .filter { it.ckey in present && it.features.isNotEmpty() }
             .map { Photo(it.ckey, it.features, readGuesses(it.guesses)) }.toList()
@@ -221,19 +221,19 @@ object Agent {
         val rows = dao.allTags()
         val own = rows.filter { it.source == TAG_FROM_USER && it.tag !in FILE_TAGS }.groupBy({ it.ckey }, { it.tag }).mapValues { it.value.toSet() }
         val refused = dao.rejected().groupBy({ it.tag }, { it.ckey }).mapValues { it.value.toSet() }
-        val main = dao.mainTags().filter { it !in FILE_TAGS && "*" !in refused[it].orEmpty() }
+        val main = (dao.mainTags() + concepts.names).distinct().filter { it !in FILE_TAGS && "*" !in refused[it].orEmpty() }
 
         val learned = ArrayList<String>()
         val waiting = ArrayList<TagCount>()
         val rules = main.mapNotNull { tag ->
-            val index = (byName[tag] ?: byName[tag.removeSuffix("s")])?.index
+            val meaning = concepts.meaningOf(tag)
             val yes = photos.count { tag in own[it.key].orEmpty() }
             when {
                 yes >= TagRule.MIN_EXAMPLES -> {
                     learned.add(tag)
-                    Rule(tag, index, learnTag(lessons(photos, tag, index, own, refused[tag].orEmpty(), mean), index != null), if (index != null) Int.MAX_VALUE else maxOf(20, yes * 3))
+                    Rule(tag, meaning, learnTag(lessons(photos, tag, meaning, own, refused[tag].orEmpty(), mean), meaning != null), if (meaning != null) Int.MAX_VALUE else maxOf(20, yes * 3))
                 }
-                index != null -> Rule(tag, index, TagRule.known(), Int.MAX_VALUE)
+                meaning != null -> Rule(tag, meaning, TagRule.known(), Int.MAX_VALUE)
                 else -> null.also { if (yes > 0) waiting.add(TagCount(tag, yes)) }
             }
         }
@@ -244,7 +244,7 @@ object Agent {
         chosen.forEach { photo ->
             val x = unpackFeatures(photo.packed, mean)
             rules.forEachIndexed { i, rule ->
-                val score = rule.rule.score(x, priorOf(photo, rule.index))
+                val score = rule.rule.score(x, priorOf(photo, rule.meaning))
                 if (score > rule.rule.threshold && isFree(photo.key, rule.tag, own, refused)) scored[i].add(score to photo.key)
             }
         }
@@ -284,21 +284,21 @@ object Agent {
     }
 
     private fun lessons(
-        photos: List<Photo>, tag: String, index: Int?, own: Map<String, Set<String>>, refused: Set<String>, mean: FloatArray
+        photos: List<Photo>, tag: String, meaning: Meaning?, own: Map<String, Set<String>>, refused: Set<String>, mean: FloatArray
     ): List<Example> {
         val random = Random(tag.hashCode())
         val (yes, rest) = photos.partition { tag in own[it.key].orEmpty() }
         val wrong = rest.filter { it.key in refused }
         // photos with other tags were looked through by the owner, untagged ones may simply be waiting for their turn
         val without = rest.filter { it.key !in refused && own[it.key].orEmpty().isNotEmpty() }.shuffled(random).take(300)
-        val unknown = rest.filter { own[it.key].orEmpty().isEmpty() && it.key !in refused && (index == null || (it.guesses[index] ?: 0f) < 0.35f) }
+        val unknown = rest.filter { own[it.key].orEmpty().isEmpty() && it.key !in refused && (meaning == null || meaning(it.guesses) < 0.35f) }
             .shuffled(random).take(300)
-        val example = { photo: Photo, isYes: Boolean, weight: Float -> Example(unpackFeatures(photo.packed, mean), priorOf(photo, index), isYes, weight) }
+        val example = { photo: Photo, isYes: Boolean, weight: Float -> Example(unpackFeatures(photo.packed, mean), priorOf(photo, meaning), isYes, weight) }
         return yes.shuffled(random).take(400).map { example(it, true, 1f) } + wrong.map { example(it, false, 3f) } +
             without.map { example(it, false, 1f) } + unknown.map { example(it, false, 0.3f) }
     }
 
-    private fun priorOf(photo: Photo, index: Int?) = if (index == null) 0f else logit(photo.guesses[index] ?: 0f)
+    private fun priorOf(photo: Photo, meaning: Meaning?) = if (meaning == null) 0f else logit(meaning(photo.guesses))
 
     fun readGuesses(text: String): Map<Int, Float> = if (text.isEmpty()) emptyMap() else text.split(';').associate {
         val at = it.indexOf(':')

@@ -243,6 +243,26 @@ class LogicTest {
     }
 
     @Test
+    fun ownWordsAreUnderstoodThroughWhatTheModelKnows() {
+        val vocabulary = File("src/main/assets/agent/tags.tsv").readLines().mapIndexed { i, line -> line.split('\t').let { KnownTag(i, it[0], it[1] == "4", it[2].toInt(), it[3] == "1") } }
+        val byName = vocabulary.associate { it.name to it.index }
+        val concepts = Concepts(vocabulary)
+        fun given(vararg seen: Pair<String, Float>) = seen.associate { byName.getValue(it.first) to it.second }
+            .let { photo -> concepts.names.filter { concepts.meaningOf(it)!!(photo) > 0.35f }.toSet() }
+        assertEquals(setOf("male", "human", "human male"), given("1boy" to 0.9f, "solo" to 0.9f, "samurai" to 0.8f))
+        assertEquals(setOf("female", "half human", "half human female"), given("1girl" to 0.9f, "solo" to 0.9f, "wolf ears" to 0.9f))
+        assertEquals("a costume", setOf("female", "human", "human female"), given("1girl" to 0.9f, "solo" to 0.9f, "rabbit ears" to 0.9f, "fake animal ears" to 0.9f))
+        assertEquals("a knight against a monster", setOf("male", "human", "human male", "monster"), given("1boy" to 0.9f, "monster" to 0.9f, "sword" to 0.9f))
+        assertEquals(setOf("goblin", "monster", "male"), given("1boy" to 0.8f, "solo" to 0.9f, "goblin" to 0.9f))
+        assertEquals(setOf("centaur", "half human", "half human male", "male"), given("1boy" to 0.9f, "solo" to 0.9f, "centaur" to 0.9f))
+        assertEquals(setOf("league of legends"), given("jinx (league of legends)" to 0.8f))
+        assertEquals("a saved child", setOf("child", "male", "human", "human male"), given("1boy" to 0.9f, "child" to 0.7f))
+        assertEquals(0.9f, concepts.meaningOf("woman")!!(mapOf(byName.getValue("1girl") to 0.9f)), 0f)
+        assertEquals(0.9f, concepts.meaningOf("half-human")!!(mapOf(byName.getValue("centaur") to 0.9f)), 0f)
+        assertEquals(null, concepts.meaningOf("moi ninja"))
+    }
+
+    @Test
     fun movingNeverWritesOverAnotherFile() {
         val root = java.nio.file.Files.createTempDirectory("move").toFile()
         val from = File(root, "a").apply { mkdirs() }
