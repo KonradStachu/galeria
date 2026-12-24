@@ -79,7 +79,9 @@ fun studyTag(all: List<Example>, isKnown: Boolean): TagStudy {
     if (!isKnown) examples.indices.filter { !examples[it].isYes && examples[it].weight >= 1f }.maxOfOrNull { scores[it] }?.let { threshold = maxOf(threshold, it) }
     val without = all.indices.filter { !all[it].isYes }
     val looked = without.filter { all[it].weight >= 1f }.ifEmpty { without }.map { first[it] }.sorted()
-    val doubt = if (looked.size < 5) -Float.MAX_VALUE else minOf(looked[looked.size * 3 / 4], threshold)
+    // where the tag is easy to tell, everything below nearly all of its photos is suspicious, not only what looks like most of the others
+    val lowest = all.indices.filter { all[it].isYes }.map { first[it] }.sorted().let { it[it.size / 20] }
+    val doubt = if (looked.size < 5) -Float.MAX_VALUE else maxOf(minOf(looked[looked.size * 3 / 4], threshold), minOf(looked[looked.size * 19 / 20], lowest))
     return TagStudy(fit(examples, isKnown, threshold), first, doubt, belongs)
 }
 

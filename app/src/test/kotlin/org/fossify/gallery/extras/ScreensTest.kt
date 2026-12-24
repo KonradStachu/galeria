@@ -414,7 +414,8 @@ class ScreensTest {
         override fun look(path: String): Sight? {
             seen.add(File(path).name)
             if (path.endsWith("rynek_01.png")) return null
-            val random = kotlin.random.Random(path.hashCode())
+            // the folder of the simulated phone has another name every time
+            val random = kotlin.random.Random(path.substringAfter("/DCIM/").hashCode())
             val isNinja = path.contains("Ninja")
             val features = FloatArray(768) { random.nextFloat() - 0.5f + if (it < 60 && isNinja) 1.5f else 0f }
             val scores = FloatArray(names.size)
@@ -1148,7 +1149,7 @@ class ScreensTest {
         val names = knownTags(app).map { it.name }
         val eyes = object : Eyes {
             override fun look(path: String): Sight {
-                val random = kotlin.random.Random(path.hashCode())
+                val random = kotlin.random.Random(path.substringAfter("/DCIM/").hashCode())
                 val at = if (path.contains("Ninja")) 0 else if (path.contains("zbroja")) 100 else 200
                 return Sight(FloatArray(768) { random.nextFloat() - 0.5f + if (it in at until at + 60) 1.5f else 0f }, FloatArray(names.size))
             }
@@ -1449,7 +1450,7 @@ class ScreensTest {
         val names = knownTags(app).size
         val eyes = object : Eyes {
             override fun look(path: String): Sight {
-                val random = kotlin.random.Random(path.hashCode())
+                val random = kotlin.random.Random(path.substringAfter("/DCIM/").hashCode())
                 val at = if (File(path).name.startsWith("m")) 100 else 0
                 return Sight(FloatArray(768) { random.nextFloat() - 0.5f + if (it in at until at + 60) 1.5f else 0f }, FloatArray(names))
             }
