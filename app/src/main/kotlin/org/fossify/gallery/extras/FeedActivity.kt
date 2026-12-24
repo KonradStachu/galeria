@@ -1,18 +1,22 @@
 package org.fossify.gallery.extras
 
+import android.content.res.ColorStateList
 import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.ViewGroup
 import android.widget.ImageView
+import androidx.core.graphics.ColorUtils
 import androidx.exifinterface.media.ExifInterface
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.PagerSnapHelper
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.snackbar.Snackbar
 import org.fossify.commons.extensions.adjustAlpha
 import org.fossify.commons.extensions.applyColorFilter
 import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.getFilenameFromPath
+import org.fossify.commons.extensions.getProperBackgroundColor
 import org.fossify.commons.extensions.getProperTextColor
 import org.fossify.commons.extensions.toast
 import org.fossify.commons.helpers.ensureBackgroundThread
@@ -22,6 +26,8 @@ import org.fossify.gallery.databinding.ItemFeedBinding
 /** An endless list of picks from the gallery. Only the photos around the visible ones are kept in memory. */
 class FeedActivity : ExtrasListActivity() {
     private class Post(val item: FeedItem, val ratio: Float, var liked: Boolean, var tags: List<TagRow>, var page: Int = 0) {
+        var isTagListOpen = false
+
         // the agent will write it
         val description = ""
     }
@@ -160,10 +166,37 @@ class FeedActivity : ExtrasListActivity() {
         if (at < 0) return
         posts.removeAt(at)
         postsAdapter.notifyItemRemoved(at)
-        toast(R.string.less_like_this_done)
-        load({ post.item.unit.paths.forEach { Extras.setReaction(this, it, -1) } }) {
+        val paths = post.item.unit.paths
+        load({
+            paths.associateWith { Extras.reactionOf(this, it) }.also { paths.forEach { path -> Extras.setReaction(this, path, -1) } }
+        }) { before ->
+            Snackbar.make(binding.root, R.string.less_like_this_done, Snackbar.LENGTH_LONG).setAction(R.string.feed_undo) {
+                load({ before.forEach { (path, value) -> Extras.setReaction(this, path, value) } }) {
+                    val back = at.coerceAtMost(posts.size)
+                    posts.add(back, post)
+                    postsAdapter.notifyItemInserted(back)
+                    binding.extrasList.scrollToPosition(back)
+                }
+            }.apply {
+                val ink = getProperTextColor()
+                setBackgroundTint(ColorUtils.compositeColors(ink.adjustAlpha(0.15f), getProperBackgroundColor()))
+                setTextColor(ink.adjustAlpha(0.8f))
+                setActionTextColor(ink)
+            }.show()
             if (posts.size < 5) more()
         }
+    }
+
+    private fun quietChip(label: String, isGuess: Boolean, tapped: () -> Unit) = makeChip(label, ChipLook.OFF).apply {
+        val ink = getProperTextColor()
+        val dp = resources.displayMetrics.density
+        chipBackgroundColor = ColorStateList.valueOf(if (isGuess) 0 else ink.adjustAlpha(0.1f))
+        chipStrokeColor = ColorStateList.valueOf(if (isGuess) ink.adjustAlpha(0.2f) else 0)
+        setTextColor(ink.adjustAlpha(0.65f))
+        textSize = 13f
+        setEnsureMinTouchTargetSize(false)
+        chipMinHeight = 32 * dp
+        setOnClickListener { tapped() }
     }
 
     private inner class Holder(val views: ItemFeedBinding) : RecyclerView.ViewHolder(views.root) {
@@ -197,10 +230,19 @@ class FeedActivity : ExtrasListActivity() {
 
         fun showTags(post: Post) {
             views.feedChips.removeAllViews()
-            post.tags.take(8).forEach { row ->
-                views.feedChips.addView(makeChip(row.tag, if (row.source == TAG_FROM_AGENT) ChipLook.AGENT else ChipLook.ON).apply {
-                    setOnClickListener { TagsActivity.start(this@FeedActivity, tag = row.tag) }
-                })
+            // the photo matters here, so a few quiet ones, own before those of the agent
+            val sorted = post.tags.sortedBy { it.source == TAG_FROM_AGENT }
+            // "+1" would take as much room as the tag itself
+            val shown = if (post.isTagListOpen || sorted.size <= FEW_TAGS + 1) sorted else sorted.take(FEW_TAGS)
+            shown.forEach { row ->
+                views.feedChips.addView(quietChip(row.tag, row.source == TAG_FROM_AGENT) { TagsActivity.start(this@FeedActivity, tag = row.tag) })
+            }
+            if (sorted.size > FEW_TAGS + 1) {
+                val label = if (post.isTagListOpen) getString(R.string.feed_tags_less) else "+${sorted.size - FEW_TAGS}"
+                views.feedChips.addView(quietChip(label, false) {
+                    post.isTagListOpen = !post.isTagListOpen
+                    showTags(post)
+                }.apply { if (!post.isTagListOpen) contentDescription = getString(R.string.feed_tags_more) })
             }
             views.feedChips.beVisibleIf(post.tags.isNotEmpty())
         }
@@ -248,6 +290,10 @@ class FeedActivity : ExtrasListActivity() {
         override fun onViewRecycled(holder: Holder) {
             holder.views.feedPages.adapter = null
         }
+    }
+
+    private companion object {
+        const val FEW_TAGS = 3
     }
 
     private class PhotoHolder(val image: ImageView) : RecyclerView.ViewHolder(image)

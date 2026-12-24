@@ -2087,6 +2087,44 @@ class ScreensTest {
     }
 
     @Test
+    fun feedKeepsTagsShortAndADislikeCanBeTakenBack() {
+        val photos = background { Extras.feedItems(app) }.flatMap { it.unit.paths }
+        background {
+            Extras.changeTags(app, photos, setOf("moj", "ninja"), emptySet())
+            val keys = Extras.index(app, photos).values.distinct()
+            Extras.dao(app).putTags(keys.flatMap { key -> listOf("sword", "armor", "night", "roof", "hood").map { TagRow(key, it, TAG_FROM_AGENT) } })
+        }
+        val screen = open(FeedActivity::class.java)
+        settle(1000)
+        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
+        fun labels() = list.getChildAt(0).findViewById<ViewGroup>(R.id.feed_chips).let { group -> (0 until group.childCount).map { (group.getChildAt(it) as TextView).text.toString() } }
+        fun tap(at: Int) {
+            list.getChildAt(0).findViewById<ViewGroup>(R.id.feed_chips).getChildAt(at).performClick()
+            settle(300)
+        }
+        assertEquals(4, labels().size)
+        assertEquals("own ones first", setOf("moj", "ninja"), labels().take(2).toSet())
+        assertEquals("+4", labels().last())
+        shoot(screen, "feed_quiet")
+        tap(3)
+        assertEquals(8, labels().size)
+        shoot(screen, "feed_open")
+        tap(7)
+        assertEquals("+4", labels().last())
+
+        val count = list.adapter!!.itemCount
+        list.getChildAt(0).findViewById<View>(R.id.feed_less).performClick()
+        settle(1000)
+        assertEquals(count - 1, list.adapter!!.itemCount)
+        assertTrue(background { Extras.feedItems(app) }.any { it.disliked })
+        shoot(screen, "feed_undo")
+        find(screen.window.decorView, TextView::class.java) { it.text.toString().equals("Cofnij", true) }!!.performClick()
+        settle(1000)
+        assertEquals(count, list.adapter!!.itemCount)
+        assertTrue(background { Extras.feedItems(app) }.none { it.disliked })
+    }
+
+    @Test
     fun feedShowsPhotosStoriesAndRemembersHearts() {
         makeStoryAndTags()
         val screen = open(FeedActivity::class.java)

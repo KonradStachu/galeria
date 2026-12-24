@@ -281,6 +281,9 @@
     <string name="tag_not_linked">the AI learns it from your photos only</string>
     <string name="library_unban">Remove the ban</string>
     <string name="tag_unbanned">No longer banned: %s</string>
+    <string name="feed_tags_more">Show all tags</string>
+    <string name="feed_tags_less">Less</string>
+    <string name="feed_undo">Undo</string>
     <plurals name="story_photos">
         <item quantity="one">%d photo</item>
         <item quantity="other">%d photos</item>

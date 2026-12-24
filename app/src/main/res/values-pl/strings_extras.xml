@@ -281,6 +281,9 @@
     <string name="tag_not_linked">AI uczy się go tylko z Twoich zdjęć</string>
     <string name="library_unban">Zdejmij bana</string>
     <string name="tag_unbanned">Już niezbanowany: %s</string>
+    <string name="feed_tags_more">Pokaż wszystkie tagi</string>
+    <string name="feed_tags_less">Zwiń</string>
+    <string name="feed_undo">Cofnij</string>
     <plurals name="story_photos">
         <item quantity="one">%d zdjęcie</item>
         <item quantity="few">%d zdjęcia</item>
