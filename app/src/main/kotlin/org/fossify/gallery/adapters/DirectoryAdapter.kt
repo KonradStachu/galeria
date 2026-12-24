@@ -211,6 +211,7 @@ class DirectoryAdapter(
             findItem(R.id.cab_shuffle_order).isVisible = isPlainFolder && arePhotos
             val kind = getSelectedItems().firstOrNull()?.let(Folders::effectiveKind)
             findItem(R.id.cab_folder_tags).isVisible = isPlainFolder && isOneItemSelected && (kind == Folders.PHOTOS || kind == Folders.PHOTO_SET)
+            findItem(R.id.cab_new_guesses).isVisible = isPlainFolder && isOneItemSelected && (kind == Folders.PHOTOS || kind == Folders.PHOTO_SET)
             findItem(R.id.cab_folder_type).isVisible = isPlainFolder
             findItem(R.id.cab_clear_tags).isVisible = isPlainFolder
             findItem(R.id.cab_comic_tags).isVisible = isComic
@@ -237,7 +238,8 @@ class DirectoryAdapter(
                 getFirstSelectedItemPath()?.let { RandomActivity.startRandom(activity, it) }
                 finishActMode()
             }
-            R.id.cab_tag_session -> startTagSession()
+            R.id.cab_tag_session -> startTagSession(false)
+            R.id.cab_new_guesses -> startTagSession(true)
             R.id.cab_shuffle_order -> shuffleOrder()
             R.id.cab_folder_type -> chooseType()
             R.id.cab_comic_tags, R.id.cab_folder_tags -> TagsDialog(activity, getSelectedPaths()) { finishActMode() }
@@ -757,11 +759,11 @@ class DirectoryAdapter(
         notifyDataSetChanged()
     }
 
-    private fun startTagSession() {
+    private fun startTagSession(newGuesses: Boolean) {
         val folder = getFirstSelectedItemPath() ?: return
         activity.handleLockedFolderOpening(folder) { isOpen ->
             if (isOpen) {
-                TagSessionActivity.start(activity, folder)
+                TagSessionActivity.start(activity, folder, newGuesses)
                 finishActMode()
             }
         }

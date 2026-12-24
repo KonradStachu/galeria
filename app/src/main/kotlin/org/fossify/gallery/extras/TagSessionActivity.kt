@@ -41,12 +41,17 @@ import java.io.File
 /**
  * Goes through a folder photo by photo: look, correct the tags, approve, next. Only photos approved here count as done, no matter
  * how many tags they have. Progress is kept by the content of the photo, so it survives moving and renaming.
+ *
+ * With [NEW_GUESSES] it shows only approved photos that got tags from the agent since. Approving makes all guesses own tags, so
+ * any guess on such a photo is a new one.
  */
 class TagSessionActivity : SimpleActivity() {
     private class Item(val path: String, val key: String)
 
     private val binding by viewBinding(ActivityTagSessionBinding::inflate)
     private val folder by lazy { intent.getStringExtra(DIRECTORY)!! }
+
+    private val isAboutGuesses by lazy { intent.getBooleanExtra(NEW_GUESSES, false) }
 
     private var items = ArrayList<Item>()
     private val done = HashSet<String>()
@@ -80,7 +85,13 @@ class TagSessionActivity : SimpleActivity() {
             val keys = Extras.index(this, list)
             val reviewed = Extras.dao(this).reviewed().mapTo(HashSet()) { it.ckey }
             // a file that cannot be read has no key
-            list.mapNotNull { path -> keys[path]?.let { Item(path, it) } } to reviewed
+            val all = list.mapNotNull { path -> keys[path]?.let { Item(path, it) } }
+            if (isAboutGuesses) {
+                val guessed = Extras.dao(this).agentTags().mapTo(HashSet()) { it.ckey }
+                all.filter { it.key in reviewed && it.key in guessed } to HashSet<String>()
+            } else {
+                all to reviewed
+            }
         }) { (list, reviewed) ->
             items = ArrayList(list)
             done.addAll(reviewed)
@@ -115,7 +126,7 @@ class TagSessionActivity : SimpleActivity() {
 
     private fun showCount() {
         val ready = items.count { it.key in done }
-        binding.sessionCount.text = getString(R.string.tag_session_count, ready, items.size)
+        binding.sessionCount.text = getString(if (isAboutGuesses) R.string.tag_guesses_count else R.string.tag_session_count, ready, items.size)
         binding.sessionProgress.max = maxOf(1, items.size)
         binding.sessionProgress.setProgressCompat(ready, false)
     }
@@ -173,8 +184,14 @@ class TagSessionActivity : SimpleActivity() {
         hideKeyboard()
         binding.sessionPhotoHolder.beGone()
         binding.sessionFinished.beVisible()
-        binding.sessionFinishedText.setText(if (items.isEmpty()) R.string.tag_session_empty else R.string.tag_session_finished)
-        binding.sessionAgain.beVisibleIf(items.isNotEmpty())
+        binding.sessionFinishedText.setText(
+            when {
+                isAboutGuesses -> R.string.tag_guesses_finished
+                items.isEmpty() -> R.string.tag_session_empty
+                else -> R.string.tag_session_finished
+            }
+        )
+        binding.sessionAgain.beVisibleIf(items.isNotEmpty() && !isAboutGuesses)
     }
 
     private fun approve() {
@@ -247,6 +264,10 @@ class TagSessionActivity : SimpleActivity() {
     }
 
     companion object {
-        fun start(context: Context, folder: String) = context.startActivity(Intent(context, TagSessionActivity::class.java).putExtra(DIRECTORY, folder))
+        private const val NEW_GUESSES = "new_guesses"
+
+        fun start(context: Context, folder: String, newGuesses: Boolean = false) = context.startActivity(
+            Intent(context, TagSessionActivity::class.java).putExtra(DIRECTORY, folder).putExtra(NEW_GUESSES, newGuesses)
+        )
     }
 }

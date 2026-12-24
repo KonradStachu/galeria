@@ -317,12 +317,14 @@ class ScreensTest {
             settle(500)
             val menu = screen.findViewById<RecyclerView>(R.id.directories_grid).adapter!!.actMode()!!.menu
             val shown = (0 until menu.size()).map(menu::getItem).filter { it.isVisible }.map { it.title.toString() }
-            assertTrue("$shown", "Typ folderu" in shown && shown.none { "AI" in it } && "Tagi komiksu" !in shown && shown.none { it.startsWith("Ukryj") || it.startsWith("Przypnij") })
+            assertTrue("$shown", "Typ folderu" in shown && shown.none { "AI" in it && it != "Przejrzyj nowe tagi AI" } && "Tagi komiksu" !in shown && shown.none { it.startsWith("Ukryj") || it.startsWith("Przypnij") })
             assertEquals("$shown", when (name) {
                 "Samuraje" -> photoOnly
                 "Anime" -> setOf("Tagi folderu")
                 else -> emptySet<String>()
             }, photoOnly.filter { it in shown }.toSet())
+            assertEquals("$shown", name == "Samuraje" || name == "Anime", "Przejrzyj nowe tagi AI" in shown)
+            assertEquals("$shown", name == "Samuraje", "Nadaj tagi zdjęciom" in shown)
             val check = find(screen.window.decorView, View::class.java) { it.id == R.id.dir_check && it.isShown }!!
             val held = generateSequence(check.parent as View) { it.parent as? View }.firstNotNullOf { it.findViewById<TextView>(R.id.dir_name) }
             assertTrue(held.text.toString(), held.text.startsWith(File(name).name))
@@ -1120,6 +1122,28 @@ class ScreensTest {
         val finished = open(TagSessionActivity::class.java, Intent(app, TagSessionActivity::class.java).putExtra(DIRECTORY, folder))
         settle(800)
         assertTrue("said at once for a finished folder", finished.findViewById<View>(R.id.session_finished).isShown)
+        // the agent runs again: one approved photo gets a new tag
+        fun openGuesses(): TagSessionActivity {
+            grid.findViewHolderForAdapterPosition(dirs.dirs.indexOfFirst { it.path == folder })!!.itemView.performLongClick()
+            settle(300)
+            val option = dirs.actMode()!!.menu.findItem(R.id.cab_new_guesses)
+            assertTrue(option.isVisible)
+            assertEquals("Przejrzyj nowe tagi AI", option.title.toString())
+            dirs.actionItemPressed(R.id.cab_new_guesses)
+            settle(300)
+            return open(TagSessionActivity::class.java, shadowOf(main).nextStartedActivity).also { settle(800) }
+        }
+        background { Extras.dao(app).putTags(listOf(TagRow(key(firstPath), "wolf", TAG_FROM_AGENT))) }
+        val guesses = openGuesses()
+        assertEquals("Przejrzane: 0 z 1", guesses.findViewById<TextView>(R.id.session_count).text.toString())
+        assertEquals(first, guesses.findViewById<View>(R.id.session_photo).contentDescription.toString())
+        shoot(guesses, "new_guesses")
+        find(guesses.findViewById(R.id.session_tags), com.google.android.material.chip.Chip::class.java) { it.text.toString() == "wolf" }!!.performClick()
+        guesses.findViewById<View>(R.id.session_approve).performClick()
+        settle(800)
+        assertEquals("Nie ma nowych tagów AI na zatwierdzonych zdjęciach", guesses.findViewById<TextView>(R.id.session_finished_text).text.toString())
+        assertTrue("wolf" !in tags(firstPath) && "knight" in tags(firstPath))
+        assertTrue("nothing left the next time", openGuesses().findViewById<View>(R.id.session_finished).isShown)
         // a new photo and it is not finished any more
         picture("DCIM/Samuraje/nowe.png", 99, 60, 60)
         background { TagProgress.load(app) }

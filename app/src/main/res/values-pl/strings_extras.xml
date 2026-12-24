@@ -211,6 +211,9 @@
     <string name="tag_session_moved">Przeniesiono do „%s”. Teraz zatwierdź tagi.</string>
     <string name="tag_session_guesses">Tagi z samą obwódką zgadło AI. „Zatwierdź” przyjmuje też je, stuknij tag, żeby go zdjąć.</string>
     <string name="tags_here_one">Na tym zdjęciu</string>
+    <string name="tag_guesses">Przejrzyj nowe tagi AI</string>
+    <string name="tag_guesses_count">Przejrzane: %1$d z %2$d</string>
+    <string name="tag_guesses_finished">Nie ma nowych tagów AI na zatwierdzonych zdjęciach</string>
     <plurals name="story_photos">
         <item quantity="one">%d zdjęcie</item>
         <item quantity="few">%d zdjęcia</item>

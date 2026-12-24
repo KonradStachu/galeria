@@ -43,6 +43,10 @@
         android:title="@string/reorder_by_dragging"
         app:showAsAction="ifRoom" />
     <item
+        android:id="@+id/cab_new_guesses"
+        android:title="@string/tag_guesses"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/cab_folder_tags"
         android:title="@string/folder_tags"
         app:showAsAction="never" />

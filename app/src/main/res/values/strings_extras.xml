@@ -211,6 +211,9 @@
     <string name="tag_session_moved">Moved to %s. Now approve the tags.</string>
     <string name="tag_session_guesses">Outlined tags are guesses of the AI. Approving accepts them too, tap one to take it off.</string>
     <string name="tags_here_one">On this photo</string>
+    <string name="tag_guesses">Review new AI tags</string>
+    <string name="tag_guesses_count">Reviewed: %1$d of %2$d</string>
+    <string name="tag_guesses_finished">There are no new AI tags on the approved photos</string>
     <plurals name="story_photos">
         <item quantity="one">%d photo</item>
         <item quantity="other">%d photos</item>
