@@ -149,6 +149,7 @@
     <string name="tag_by_undo">AI tagging undone</string>
     <string name="tag_by_app">marked by the app from the kind of file</string>
     <string name="tags_here">On these photos</string>
+    <string name="tags_from_library">AI library</string>
     <string name="tags_others">Other tags</string>
     <string name="agent_bell">Notifications</string>
     <string name="agent_bell_clear">Clear</string>
@@ -271,6 +272,15 @@
     <string name="library_is_official">Already official</string>
     <string name="library_added">Added \"%s\" to Official. The AI will look for it the next time you start it.</string>
     <string name="library_no_photos">No photo has this tag yet</string>
+    <string name="tags_own">Your tags</string>
+    <string name="tags_new">To be added</string>
+    <string name="recipe_from_others">Make of others</string>
+    <string name="tag_made_known">Added. The AI already knows it.</string>
+    <string name="tag_made_new">Added. The AI does not know \"%s\" yet, give it to 5 photos to teach it.</string>
+    <string name="tag_linked">linked to the library, the AI knows it</string>
+    <string name="tag_not_linked">the AI learns it from your photos only</string>
+    <string name="library_unban">Remove the ban</string>
+    <string name="tag_unbanned">No longer banned: %s</string>
     <plurals name="story_photos">
         <item quantity="one">%d photo</item>
         <item quantity="other">%d photos</item>

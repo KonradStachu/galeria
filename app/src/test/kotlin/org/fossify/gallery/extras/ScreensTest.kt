@@ -201,8 +201,9 @@ class ScreensTest {
         return controller.get()
     }
 
-    private fun shoot(activity: Activity, name: String) {
-        val view = activity.window.decorView
+    private fun shoot(activity: Activity, name: String) = shoot(activity.window.decorView, name)
+
+    private fun shoot(view: View, name: String) {
         finishAnimations(view)
         val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
         view.draw(Canvas(bitmap))
@@ -609,8 +610,10 @@ class ScreensTest {
         }
         screen.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.extras_toolbar).menu.performIdentifierAction(R.id.tag_new, 0)
         settle(300)
-        dialog().findViewById<TextView>(R.id.tag_new_name)!!.text = "Zbrojny"
-        ok()
+        settle(800)
+        dialog().findViewById<TextView>(R.id.tags_input)!!.text = "Zbrojny"
+        dialog().getButton(android.content.DialogInterface.BUTTON_NEUTRAL).performClick()
+        settle(1500)
         fun chip(label: String) = find(dialog().window!!.decorView, com.google.android.material.chip.Chip::class.java) { it.text.toString() == label }
         fun field() = dialog().findViewById<TextView>(R.id.tags_input)!!
         fun type(text: String) {
@@ -682,6 +685,71 @@ class ScreensTest {
     }
 
     @Test
+    fun newTagIsOfficialAtOnce() {
+        val screen = open(TagManagerActivity::class.java)
+        settle(800)
+        screen.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.extras_toolbar).menu.performIdentifierAction(R.id.tag_new, 0)
+        settle(1000)
+        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+        dialog.findViewById<TextView>(R.id.tags_input)!!.text = "Moja Postać, Human"
+        dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+        settle(1500)
+        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
+        val rows = (0 until list.childCount).associate { at ->
+            list.getChildAt(at).let { it.findViewById<TextView>(R.id.tag_name).text.toString() to it.findViewById<TextView>(R.id.tag_recipe).text.toString() }
+        }
+        assertEquals(mapOf("human" to "połączony z biblioteką, AI go zna", "moja postać" to "AI uczy się go tylko z Twoich zdjęć"), rows)
+        shoot(screen, "tag_new_made")
+    }
+
+    @Test
+    fun typingATagHintsAtWhatTheAgentKnows() {
+        background { Extras.dao(app).acceptTag("frieren", false) }
+        val screen = open(TagManagerActivity::class.java)
+        val photo = path("Ninja/dach.png")
+        TagsDialog(screen, listOf(photo)) {}
+        settle(1000)
+        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+        fun labels(id: Int) = dialog.findViewById<ViewGroup>(id)!!.let { group -> (0 until group.childCount).map { (group.getChildAt(it) as TextView).text.toString() } }
+        assertTrue("official, though no photo has it yet", "frieren" in labels(R.id.tags_others))
+        assertTrue("nothing typed, no hints", labels(R.id.tags_library).isEmpty())
+        val field = dialog.findViewById<TextView>(R.id.tags_input)!!
+        field.text = "Miku"
+        settle(300)
+        val hints = labels(R.id.tags_library)
+        assertTrue("$hints", hints.first() == "hatsune miku")
+        assertTrue("typing hides the rest", labels(R.id.tags_others).isEmpty())
+        shoot(dialog.window!!.decorView, "tag_hints")
+        dialog.findViewById<ViewGroup>(R.id.tags_library)!!.getChildAt(hints.indexOf("hatsune miku")).performClick()
+        settle(300)
+        assertEquals("", field.text.toString())
+        assertEquals(listOf("hatsune miku"), labels(R.id.tags_chips))
+        field.text = "frieren"
+        settle(300)
+        assertEquals("own tags apart from the library", listOf("frieren"), labels(R.id.tags_others))
+        assertTrue(labels(R.id.tags_library).toString(), "frieren" !in labels(R.id.tags_library) && "fern (sousou no frieren)" in labels(R.id.tags_library))
+        shoot(dialog.window!!.decorView, "tag_hints_own")
+        // no limit, more come on the way down
+        field.text = "hair"
+        settle(500)
+        val scroll = dialog.findViewById<android.widget.ScrollView>(R.id.tags_scroll)!!
+        val first = labels(R.id.tags_library).size
+        repeat(40) {
+            scroll.scrollTo(0, scroll.getChildAt(0).height)
+            settle(100)
+        }
+        assertEquals(background { Library.read(app) }.count { "hair" in it.tag }, labels(R.id.tags_library).toSet().size)
+        assertTrue("$first", first < labels(R.id.tags_library).size)
+        field.text = ""
+        dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+        settle(800)
+        background {
+            assertEquals(listOf("hatsune miku" to TAG_FROM_USER), Extras.tagsOf(app, listOf(photo)).values.flatten().map { it.tag to it.source })
+            assertTrue("hatsune miku" in Extras.dao(app).mainTags())
+        }
+    }
+
+    @Test
     fun libraryShowsWhatTheAgentAlreadyKnows() {
         background {
             Extras.changeTags(app, listOf(path("Ninja/dach.png")), setOf("katana", "moj tag"), emptySet())
@@ -710,6 +778,15 @@ class ScreensTest {
         shoot(screen, "library_search")
         search("samurai")
         assertEquals("zbanowany", line("samurai"))
+        shoot(screen, "library_banned")
+        fun look(id: Int) = rows()[names().indexOf("samurai")].findViewById<View>(id)
+        look(R.id.tag_like).performClick()
+        settle(1000)
+        assertTrue("the cross takes the ban off", background { Extras.dao(app).bannedTags() }.isEmpty())
+        assertTrue("but does not make it official", "samurai" !in background { Extras.dao(app).mainTags() })
+        look(R.id.tag_menu).performClick()
+        settle(1000)
+        assertEquals("the minus bans", listOf("samurai"), background { Extras.dao(app).bannedTags() })
         search("male")
         assertEquals("made in the app, but known all the same", "male", names().first())
         search("moj tag")
@@ -1586,7 +1663,7 @@ class ScreensTest {
         input.text = "roo"
         settle(200)
         val chips = dialog.findViewById<ViewGroup>(R.id.tags_chips)!!
-        assertEquals("a match comes first, the others stay", listOf("roof", "ninja"), (0 until chips.childCount).map { (chips.getChildAt(it) as TextView).text.toString() })
+        assertEquals("only what matches", listOf("roof"), (0 until chips.childCount).map { (chips.getChildAt(it) as TextView).text.toString() })
         input.text = ""
         dialog.onBackPressed()
         assertTrue("back closes it", dialog.isShowing)

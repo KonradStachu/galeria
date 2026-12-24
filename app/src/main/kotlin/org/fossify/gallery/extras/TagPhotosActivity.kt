@@ -44,11 +44,11 @@ class TagPhotosActivity : ExtrasListActivity() {
             setPadding(margin, 0, margin, margin / 2)
         })
         binding.extrasPlaceholder.setText(R.string.tag_photos_empty)
-        accept = action(R.id.tag_accept, R.string.tag_accept, org.fossify.commons.R.drawable.ic_check_vector) {
-            acceptTag(tag, items.size) { accept.isVisible = false }
+        accept = action(R.id.tag_accept, R.string.tag_accept, org.fossify.commons.R.drawable.ic_plus_vector) {
+            acceptTag(tag, items.size) { showDecided() }
         }
         accept.isVisible = false
-        action(R.id.tag_ban, R.string.tag_ban, R.drawable.ic_ban_vector) { banTag(tag, items.size) { finish() } }
+        action(R.id.tag_ban, R.string.tag_ban, org.fossify.commons.R.drawable.ic_minus_vector) { banTag(tag, items.size) { finish() } }
         binding.extrasList.layoutManager = GridLayoutManager(this, 3)
         binding.extrasList.adapter = Adapter()
         binding.extrasButton.setOnClickListener { takeOff() }
@@ -61,10 +61,18 @@ class TagPhotosActivity : ExtrasListActivity() {
             found.map { Item(it, comics[it] ?: it) } to (tag in dao.mainTags())
         }) { (found, isMain) ->
             items = ArrayList(found)
-            accept.isVisible = !isMain
+            accept.isVisible = true
+            if (isMain) showDecided()
             binding.extrasList.adapter?.notifyDataSetChanged()
             showState()
         }
+    }
+
+    /** The plus turns into a green tick, so that the minus next to it is not taken for adding. */
+    private fun showDecided() {
+        accept.icon = AppCompatResources.getDrawable(this, org.fossify.commons.R.drawable.ic_check_vector)!!.mutate().apply { setTint(GREEN) }
+        accept.setTitle(R.string.library_is_official)
+        accept.isEnabled = false
     }
 
     private fun action(itemId: Int, name: Int, picture: Int, work: () -> Unit) = binding.extrasToolbar.menu.add(0, itemId, 0, name).apply {
@@ -160,6 +168,7 @@ class TagPhotosActivity : ExtrasListActivity() {
 
     companion object {
         private const val TAG = "tag"
+        private const val GREEN = 0xFF66BB6A.toInt()
         private const val DARK_RED = 0xFF8E2323.toInt()
 
         fun start(context: Context, tag: String) = context.startActivity(Intent(context, TagPhotosActivity::class.java).putExtra(TAG, tag))

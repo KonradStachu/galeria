@@ -11,6 +11,7 @@ import org.fossify.commons.extensions.getProperBackgroundColor
 import org.fossify.commons.extensions.getProperPrimaryColor
 import org.fossify.commons.extensions.getProperTextColor
 import org.fossify.commons.extensions.setupDialogStuff
+import org.fossify.commons.extensions.toast
 import org.fossify.gallery.R
 import org.fossify.gallery.databinding.DialogTagsBinding
 
@@ -43,6 +44,36 @@ class TagsDialog(private val activity: BaseSimpleActivity, private val paths: Li
     }
 }
 
+/** Makes official tags before any photo has them. The agent knows many already, so those are offered while typing. */
+class NewTagDialog(private val activity: BaseSimpleActivity, private val callback: () -> Unit) {
+    private val binding = DialogTagsBinding.inflate(activity.layoutInflater)
+    private val editor: TagsEditor = TagsEditor(activity, binding, emptyList()) { show() }
+
+    private fun show() {
+        activity.getAlertDialogBuilder()
+            .setPositiveButton(org.fossify.commons.R.string.ok) { _, _ -> save { callback() } }
+            .setNeutralButton(R.string.recipe_from_others) { _, _ -> save { tags -> callback(); tags.firstOrNull()?.let { RecipeDialog(activity, it, callback) } } }
+            .setNegativeButton(org.fossify.commons.R.string.cancel, null)
+            .apply {
+                activity.setupDialogStuff(binding.root, this, titleText = activity.getString(R.string.recipe_new_tag)) { it.setCanceledOnTouchOutside(false) }
+            }
+    }
+
+    private fun save(done: (List<String>) -> Unit) {
+        val tags = editor.changes().first.toList()
+        activity.load({
+            tags.forEach { Extras.dao(activity).acceptTag(it, false) }
+            val known = Library.read(activity).mapTo(HashSet()) { it.tag }
+            tags.filter { it !in known && it !in FILE_TAGS }
+        }) { strangers ->
+            if (tags.isNotEmpty()) {
+                activity.toast(if (strangers.isEmpty()) activity.getString(R.string.tag_made_known) else activity.getString(R.string.tag_made_new, strangers.joinToString()), android.widget.Toast.LENGTH_LONG)
+            }
+            done(tags)
+        }
+    }
+}
+
 /**
  * The field and the tags of [paths] in a [binding] of its own. With [isApproving] everything left on the photo counts as right,
  * also the guesses of the agent, so a tap on a guess takes it off.
@@ -51,6 +82,10 @@ class TagsEditor(
     private val activity: BaseSimpleActivity, private val binding: DialogTagsBinding, private val paths: List<String>,
     private val isApproving: Boolean = false, private val ready: () -> Unit
 ) {
+    private companion object {
+        const val HINTS_AT_ONCE = 40
+    }
+
     private enum class State { ALL, SOME, NONE }
 
     private val before = LinkedHashMap<String, State>()
@@ -59,14 +94,21 @@ class TagsEditor(
     // tapped or typed: a guess of the agent confirmed by hand
     private val confirmed = HashSet<String>()
     private val chips = HashMap<Pair<String, ChipLook>, Chip>()
+    private var library = emptyList<LibraryTag>()
+    private var libraryNames = emptySet<String>()
+    private var own = emptySet<String>()
+    private var hints = emptyList<String>()
 
     init {
         activity.load({
             Triple(Extras.tagsOf(activity, paths), Extras.dao(activity).tagCounts(), Extras.dao(activity).mainTags().toSet())
         }) { (tags, counts, main) ->
+            own = main
             val uses = tags.values.flatten().groupBy { it.tag }
             // tags of these photos, then own ones, then those of the agent, always the most used first
-            val known = counts.sortedByDescending { it.cnt }.map { it.tag }
+            val used = counts.sortedByDescending { it.cnt }.map { it.tag }
+            // also official ones that no photo has yet
+            val known = used + (main - used.toSet()).sorted()
             known.sortedWith(compareByDescending<String> { uses[it]?.size ?: 0 }.thenByDescending { it in main }).forEach { tag ->
                 val rows = uses[tag].orEmpty()
                 val state = if (rows.isEmpty()) State.NONE else if (rows.size >= tags.size) State.ALL else State.SOME
@@ -75,13 +117,18 @@ class TagsEditor(
                 if (rows.isNotEmpty() && rows.all { it.source == TAG_FROM_AGENT }) fromAgent.add(tag)
             }
             show()
+            activity.load({ Library.read(activity) }) {
+                library = it
+                libraryNames = it.mapTo(HashSet()) { known -> known.tag }
+                if (binding.tagsInput.text.toString().isNotEmpty()) draw()
+            }
         }
     }
 
     private fun show() {
         val text = activity.getProperTextColor()
         binding.tagsInput.setColors(text, activity.getProperPrimaryColor(), activity.getProperBackgroundColor())
-        listOf(binding.tagsPartial, binding.tagsHereTitle, binding.tagsOthersTitle).forEach { it.setTextColor(text) }
+        listOf(binding.tagsPartial, binding.tagsHereTitle, binding.tagsOthersTitle, binding.tagsLibraryTitle).forEach { it.setTextColor(text) }
         binding.tagsAdd.applyColorFilter(text)
         // nothing pops up over the field, matching tags only move to the front of the list below
         binding.tagsInput.doAfterTextChanged {
@@ -94,7 +141,11 @@ class TagsEditor(
             if (action == EditorInfo.IME_ACTION_DONE || action == EditorInfo.IME_NULL) addTyped()
             true
         }
+        binding.tagsScroll.setOnScrollChangeListener { view, _, y, _, _ ->
+            if (y + 2 * view.height > binding.tagsScroll.getChildAt(0).height) addHints()
+        }
         if (paths.size == 1) binding.tagsHereTitle.setText(R.string.tags_here_one)
+        if (paths.isEmpty()) binding.tagsHereTitle.setText(R.string.tags_new)
         if (isApproving) binding.tagsPartial.setText(R.string.tag_session_guesses)
         draw()
         ready()
@@ -110,26 +161,51 @@ class TagsEditor(
         binding.tagsInput.setText("")
     }
 
+    /** Typing leaves only what matches: tags of the photo, own ones and, apart from them, everything the agent knows. */
     private fun draw() {
         binding.tagsChips.removeAllViews()
         binding.tagsOthers.removeAllViews()
         val typed = cleanTag(binding.tagsInput.text.toString().substringAfterLast(','))
-        val matches = { tag: String -> typed.isNotEmpty() && tag.contains(typed) }
-        now.entries.sortedWith(compareByDescending<Map.Entry<String, State>> { matches(it.key) }.thenBy { it.value.ordinal }).take(300).forEach { (tag, state) ->
-            val look = when {
-                state == State.NONE -> ChipLook.OFF
-                state == State.SOME -> ChipLook.SOME
-                tag in fromAgent -> ChipLook.AGENT
-                else -> ChipLook.ON
+        val isTyping = typed.isNotEmpty()
+        // guesses of the agent that nobody accepted are not own tags, they wait among those it knows
+        val fits = { tag: String, state: State -> !isTyping || tag.contains(typed) && (state != State.NONE || tag in own || tag !in libraryNames) }
+        now.entries.filter { fits(it.key, it.value) }.sortedWith(compareByDescending<Map.Entry<String, State>> { isTyping && it.key.startsWith(typed) }.thenBy { it.value.ordinal })
+            .take(300).forEach { (tag, state) ->
+                val look = when {
+                    state == State.NONE -> ChipLook.OFF
+                    state == State.SOME -> ChipLook.SOME
+                    tag in fromAgent -> ChipLook.AGENT
+                    else -> ChipLook.ON
+                }
+                // a new tag is not chosen from those there already, they only show up when typed again
+                if (state == State.NONE && paths.isEmpty() && !isTyping) return@forEach
+                // drawn on every letter, so the chips are kept
+                (if (state == State.NONE) binding.tagsOthers else binding.tagsChips).addView(chips.getOrPut(tag to look) {
+                    activity.makeChip(tag, look).apply { setOnClickListener { toggle(tag) } }
+                })
             }
-            // drawn on every letter, so the chips are kept
-            (if (state == State.NONE) binding.tagsOthers else binding.tagsChips).addView(chips.getOrPut(tag to look) {
-                activity.makeChip(tag, look).apply { setOnClickListener { toggle(tag) } }
-            })
-        }
+        // "miku" is a stranger to the agent, "hatsune miku" is not
+        binding.tagsLibrary.removeAllViews()
+        hints = if (isTyping) Library.search(library, typed).map { it.tag }.filter { it !in own && (now[it] ?: State.NONE) == State.NONE } else emptyList()
+        addHints()
+        binding.tagsLibraryTitle.beVisibleIf(hints.isNotEmpty())
+        binding.tagsOthersTitle.setText(if (isTyping) R.string.tags_own else R.string.tags_others)
         binding.tagsHereTitle.beVisibleIf(binding.tagsChips.childCount > 0)
         binding.tagsOthersTitle.beVisibleIf(binding.tagsOthers.childCount > 0)
         binding.tagsPartial.beVisibleIf(if (isApproving) fromAgent.isNotEmpty() else now.values.any { it == State.SOME })
+    }
+
+    /** There may be thousands, so more are added on the way down. */
+    private fun addHints() {
+        val shown = binding.tagsLibrary.childCount
+        hints.subList(shown, minOf(shown + HINTS_AT_ONCE, hints.size)).forEach { hint ->
+            binding.tagsLibrary.addView(activity.makeChip(hint, ChipLook.OFF).apply {
+                setOnClickListener {
+                    now[hint] = State.ALL
+                    binding.tagsInput.setText("")
+                }
+            })
+        }
     }
 
     private fun toggle(tag: String) {

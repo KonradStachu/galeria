@@ -39,14 +39,12 @@ import org.fossify.gallery.databinding.ItemTagBinding
 class TagManagerActivity : ExtrasListActivity() {
     private class Row(val tag: String, val count: Int, val isLiked: Boolean, val isMain: Boolean, val recipe: String?)
 
-    /** A word the agent knew before it saw any photo of the owner, learned from [pictures] others. Zero for those put together in the app. */
-    private class Known(val tag: String, val pictures: Int, val isCharacter: Boolean)
-
     private var all = emptyList<Row>()
-    private var library = emptyList<Known>()
-    private var found = emptyList<Known>()
+    private var library = emptyList<LibraryTag>()
+    private var found = emptyList<LibraryTag>()
     private var byTag = emptyMap<String, Row>()
     private var banned = emptySet<String>()
+    private var libraryNames = emptySet<String>()
 
     // null for all words, true for characters only
     private var characters: Boolean? = null
@@ -139,12 +137,20 @@ class TagManagerActivity : ExtrasListActivity() {
 
     private fun showLibrary(typed: String) {
         val here = library.filter { characters == null || it.isCharacter == characters }
-        found = if (typed.isEmpty()) here else here.filter { it.tag.contains(typed) }
-            // the word itself, then those beginning with it, then those with a word beginning with it
-            .sortedBy { if (it.tag == typed) 0 else if (it.tag.startsWith(typed)) 1 else if (" $typed" in it.tag || "($typed" in it.tag) 2 else 3 }
+        found = if (typed.isEmpty()) here else Library.search(here, typed)
     }
 
-    private fun addFromLibrary(known: Known) {
+    private fun banFromLibrary(known: LibraryTag) {
+        val row = byTag[known.tag]
+        if (row != null && (row.isMain || row.count > 0)) {
+            banTag(known.tag, row.count) { reload() }
+        } else {
+            // nothing is lost and the red cross takes it back
+            load({ Extras.dao(this).removeTag(known.tag) }) { reload() }
+        }
+    }
+
+    private fun addFromLibrary(known: LibraryTag) {
         val row = byTag[known.tag]
         if (row != null && row.count > 0) {
             acceptTag(known.tag, row.count) { reload() }
@@ -163,10 +169,15 @@ class TagManagerActivity : ExtrasListActivity() {
             RadioGroupDialog(this, ArrayList(banned.mapIndexed { i, tag -> RadioItem(i, tag) }), -1, R.string.tags_banned) {
                 val tag = banned[it as Int]
                 ConfirmationDialog(this, getString(R.string.tag_unban_question, tag)) {
-                    load({ Extras.dao(this).allow(listOf("*"), tag) }) { reload() }
+                    unban(tag)
                 }
             }
         }
+    }
+
+    private fun unban(tag: String) = load({ Extras.dao(this).allow(listOf("*"), tag) }) {
+        toast(getString(R.string.tag_unbanned, tag))
+        reload()
     }
 
     private fun setupSearch() {
@@ -257,22 +268,14 @@ class TagManagerActivity : ExtrasListActivity() {
             .also { list ->
                 byTag = list.associateBy { it.tag }
                 banned = dao.bannedTags().toSet()
-                if (library.isEmpty()) library = readLibrary()
+                if (library.isEmpty()) library = Library.read(this)
+                libraryNames = library.mapTo(HashSet()) { it.tag }
             }
             .sortedWith(compareByDescending<Row> { it.isMain }.thenByDescending { it.isLiked }.thenByDescending { it.count }.thenBy { it.tag })
     }) {
         all = it
         isLoaded = true
         show()
-    }
-
-    private fun readLibrary(): List<Known> {
-        val vocabulary = knownTags(this)
-        val names = vocabulary.mapTo(HashSet()) { it.name }
-        // words that say something about the picture before plain ones like "simple background"
-        return Concepts(vocabulary).names.filter { it !in names }.map { Known(it, 0, false) } +
-            vocabulary.drop(RecipeEditor.RATINGS).sortedWith(compareByDescending<KnownTag> { it.canPropose }.thenByDescending { it.count })
-                .map { Known(it.name, it.count, it.isCharacter) }
     }
 
     private fun toggleLike(row: Row) = load({
@@ -306,8 +309,7 @@ class TagManagerActivity : ExtrasListActivity() {
         load({ Extras.dao(this).renameTag(row.tag, name) }) { reload() }
     }
 
-    /** A new tag may be made of others before any photo has it. */
-    private fun addTag() = askName(R.string.recipe_new_tag, "") { name -> RecipeDialog(this, name) { reload() } }
+    private fun addTag() = NewTagDialog(this) { reload() }
 
     private fun askName(title: Int, start: String, done: (String) -> Unit) {
         val margin = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.big_margin)
@@ -339,6 +341,12 @@ class TagManagerActivity : ExtrasListActivity() {
         override fun onBindViewHolder(holder: Holder, position: Int) = with(holder.views) {
             tagLike.isEnabled = true
             tagMenu.beVisible()
+            // plus and minus side by side, the menu of an own tag at the end
+            val place = if (isLibrary || !rows[position].isMain) 1 else tagHolder.childCount - 1
+            if (tagHolder.indexOfChild(tagMenu) != place) {
+                tagHolder.removeView(tagMenu)
+                tagHolder.addView(tagMenu, place)
+            }
             if (isLibrary) {
                 showKnown(this, found[position])
                 return@with
@@ -347,19 +355,24 @@ class TagManagerActivity : ExtrasListActivity() {
             val color = getProperTextColor()
             tagName.text = row.tag
             tagName.setTextColor(color)
-            tagRecipe.text = row.recipe?.let { "= $it" }
-            tagRecipe.beVisibleIf(row.recipe != null)
+            // the same name is the same tag, so the owner sees which of his the agent knew from the start
+            tagRecipe.text = when {
+                row.recipe != null -> "= ${row.recipe}"
+                !row.isMain || row.tag in FILE_TAGS -> ""
+                else -> getString(if (row.tag in libraryNames) R.string.tag_linked else R.string.tag_not_linked)
+            }
+            tagRecipe.beVisibleIf(tagRecipe.text.isNotEmpty())
             tagRecipe.setTextColor(color.adjustAlpha(0.7f))
             tagCount.text = row.count.toString()
             tagCount.setTextColor(color.adjustAlpha(0.7f))
             if (!row.isMain) {
-                tagLike.setImageResource(org.fossify.commons.R.drawable.ic_check_vector)
+                tagLike.setImageResource(org.fossify.commons.R.drawable.ic_plus_vector)
                 tagLike.contentDescription = getString(R.string.tag_accept)
-                tagLike.applyColorFilter(ACCEPT_COLOR)
+                tagLike.applyColorFilter(color)
                 tagLike.setOnClickListener { acceptTag(row.tag, row.count) { reload() } }
-                tagMenu.setImageResource(R.drawable.ic_ban_vector)
+                tagMenu.setImageResource(org.fossify.commons.R.drawable.ic_minus_vector)
                 tagMenu.contentDescription = getString(R.string.tag_ban)
-                tagMenu.applyColorFilter(BAN_COLOR)
+                tagMenu.applyColorFilter(color)
                 tagMenu.setOnClickListener { banTag(row.tag, row.count) { reload() } }
                 tagHolder.setOnClickListener { TagPhotosActivity.start(this@TagManagerActivity, row.tag) }
                 return@with
@@ -376,7 +389,7 @@ class TagManagerActivity : ExtrasListActivity() {
         }
     }
 
-    private fun showKnown(views: ItemTagBinding, known: Known) = with(views) {
+    private fun showKnown(views: ItemTagBinding, known: LibraryTag) = with(views) {
         val color = getProperTextColor()
         val row = byTag[known.tag]
         val isOfficial = row?.isMain == true
@@ -392,12 +405,22 @@ class TagManagerActivity : ExtrasListActivity() {
         tagRecipe.setTextColor(color.adjustAlpha(0.7f))
         tagCount.text = if (photos > 0) photos.toString() else ""
         tagCount.setTextColor(color.adjustAlpha(0.7f))
-        tagLike.setImageResource(if (isOfficial) org.fossify.commons.R.drawable.ic_check_vector else org.fossify.commons.R.drawable.ic_plus_vector)
-        tagLike.contentDescription = getString(if (isOfficial) R.string.library_is_official else R.string.library_add)
-        tagLike.applyColorFilter(if (isOfficial) ACCEPT_COLOR else color)
+        val isBanned = known.tag in banned && !isOfficial
+        val (picture, name, tint) = when {
+            isOfficial -> Triple(org.fossify.commons.R.drawable.ic_check_vector, R.string.library_is_official, ACCEPT_COLOR)
+            isBanned -> Triple(org.fossify.commons.R.drawable.ic_cross_vector, R.string.library_unban, BAN_COLOR)
+            else -> Triple(org.fossify.commons.R.drawable.ic_plus_vector, R.string.library_add, color)
+        }
+        tagLike.setImageResource(picture)
+        tagLike.contentDescription = getString(name)
+        tagLike.applyColorFilter(tint)
         tagLike.isEnabled = !isOfficial
-        tagLike.setOnClickListener { addFromLibrary(known) }
-        tagMenu.beInvisible()
+        tagLike.setOnClickListener { if (isBanned) unban(known.tag) else addFromLibrary(known) }
+        tagMenu.setImageResource(org.fossify.commons.R.drawable.ic_minus_vector)
+        tagMenu.contentDescription = getString(R.string.tag_ban)
+        tagMenu.applyColorFilter(color)
+        tagMenu.setOnClickListener { banFromLibrary(known) }
+        if (isBanned) tagMenu.beInvisible()
         tagHolder.setOnClickListener {
             if (photos > 0) TagPhotosActivity.start(this@TagManagerActivity, known.tag) else toast(R.string.library_no_photos)
         }

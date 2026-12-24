@@ -149,6 +149,7 @@
     <string name="tag_by_undo">cofnięcie tagowania AI</string>
     <string name="tag_by_app">oznaczone przez aplikację według rodzaju pliku</string>
     <string name="tags_here">Na tych zdjęciach</string>
+    <string name="tags_from_library">Biblioteka AI</string>
     <string name="tags_others">Pozostałe tagi</string>
     <string name="agent_bell">Powiadomienia</string>
     <string name="agent_bell_clear">Wyczyść</string>
@@ -271,6 +272,15 @@
     <string name="library_is_official">Jest już w oficjalnych</string>
     <string name="library_added">Dodano „%s” do oficjalnych. AI poszuka go przy następnym uruchomieniu.</string>
     <string name="library_no_photos">Żadne zdjęcie nie ma jeszcze tego tagu</string>
+    <string name="tags_own">Twoje tagi</string>
+    <string name="tags_new">Do dodania</string>
+    <string name="recipe_from_others">Złóż z innych</string>
+    <string name="tag_made_known">Dodano. AI już to zna.</string>
+    <string name="tag_made_new">Dodano. AI nie zna jeszcze „%s”, nauczy się z 5 zdjęć z tym tagiem.</string>
+    <string name="tag_linked">połączony z biblioteką, AI go zna</string>
+    <string name="tag_not_linked">AI uczy się go tylko z Twoich zdjęć</string>
+    <string name="library_unban">Zdejmij bana</string>
+    <string name="tag_unbanned">Już niezbanowany: %s</string>
     <plurals name="story_photos">
         <item quantity="one">%d zdjęcie</item>
         <item quantity="few">%d zdjęcia</item>
