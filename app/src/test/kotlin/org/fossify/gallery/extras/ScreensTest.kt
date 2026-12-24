@@ -154,6 +154,7 @@ class ScreensTest {
         settle()
         ExtrasDatabase.closeForTests()
         AgentNotes.forgetForTests()
+        TagProgress.forgetForTests()
         GalleryDatabase.destroyInstance()
         Folders.forget()
     }
@@ -455,10 +456,13 @@ class ScreensTest {
         run()
         assertTrue("$seen", seen.isEmpty())
 
-        // taken off by hand, it stays off
-        background { Extras.changeTags(app, listOf(film), emptySet(), setOf("video")) }
+        // a "video" of his own, taken off or deleted before, kept the tag away from films
+        background {
+            Extras.changeTags(app, listOf(film), emptySet(), setOf("video"))
+            Extras.dao(app).removeTag("video")
+        }
         background { Extras.refresh(app) }
-        assertTrue(tags(film).isEmpty())
+        assertEquals(mapOf("video" to TAG_FROM_FILE), tags(film))
         assertEquals(mapOf("video" to TAG_FROM_FILE), tags(path("Ninja/film 2.mp4")))
     }
 
@@ -1009,12 +1013,127 @@ class ScreensTest {
     }
 
     @Test
+    fun folderIsTaggedPhotoByPhoto() {
+        // without loose photos the app opens with the folders inside DCIM
+        listOf("rynek_01.png", "rynek_02.png").forEach { File(path(it)).delete() }
+        background {
+            app.mediaDB.getMediaFromPath(dcim.path).forEach { app.mediaDB.deleteMediumPath(it.path) }
+            app.directoryDB.deleteDirPath(dcim.path)
+        }
+        val folder = path("Samuraje")
+        fun tags(path: String) = background { Extras.tagsOf(app, listOf(path)).values.flatten() }.associate { it.tag to it.source }
+        fun reviewed() = background { Extras.dao(app).reviewed() }.map { it.ckey }.toSet()
+        fun key(path: String) = background { Extras.index(app, listOf(path)) }.getValue(path)
+        background {
+            // many tags do not make a photo done
+            Extras.changeTags(app, listOf(path("Samuraje/zbroja 1.png")), setOf("samurai", "sword"), emptySet())
+            File(dcim, "Samuraje").listFiles()!!.forEach { file ->
+                Extras.dao(app).putTags(listOf("armor", "hat").map { TagRow(Extras.index(app, listOf(file.path)).getValue(file.path), it, TAG_FROM_AGENT) })
+            }
+        }
+        val main = open(MainActivity::class.java)
+        settle(2500)
+        val grid = main.findViewById<RecyclerView>(R.id.directories_grid)
+        val dirs = grid.adapter as org.fossify.gallery.adapters.DirectoryAdapter
+        fun tile() = grid.findViewHolderForAdapterPosition(dirs.dirs.indexOfFirst { it.path == folder })!!.itemView
+        assertEquals("4", tile().findViewById<TextView>(R.id.photo_cnt).text.toString())
+        tile().performLongClick()
+        settle(300)
+        val item = dirs.actMode()!!.menu.findItem(R.id.cab_tag_session)
+        assertTrue(item.isVisible)
+        assertEquals("Nadaj tagi zdjęciom", item.title.toString())
+        dirs.actionItemPressed(R.id.cab_tag_session)
+        settle(300)
+        val screen = open(TagSessionActivity::class.java, shadowOf(main).nextStartedActivity)
+        settle(800)
+        fun photo() = screen.findViewById<View>(R.id.session_photo).contentDescription.toString()
+        fun count() = screen.findViewById<TextView>(R.id.session_count).text.toString()
+        fun press(id: Int) {
+            screen.findViewById<View>(id).performClick()
+            settle(800)
+        }
+        fun chip(label: String) = find(screen.findViewById(R.id.session_tags), com.google.android.material.chip.Chip::class.java) { it.text.toString() == label }
+        assertEquals("Otagowane: 0 z 4", count())
+        val first = photo()
+        shoot(screen, "tag_session")
+
+        // one guess off, one tag typed, the other guess accepted
+        chip("hat")!!.performClick()
+        screen.findViewById<TextView>(R.id.tags_input).text = "knight"
+        press(R.id.session_approve)
+        val firstPath = "$folder/$first"
+        assertEquals(TAG_FROM_USER, tags(firstPath)["knight"])
+        assertEquals("approved with the rest", TAG_FROM_USER, tags(firstPath)["armor"])
+        assertTrue("hat" !in tags(firstPath))
+        assertEquals("Otagowane: 1 z 4", count())
+        val second = photo()
+        assertTrue(second != first)
+        assertEquals("only approving counts", setOf(key(firstPath)), reviewed())
+
+        // back and forth
+        press(R.id.session_previous)
+        assertEquals(first, photo())
+        press(R.id.session_skip)
+        assertEquals("the approved one is not asked again", second, photo())
+        press(R.id.session_skip)
+        val third = photo()
+        assertEquals("Otagowane: 1 z 4", count())
+
+        // this one does not belong here
+        val old = "$folder/$third"
+        val thirdKey = key(old)
+        File(path("Ninja"), "przeniesione.png").let { File(old).renameTo(it) }
+        val moved = TagSessionActivity::class.java.declaredMethods.single { it.name == "moved" }.apply { isAccessible = true }
+        val current = TagSessionActivity::class.java.getDeclaredField("current").apply { isAccessible = true }.get(screen)
+        moved.invoke(screen, current, path("Ninja"))
+        settle(1000)
+        assertEquals("one photo less in this folder", "Otagowane: 1 z 3", count())
+        assertEquals("still here for its tags", third, photo())
+        press(R.id.session_approve)
+        assertTrue(thirdKey in reviewed())
+        assertEquals(TAG_FROM_USER, tags(path("Ninja/przeniesione.png"))["armor"])
+
+        // the app is closed in the middle
+        val again = open(TagSessionActivity::class.java, Intent(app, TagSessionActivity::class.java).putExtra(DIRECTORY, folder))
+        settle(800)
+        assertEquals("Otagowane: 1 z 3", again.findViewById<TextView>(R.id.session_count).text.toString())
+        main.runOnUiThread { }
+        assertTrue(background { TagProgress.load(app) })
+        assertEquals(TagProgress.Count(1, 3), TagProgress.of(folder))
+        dirs.notifyDataSetChanged()
+        settle(500)
+        assertTrue(tile().findViewById<TextView>(R.id.photo_cnt).text.toString().endsWith(" 1/3"))
+        shoot(main, "tag_progress")
+
+        press(R.id.session_approve)
+        press(R.id.session_approve)
+        assertTrue(screen.findViewById<View>(R.id.session_finished).isShown)
+        assertEquals("Tagowanie zbioru zdjęć jest skończone", screen.findViewById<TextView>(R.id.session_finished_text).text.toString())
+        shoot(screen, "tag_session_done")
+        background { TagProgress.load(app) }
+        assertTrue(TagProgress.of(folder)!!.isComplete)
+        dirs.notifyDataSetChanged()
+        settle(500)
+        shoot(main, "tag_progress_done")
+        val name = tile().findViewById<TextView>(R.id.dir_name).text as android.text.Spanned
+        assertEquals("the tick", 1, name.getSpans(0, name.length, android.text.style.ImageSpan::class.java).size)
+        val finished = open(TagSessionActivity::class.java, Intent(app, TagSessionActivity::class.java).putExtra(DIRECTORY, folder))
+        settle(800)
+        assertTrue("said at once for a finished folder", finished.findViewById<View>(R.id.session_finished).isShown)
+        // a new photo and it is not finished any more
+        picture("DCIM/Samuraje/nowe.png", 99, 60, 60)
+        background { TagProgress.load(app) }
+        assertEquals(TagProgress.Count(3, 4), TagProgress.of(folder))
+    }
+
+    @Test
     fun updatingTheAppKeepsAllTags() {
         background { Extras.changeTags(app, listOf(path("Ninja/dach.png")), setOf("samurai"), emptySet()) }
         ExtrasDatabase.closeForTests()
         // the database as version 1.0.23 left it
         android.database.sqlite.SQLiteDatabase.openDatabase(app.getDatabasePath("extras.db").path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
             it.execSQL("DROP TABLE confirmed_tags")
+            it.execSQL("DROP TABLE reviewed")
             it.version = 6
         }
         assertEquals(listOf("samurai"), background { Extras.tagsOf(app, listOf(path("Ninja/dach.png"))) }.values.flatten().map { it.tag })

@@ -1,5 +1,10 @@
 package org.fossify.gallery.adapters
 
+import org.fossify.gallery.extras.TagSessionActivity
+import org.fossify.gallery.extras.TagProgress
+import android.text.style.ImageSpan
+import android.text.Spanned
+import android.text.SpannableStringBuilder
 import android.content.Intent
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
@@ -202,6 +207,7 @@ class DirectoryAdapter(
             // a folder of folders or comics has no photos of its own to shuffle
             val arePhotos = getSelectedItems().all { Folders.effectiveKind(it) == Folders.PHOTOS }
             findItem(R.id.cab_shuffle).isVisible = isOneItemSelected && (selectedPaths.first() == FAVORITES || (isPlainFolder && arePhotos))
+            findItem(R.id.cab_tag_session).isVisible = isOneItemSelected && isPlainFolder && arePhotos
             findItem(R.id.cab_shuffle_order).isVisible = isPlainFolder && arePhotos
             val kind = getSelectedItems().firstOrNull()?.let(Folders::effectiveKind)
             findItem(R.id.cab_folder_tags).isVisible = isPlainFolder && isOneItemSelected && (kind == Folders.PHOTOS || kind == Folders.PHOTO_SET)
@@ -231,6 +237,7 @@ class DirectoryAdapter(
                 getFirstSelectedItemPath()?.let { RandomActivity.startRandom(activity, it) }
                 finishActMode()
             }
+            R.id.cab_tag_session -> startTagSession()
             R.id.cab_shuffle_order -> shuffleOrder()
             R.id.cab_folder_type -> chooseType()
             R.id.cab_comic_tags, R.id.cab_folder_tags -> TagsDialog(activity, getSelectedPaths()) { finishActMode() }
@@ -750,6 +757,25 @@ class DirectoryAdapter(
         notifyDataSetChanged()
     }
 
+    private fun startTagSession() {
+        val folder = getFirstSelectedItemPath() ?: return
+        activity.handleLockedFolderOpening(folder) { isOpen ->
+            if (isOpen) {
+                TagSessionActivity.start(activity, folder)
+                finishActMode()
+            }
+        }
+    }
+
+    /** An icon as tall as the text around it. */
+    private fun withIcon(before: String, icon: Int, after: String, size: Float, color: Int?): CharSequence {
+        val drawable = AppCompatResources.getDrawable(activity, icon)!!.mutate()
+        val side = (size * 1.05f).toInt()
+        drawable.setBounds(0, 0, side, side)
+        color?.let { drawable.setTint(it) }
+        return SpannableStringBuilder(before).append(" ", ImageSpan(drawable, ImageSpan.ALIGN_BOTTOM), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE).append(after)
+    }
+
     private fun setupView(view: View, directory: Directory, holder: ViewHolder) {
         val isSelected = selectedKeys.contains(directory.path.hashCode())
         bindItem(view).apply {
@@ -833,8 +859,14 @@ class DirectoryAdapter(
                 dirLocation.setImageResource(if (directory.location == LOCATION_SD) org.fossify.commons.R.drawable.ic_sd_card_vector else org.fossify.commons.R.drawable.ic_usb_vector)
             }
 
-            photoCnt.text = directory.subfoldersMediaCount.toString()
-            photoCnt.beVisibleIf(showMediaCount == FOLDER_MEDIA_CNT_LINE)
+            // next to the number of photos: how many have been gone through in TagSessionActivity
+            val tagged = TagProgress.of(directory.path)
+            val isCounted = showMediaCount == FOLDER_MEDIA_CNT_LINE
+            val mediaCount = if (isCounted) directory.subfoldersMediaCount.toString() else ""
+            photoCnt.text = if (tagged == null || tagged.isComplete) mediaCount else {
+                withIcon(if (isCounted) "$mediaCount · " else "", R.drawable.ic_tag_vector, " ${tagged.done}/${tagged.total}", photoCnt.textSize, photoCnt.currentTextColor)
+            }
+            photoCnt.beVisibleIf(isCounted || tagged?.isComplete == false)
 
             if (limitFolderTitle) {
                 dirName.setSingleLine()
@@ -852,7 +884,7 @@ class DirectoryAdapter(
                 }
             }
 
-            dirName.text = nameCount
+            dirName.text = if (tagged?.isComplete == true) withIcon("$nameCount ", R.drawable.ic_done_circle_vector, "", dirName.textSize, null) else nameCount
 
             if (isListViewType || folderStyle == FOLDER_STYLE_ROUNDED_CORNERS) {
                 photoCnt.setTextColor(textColor)

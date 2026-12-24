@@ -80,6 +80,10 @@ data class Placed(@PrimaryKey val ckey: String)
 @Entity(tableName = "confirmed_tags", primaryKeys = ["ckey", "tag"])
 data class ConfirmedTag(val ckey: String, val tag: String)
 
+/** A photo whose tags the owner has gone through and approved in [TagSessionActivity]. */
+@Entity(tableName = "reviewed")
+data class Reviewed(@PrimaryKey val ckey: String, val ts: Long)
+
 /** What happened to a tag: on how many photos it appeared (or, below zero, disappeared) and why. Only for reading by the owner. */
 @Entity(tableName = "tag_log")
 data class TagChange(val time: Long, val tag: String, val change: Int, val reason: Int, @PrimaryKey(autoGenerate = true) val id: Long = 0)
@@ -269,6 +273,7 @@ abstract class ExtrasDao {
         if (viewFor(newKey) == null) viewFor(oldKey)?.let { putViews(listOf(it.copy(ckey = newKey))) }
         putStoryItems(storyItemsWith(oldKey).map { it.copy(ckey = newKey) })
         reject(rejectedFor(oldKey).map { it.copy(ckey = newKey) })
+        reviewOf(oldKey)?.let { putReviewed(listOf(it.copy(ckey = newKey))) }
     }
 
     // ---- the agent ----
@@ -293,6 +298,15 @@ abstract class ExtrasDao {
 
     @Query("SELECT * FROM looks WHERE ckey IN (:keys)")
     abstract fun looksFor(keys: List<String>): List<Look>
+
+    @Query("SELECT * FROM reviewed")
+    abstract fun reviewed(): List<Reviewed>
+
+    @Query("SELECT * FROM reviewed WHERE ckey = :key")
+    abstract fun reviewOf(key: String): Reviewed?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    abstract fun putReviewed(rows: List<Reviewed>)
 
     @Query("SELECT * FROM confirmed_tags")
     abstract fun confirmed(): List<ConfirmedTag>
@@ -358,12 +372,18 @@ abstract class ExtrasDao {
         }
     }
 
-    /** Those taken off by hand stay off. */
+    @Query("DELETE FROM rejected_tags WHERE tag IN (:tags)")
+    abstract fun allowTags(tags: Set<String>)
+
+    /**
+     * The kind of file is a fact, so these are given even if a tag of the same name was once taken off or deleted by hand,
+     * which had kept "video" away from all films.
+     */
     @Transaction
     open fun markFiles(tagByKey: Map<String, String>) {
-        val refused = rejected().toHashSet()
+        allowTags(FILE_TAGS)
         val present = allTags().mapTo(HashSet()) { it.ckey to it.tag }
-        val fresh = tagByKey.filter { (key, tag) -> (key to tag) !in present && RejectedTag(key, tag) !in refused && RejectedTag("*", tag) !in refused }
+        val fresh = tagByKey.filter { (key, tag) -> (key to tag) !in present }
         if (fresh.isEmpty()) return
         addTags(fresh.map { TagRow(it.key, it.value, TAG_FROM_FILE) })
         note(fresh.values.groupingBy { it }.eachCount(), MARKED_BY_APP)
@@ -447,8 +467,8 @@ abstract class ExtrasDao {
 @Database(
     entities = [MediaKey::class, TagRow::class, Story::class, StoryItem::class, Reaction::class, ViewStat::class,
         FolderType::class, PhotoOrder::class, LikedTag::class, MainTag::class,
-        Look::class, RejectedTag::class, AgentBefore::class, Placed::class, TagChange::class, ConfirmedTag::class],
-    version = 7,
+        Look::class, RejectedTag::class, AgentBefore::class, Placed::class, TagChange::class, ConfirmedTag::class, Reviewed::class],
+    version = 8,
     exportSchema = false
 )
 abstract class ExtrasDatabase : RoomDatabase() {
@@ -460,7 +480,7 @@ abstract class ExtrasDatabase : RoomDatabase() {
 
         fun get(context: Context): ExtrasDatabase = db ?: synchronized(this) {
             db ?: Room.databaseBuilder(context.applicationContext, ExtrasDatabase::class.java, "extras.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                 .build().also { db = it }
         }
 
@@ -489,6 +509,12 @@ abstract class ExtrasDatabase : RoomDatabase() {
         private val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE IF NOT EXISTS `placed` (`ckey` TEXT NOT NULL, PRIMARY KEY(`ckey`))")
+            }
+        }
+
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `reviewed` (`ckey` TEXT NOT NULL, `ts` INTEGER NOT NULL, PRIMARY KEY(`ckey`))")
             }
         }
 

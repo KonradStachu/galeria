@@ -186,6 +186,13 @@
             android:label="@string/agent_check_tags" />
 
         <activity
+            android:name=".extras.TagSessionActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden"
+            android:exported="false"
+            android:label="@string/tag_session"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".extras.AgentActivity"
             android:configChanges="orientation"
             android:exported="false"

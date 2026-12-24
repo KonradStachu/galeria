@@ -308,9 +308,18 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         mTempShowHiddenHandler.removeCallbacksAndMessages(null)
     }
 
+    private fun loadTagProgress() = ensureBackgroundThread {
+        try {
+            if (TagProgress.load(applicationContext)) runOnUiThread { getRecyclerAdapter()?.notifyDataSetChanged() }
+        } catch (_: Exception) {
+            // only the numbers under the folders are missing
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         updateMenuColors()
+        loadTagProgress()
         config.isThirdPartyIntent = false
         mDateFormat = config.dateFormat
         mTimeFormat = getTimeFormat()
@@ -1447,6 +1456,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             } catch (ignored: Exception) {
             }
         }
+        loadTagProgress()
 
         if (mDirs.size > 50) {
             excludeSpamFolders()

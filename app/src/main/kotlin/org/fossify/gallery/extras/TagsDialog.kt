@@ -16,9 +16,43 @@ import org.fossify.gallery.databinding.DialogTagsBinding
 
 /** Shows and changes the tags of one or many photos. Nothing is written until OK. */
 class TagsDialog(private val activity: BaseSimpleActivity, private val paths: List<String>, private val callback: () -> Unit) {
+    private val binding = DialogTagsBinding.inflate(activity.layoutInflater)
+    private val editor: TagsEditor = TagsEditor(activity, binding, paths) { show() }
+
+    private fun show() {
+        val title = if (paths.size == 1) activity.getString(when {
+            !java.io.File(paths[0]).isDirectory -> R.string.tags
+            Folders.isComicLoaded(paths[0]) -> R.string.comic_tags
+            else -> R.string.folder_tags
+        }) else activity.getString(R.string.tags_for_many, paths.size)
+        activity.getAlertDialogBuilder()
+            .setPositiveButton(org.fossify.commons.R.string.ok) { _, _ -> save() }
+            .setNegativeButton(org.fossify.commons.R.string.cancel, null)
+            .apply {
+                activity.setupDialogStuff(binding.root, this, titleText = title) { dialog ->
+                    // a touch next to the window, easy with the keyboard open, must not throw the tags away
+                    dialog.setCancelable(false)
+                    dialog.setCanceledOnTouchOutside(false)
+                }
+            }
+    }
+
+    private fun save() {
+        val (add, remove) = editor.changes()
+        activity.load({ Extras.changeTags(activity, paths, add, remove) }) { callback() }
+    }
+}
+
+/**
+ * The field and the tags of [paths] in a [binding] of its own. With [isApproving] everything left on the photo counts as right,
+ * also the guesses of the agent, so a tap on a guess takes it off.
+ */
+class TagsEditor(
+    private val activity: BaseSimpleActivity, private val binding: DialogTagsBinding, private val paths: List<String>,
+    private val isApproving: Boolean = false, private val ready: () -> Unit
+) {
     private enum class State { ALL, SOME, NONE }
 
-    private val binding = DialogTagsBinding.inflate(activity.layoutInflater)
     private val before = LinkedHashMap<String, State>()
     private val now = LinkedHashMap<String, State>()
     private val fromAgent = HashSet<String>()
@@ -60,23 +94,10 @@ class TagsDialog(private val activity: BaseSimpleActivity, private val paths: Li
             if (action == EditorInfo.IME_ACTION_DONE || action == EditorInfo.IME_NULL) addTyped()
             true
         }
+        if (paths.size == 1) binding.tagsHereTitle.setText(R.string.tags_here_one)
+        if (isApproving) binding.tagsPartial.setText(R.string.tag_session_guesses)
         draw()
-
-        val title = if (paths.size == 1) activity.getString(when {
-            !java.io.File(paths[0]).isDirectory -> R.string.tags
-            Folders.isComicLoaded(paths[0]) -> R.string.comic_tags
-            else -> R.string.folder_tags
-        }) else activity.getString(R.string.tags_for_many, paths.size)
-        activity.getAlertDialogBuilder()
-            .setPositiveButton(org.fossify.commons.R.string.ok) { _, _ -> save() }
-            .setNegativeButton(org.fossify.commons.R.string.cancel, null)
-            .apply {
-                activity.setupDialogStuff(binding.root, this, titleText = title) { dialog ->
-                    // a touch next to the window, easy with the keyboard open, must not throw the tags away
-                    dialog.setCancelable(false)
-                    dialog.setCanceledOnTouchOutside(false)
-                }
-            }
+        ready()
     }
 
     private fun addTyped() {
@@ -108,21 +129,23 @@ class TagsDialog(private val activity: BaseSimpleActivity, private val paths: Li
         }
         binding.tagsHereTitle.beVisibleIf(binding.tagsChips.childCount > 0)
         binding.tagsOthersTitle.beVisibleIf(binding.tagsOthers.childCount > 0)
-        binding.tagsPartial.beVisibleIf(now.values.any { it == State.SOME })
+        binding.tagsPartial.beVisibleIf(if (isApproving) fromAgent.isNotEmpty() else now.values.any { it == State.SOME })
     }
 
     private fun toggle(tag: String) {
         // a guess of the agent looks like a tag that is not picked yet, so the first tap picks it
-        if (fromAgent.remove(tag)) confirmed.add(tag) else now[tag] = if (now[tag] == State.ALL) State.NONE else State.ALL
+        if (fromAgent.remove(tag) && !isApproving) confirmed.add(tag) else now[tag] = if (now[tag] == State.ALL) State.NONE else State.ALL
         if (now[tag] == State.SOME) now[tag] = State.ALL
         // a tag found by typing is picked, the field is free for the next one
         if (binding.tagsInput.text.toString().isNotEmpty()) binding.tagsInput.setText("") else draw()
     }
 
-    private fun save() {
+    /** What to add and what to take off, with a tag still in the field. */
+    fun changes(): Pair<Set<String>, Set<String>> {
         addTyped()
+        if (isApproving) confirmed.addAll(fromAgent)
         val add = now.filter { it.value == State.ALL && (before[it.key] != State.ALL || it.key in confirmed) }.keys.toSet()
         val remove = now.filter { it.value == State.NONE && before[it.key] != null && before[it.key] != State.NONE }.keys.toSet()
-        activity.load({ Extras.changeTags(activity, paths, add, remove) }) { callback() }
+        return add to remove
     }
 }

@@ -16,6 +16,12 @@
         android:title="@string/properties"
         app:showAsAction="always" />
     <item
+        android:id="@+id/cab_tag_session"
+        android:icon="@drawable/ic_tag_check_vector"
+        android:showAsAction="always"
+        android:title="@string/tag_session"
+        app:showAsAction="always" />
+    <item
         android:id="@+id/cab_shuffle"
         android:icon="@drawable/ic_shuffle_vector"
         android:showAsAction="always"
