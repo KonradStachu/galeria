@@ -8,4 +8,5 @@
     <item name="tag_accept" type="id" />
     <item name="tag_ban" type="id" />
     <item name="tag_accept_photos" type="id" />
+    <item name="tag_kinds" type="id" />
 </resources>

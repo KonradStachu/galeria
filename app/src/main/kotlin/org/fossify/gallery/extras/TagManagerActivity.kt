@@ -13,12 +13,14 @@ import android.widget.PopupMenu
 import androidx.core.widget.doAfterTextChanged
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.chip.ChipGroup
 import com.google.android.material.tabs.TabLayout
 import org.fossify.commons.dialogs.ConfirmationDialog
 import org.fossify.commons.dialogs.RadioGroupDialog
 import org.fossify.commons.extensions.adjustAlpha
 import org.fossify.commons.extensions.applyColorFilter
 import org.fossify.commons.extensions.beGone
+import org.fossify.commons.extensions.beInvisible
 import org.fossify.commons.extensions.beVisible
 import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.getAlertDialogBuilder
@@ -37,10 +39,23 @@ import org.fossify.gallery.databinding.ItemTagBinding
 class TagManagerActivity : ExtrasListActivity() {
     private class Row(val tag: String, val count: Int, val isLiked: Boolean, val isMain: Boolean, val recipe: String?)
 
+    /** A word the agent knew before it saw any photo of the owner, learned from [pictures] others. Zero for those put together in the app. */
+    private class Known(val tag: String, val pictures: Int, val isCharacter: Boolean)
+
     private var all = emptyList<Row>()
+    private var library = emptyList<Known>()
+    private var found = emptyList<Known>()
+    private var byTag = emptyMap<String, Row>()
+    private var banned = emptySet<String>()
+
+    // null for all words, true for characters only
+    private var characters: Boolean? = null
+    private lateinit var kinds: ChipGroup
     private var rows = emptyList<Row>()
     private var isLoaded = false
-    private var isAgentTab = false
+    private var tabAt = 0
+    private val isAgentTab get() = tabAt == 1
+    private val isLibrary get() = tabAt == 2
     private lateinit var tabs: TabLayout
     private lateinit var search: MyEditText
     private val tagsAdapter = TagsAdapter()
@@ -56,6 +71,7 @@ class TagManagerActivity : ExtrasListActivity() {
         binding.extrasList.adapter = tagsAdapter
         setupSearch()
         setupTabs()
+        setupKinds()
         binding.extrasToolbar.menu.add(0, R.id.tag_new, 0, R.string.recipe_new_tag).apply {
             icon = androidx.appcompat.content.res.AppCompatResources.getDrawable(this@TagManagerActivity, org.fossify.commons.R.drawable.ic_plus_vector)!!.mutate().apply { setTint(getProperTextColor()) }
             setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
@@ -75,9 +91,10 @@ class TagManagerActivity : ExtrasListActivity() {
             setTabTextColors(getProperTextColor().adjustAlpha(0.6f), getProperTextColor())
             addTab(newTab().setText(R.string.tags_official))
             addTab(newTab().setText(R.string.tags_of_agent))
+            addTab(newTab().setText(R.string.tags_library))
             addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
                 override fun onTabSelected(tab: TabLayout.Tab) {
-                    isAgentTab = tab.position == 1
+                    tabAt = tab.position
                     show()
                     binding.extrasList.scrollToPosition(0)
                 }
@@ -93,6 +110,49 @@ class TagManagerActivity : ExtrasListActivity() {
         binding.extrasToolbar.menu.add(R.string.tags_banned).setOnMenuItemClickListener {
             showBanned()
             true
+        }
+    }
+
+    private fun setupKinds() {
+        val margin = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.activity_margin)
+        kinds = ChipGroup(this).apply {
+            id = R.id.tag_kinds
+            setPadding(margin / 2, margin / 2, 0, 0)
+        }
+        binding.extrasHeader.addView(kinds)
+        drawKinds()
+    }
+
+    private fun drawKinds() {
+        kinds.removeAllViews()
+        listOf(null to R.string.library_all, false to R.string.library_words, true to R.string.library_characters).forEach { (kind, name) ->
+            kinds.addView(makeChip(getString(name), if (kind == characters) ChipLook.ON else ChipLook.OFF).apply {
+                setOnClickListener {
+                    characters = kind
+                    drawKinds()
+                    show()
+                    binding.extrasList.scrollToPosition(0)
+                }
+            })
+        }
+    }
+
+    private fun showLibrary(typed: String) {
+        val here = library.filter { characters == null || it.isCharacter == characters }
+        found = if (typed.isEmpty()) here else here.filter { it.tag.contains(typed) }
+            // the word itself, then those beginning with it, then those with a word beginning with it
+            .sortedBy { if (it.tag == typed) 0 else if (it.tag.startsWith(typed)) 1 else if (" $typed" in it.tag || "($typed" in it.tag) 2 else 3 }
+    }
+
+    private fun addFromLibrary(known: Known) {
+        val row = byTag[known.tag]
+        if (row != null && row.count > 0) {
+            acceptTag(known.tag, row.count) { reload() }
+        } else {
+            load({ Extras.dao(this).acceptTag(known.tag, false) }) {
+                toast(getString(R.string.library_added, known.tag), android.widget.Toast.LENGTH_LONG)
+                reload()
+            }
         }
     }
 
@@ -165,6 +225,14 @@ class TagManagerActivity : ExtrasListActivity() {
         val fresh = guessed.filter { it.count > 0 }
         tabs.getTabAt(0)?.text = getString(R.string.tags_official_count, official.size)
         tabs.getTabAt(1)?.text = getString(R.string.tags_of_agent_count, fresh.size)
+        kinds.beVisibleIf(isLibrary)
+        if (isLibrary) {
+            showLibrary(typed)
+            tagsAdapter.notifyDataSetChanged()
+            binding.extrasPlaceholder.setText(R.string.library_none)
+            binding.extrasPlaceholder.beVisibleIf(isLoaded && found.isEmpty())
+            return
+        }
         val here = if (isAgentTab) fresh else official
         rows = if (typed.isEmpty()) here else here.filter { it.tag.contains(typed) }.sortedBy { !it.tag.startsWith(typed) }
         tagsAdapter.notifyDataSetChanged()
@@ -186,11 +254,25 @@ class TagManagerActivity : ExtrasListActivity() {
         val counts = Extras.tagsOf(this, paths).values.flatten().groupingBy { it.tag }.eachCount()
         val recipes = dao.recipes().groupBy { it.tag }.mapValues { recipeText(it.value) }
         (dao.tagCounts().map { it.tag } + liked + main).distinct().map { Row(it, counts[it] ?: 0, it in liked, it in main, recipes[it]) }
+            .also { list ->
+                byTag = list.associateBy { it.tag }
+                banned = dao.bannedTags().toSet()
+                if (library.isEmpty()) library = readLibrary()
+            }
             .sortedWith(compareByDescending<Row> { it.isMain }.thenByDescending { it.isLiked }.thenByDescending { it.count }.thenBy { it.tag })
     }) {
         all = it
         isLoaded = true
         show()
+    }
+
+    private fun readLibrary(): List<Known> {
+        val vocabulary = knownTags(this)
+        val names = vocabulary.mapTo(HashSet()) { it.name }
+        // words that say something about the picture before plain ones like "simple background"
+        return Concepts(vocabulary).names.filter { it !in names }.map { Known(it, 0, false) } +
+            vocabulary.drop(RecipeEditor.RATINGS).sortedWith(compareByDescending<KnownTag> { it.canPropose }.thenByDescending { it.count })
+                .map { Known(it.name, it.count, it.isCharacter) }
     }
 
     private fun toggleLike(row: Row) = load({
@@ -250,11 +332,17 @@ class TagManagerActivity : ExtrasListActivity() {
     private class Holder(val views: ItemTagBinding) : RecyclerView.ViewHolder(views.root)
 
     private inner class TagsAdapter : RecyclerView.Adapter<Holder>() {
-        override fun getItemCount() = rows.size
+        override fun getItemCount() = if (isLibrary) found.size else rows.size
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Holder(ItemTagBinding.inflate(layoutInflater, parent, false))
 
         override fun onBindViewHolder(holder: Holder, position: Int) = with(holder.views) {
+            tagLike.isEnabled = true
+            tagMenu.beVisible()
+            if (isLibrary) {
+                showKnown(this, found[position])
+                return@with
+            }
             val row = rows[position]
             val color = getProperTextColor()
             tagName.text = row.tag
@@ -285,6 +373,33 @@ class TagManagerActivity : ExtrasListActivity() {
             tagLike.setOnClickListener { toggleLike(row) }
             tagMenu.setOnClickListener { showMenu(it, row) }
             tagHolder.setOnClickListener { TagsActivity.start(this@TagManagerActivity, tag = row.tag) }
+        }
+    }
+
+    private fun showKnown(views: ItemTagBinding, known: Known) = with(views) {
+        val color = getProperTextColor()
+        val row = byTag[known.tag]
+        val isOfficial = row?.isMain == true
+        val photos = row?.count ?: 0
+        tagName.text = known.tag
+        tagName.setTextColor(color)
+        tagRecipe.text = when {
+            known.tag in banned -> getString(R.string.library_banned)
+            known.pictures == 0 -> getString(R.string.library_built_in)
+            else -> getString(if (known.isCharacter) R.string.library_character else R.string.library_word, known.pictures)
+        }
+        tagRecipe.beVisible()
+        tagRecipe.setTextColor(color.adjustAlpha(0.7f))
+        tagCount.text = if (photos > 0) photos.toString() else ""
+        tagCount.setTextColor(color.adjustAlpha(0.7f))
+        tagLike.setImageResource(if (isOfficial) org.fossify.commons.R.drawable.ic_check_vector else org.fossify.commons.R.drawable.ic_plus_vector)
+        tagLike.contentDescription = getString(if (isOfficial) R.string.library_is_official else R.string.library_add)
+        tagLike.applyColorFilter(if (isOfficial) ACCEPT_COLOR else color)
+        tagLike.isEnabled = !isOfficial
+        tagLike.setOnClickListener { addFromLibrary(known) }
+        tagMenu.beInvisible()
+        tagHolder.setOnClickListener {
+            if (photos > 0) TagPhotosActivity.start(this@TagManagerActivity, known.tag) else toast(R.string.library_no_photos)
         }
     }
 

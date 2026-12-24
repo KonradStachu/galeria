@@ -681,6 +681,59 @@ class ScreensTest {
     }
 
     @Test
+    fun libraryShowsWhatTheAgentAlreadyKnows() {
+        background {
+            Extras.changeTags(app, listOf(path("Ninja/dach.png")), setOf("katana", "moj tag"), emptySet())
+            Extras.dao(app).removeTag("samurai")
+        }
+        val screen = open(TagManagerActivity::class.java)
+        settle(800)
+        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
+        val field = screen.findViewById<TextView>(R.id.tag_search)
+        fun search(text: String) {
+            field.text = text
+            settle(500)
+        }
+        fun rows() = (0 until list.childCount).map { list.getChildAt(it) }
+        fun names() = rows().map { it.findViewById<TextView>(R.id.tag_name).text.toString() }
+        fun line(name: String) = rows()[names().indexOf(name)].findViewById<TextView>(R.id.tag_recipe).text.toString()
+        assertTrue(!screen.findViewById<View>(R.id.tag_kinds).isShown)
+        screen.findViewById<com.google.android.material.tabs.TabLayout>(R.id.tag_tabs).getTabAt(2)!!.select()
+        settle(500)
+        assertTrue("${list.adapter!!.itemCount}", list.adapter!!.itemCount > 10_000)
+        shoot(screen, "library")
+        search("frieren")
+        assertEquals("frieren", names().first())
+        assertEquals("postać, AI poznało na 4045 obrazkach", line("frieren"))
+        assertTrue("fern (sousou no frieren)" in names() && "stark (sousou no frieren)" in names())
+        shoot(screen, "library_search")
+        search("samurai")
+        assertEquals("zbanowany", line("samurai"))
+        search("male")
+        assertEquals("made in the app, but known all the same", "male", names().first())
+        search("moj tag")
+        assertTrue("only what the agent knew before", names().isEmpty() && screen.findViewById<View>(R.id.extras_placeholder).isShown)
+        search("katana")
+        assertEquals("1", rows().first().findViewById<TextView>(R.id.tag_count).text.toString())
+        assertTrue("already official", !rows().first().findViewById<View>(R.id.tag_like).isEnabled)
+
+        val kinds = screen.findViewById<ViewGroup>(R.id.tag_kinds)
+        find(kinds, com.google.android.material.chip.Chip::class.java) { it.text.toString() == "Postacie" }!!.performClick()
+        search("fern")
+        assertEquals(listOf("fern (sousou no frieren)"), names())
+        rows().first().findViewById<View>(R.id.tag_like).performClick()
+        settle(1000)
+        assertTrue("fern (sousou no frieren)" in background { Extras.dao(app).mainTags() })
+        assertTrue(!rows().first().findViewById<View>(R.id.tag_like).isEnabled)
+        search("")
+        // back to the usual rows
+        screen.findViewById<com.google.android.material.tabs.TabLayout>(R.id.tag_tabs).getTabAt(0)!!.select()
+        settle(500)
+        assertEquals(setOf("katana", "moj tag", "fern (sousou no frieren)"), names().toSet())
+        assertTrue(rows().all { it.findViewById<View>(R.id.tag_like).isEnabled && it.findViewById<View>(R.id.tag_menu).isShown })
+    }
+
+    @Test
     fun tagsOfTheAgentWaitInTheirOwnTab() {
         val photos = listOf("Ninja/dach.png", "Samuraje/zbroja 1.png", "Samuraje/zbroja 2.png").map(::path)
         fun sources(path: String) = background { Extras.tagsOf(app, listOf(path)).values.flatten() }.associate { it.tag to it.source }
