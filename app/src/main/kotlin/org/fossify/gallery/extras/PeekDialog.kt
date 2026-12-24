@@ -2,6 +2,7 @@ package org.fossify.gallery.extras
 
 import android.app.Dialog
 import android.content.res.ColorStateList
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -41,6 +42,17 @@ class PeekDialog(
         override fun onDestroy(owner: LifecycleOwner) = dismiss()
     }
 
+    private var quietUntil = SystemClock.uptimeMillis() + QUIET
+
+    /** A finger losing touch for a moment would otherwise count as a tap outside the photo. */
+    fun fingerLifted() {
+        quietUntil = SystemClock.uptimeMillis() + QUIET
+    }
+
+    private fun closeByTap() {
+        if (SystemClock.uptimeMillis() > quietUntil) dismiss()
+    }
+
     private val path get() = paths[pager.currentItem]
 
     init {
@@ -60,6 +72,14 @@ class PeekDialog(
                 update()
             }
         }
+        val cancel = MaterialButton(activity).apply {
+            id = R.id.peek_cancel
+            minHeight = (48 * dp).toInt()
+            setText(org.fossify.commons.R.string.cancel)
+            setTextColor(0xFFFFFFFF.toInt())
+            backgroundTintList = ColorStateList.valueOf(GREY)
+            setOnClickListener { dismiss() }
+        }
         val full = ViewGroup.LayoutParams.MATCH_PARENT
         val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
         val side = (12 * dp).toInt()
@@ -68,7 +88,7 @@ class PeekDialog(
             setPadding(side, 0, side, 0)
             // the empty space around the tags closes like the rest of the background
             isFillViewport = true
-            chips.setOnClickListener { dismiss() }
+            chips.setOnClickListener { closeByTap() }
             addView(chips)
         }
         setContentView(LinearLayout(activity).apply {
@@ -78,9 +98,12 @@ class PeekDialog(
             setBackgroundColor(0xCC000000.toInt())
             addView(View(activity), LinearLayout.LayoutParams(full, 0, 1f))
             addView(pager, LinearLayout.LayoutParams(full, photoHeight))
-            addView(select, LinearLayout.LayoutParams(wrap, wrap).apply { setMargins(0, side, 0, side / 2) })
+            addView(LinearLayout(activity).apply {
+                addView(select, LinearLayout.LayoutParams(wrap, wrap).apply { marginEnd = side })
+                addView(cancel, LinearLayout.LayoutParams(wrap, wrap))
+            }, LinearLayout.LayoutParams(wrap, wrap).apply { setMargins(0, side, 0, side / 2) })
             addView(tags, LinearLayout.LayoutParams(full, 0, 3f))
-            setOnClickListener { dismiss() }
+            setOnClickListener { closeByTap() }
         })
         activity.lifecycle.addObserver(closeWithScreen)
         setOnDismissListener {
@@ -94,7 +117,7 @@ class PeekDialog(
         val shown = path
         val isOn = isSelected(shown)
         select.setText(if (isOn) R.string.peek_unselect else R.string.peek_select)
-        select.backgroundTintList = ColorStateList.valueOf(if (isOn) 0xFF424242.toInt() else GREEN)
+        select.backgroundTintList = ColorStateList.valueOf(if (isOn) GREY else GREEN)
         val known = tagsByPath[shown]
         showTags(known)
         if (known == null) activity.load({ Extras.tagsOf(activity, listOf(shown))[shown].orEmpty() }) {
@@ -133,7 +156,7 @@ class PeekDialog(
             val page = FrameLayout(activity).apply {
                 tag = position
                 addView(photo, FrameLayout.LayoutParams(wrap, wrap, Gravity.CENTER))
-                setOnClickListener { dismiss() }
+                setOnClickListener { closeByTap() }
             }
             Glide.with(activity).load(File(paths[position])).override(photoWidth, photoHeight).fitCenter().error(R.drawable.ic_vector_warning_colored).into(photo)
             container.addView(page)
@@ -145,5 +168,10 @@ class PeekDialog(
             if (!activity.isDestroyed) Glide.with(activity).clear(page.getChildAt(0))
             container.removeView(page)
         }
+    }
+
+    private companion object {
+        const val QUIET = 500L
+        const val GREY = 0xFF424242.toInt()
     }
 }

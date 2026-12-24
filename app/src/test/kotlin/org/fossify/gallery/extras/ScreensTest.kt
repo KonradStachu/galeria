@@ -472,9 +472,9 @@ class ScreensTest {
         fun name(at: Int) = (adapter.media[at] as Medium).path
         fun selected() = (0 until adapter.itemCount).filter { name(it).hashCode() in adapter.selected() }
         fun dialog() = org.robolectric.shadows.ShadowDialog.getLatestDialog() as? PeekDialog
-        fun finger(action: Int, at: Int) {
+        fun finger(action: Int, at: Int, slip: Float = 0f) {
             val target = view(at)
-            val event = android.view.MotionEvent.obtain(0, 0, action, target.x + target.width / 2f, target.y + target.height / 2f, 0)
+            val event = android.view.MotionEvent.obtain(0, 0, action, target.x + target.width / 2f + slip, target.y + target.height / 2f + slip, 0)
             grid.dispatchTouchEvent(event)
             event.recycle()
             settle(200)
@@ -486,8 +486,19 @@ class ScreensTest {
         background { Extras.changeTags(app, listOf(name(2)), setOf("samurai", "armor"), emptySet()) }
         assertEquals(null, dialog())
 
+        // a finger is never quite still, and may even slip onto the photo next to it
+        finger(android.view.MotionEvent.ACTION_DOWN, 3)
         view(3).performLongClick()
-        finger(android.view.MotionEvent.ACTION_UP, 3)
+        finger(android.view.MotionEvent.ACTION_MOVE, 3, 3f)
+        finger(android.view.MotionEvent.ACTION_MOVE, 3, -5f)
+        assertTrue("a trembling finger does not close it", dialog()!!.isShowing)
+        // three in a row, so the first one is right above
+        assertEquals(view(0).x, view(3).x, 1f)
+        finger(android.view.MotionEvent.ACTION_MOVE, 0)
+        assertTrue("nor does one that slips onto the next photo", dialog()!!.isShowing)
+        finger(android.view.MotionEvent.ACTION_UP, 0)
+        dialog()!!.findViewById<View>(R.id.peek_outside).performClick()
+        assertTrue("nor does a finger that loses touch for a moment", dialog()!!.isShowing)
         settle(800)
         val shown = dialog()!!
         assertTrue(shown.isShowing)
@@ -529,18 +540,27 @@ class ScreensTest {
         view(3).performLongClick()
         finger(android.view.MotionEvent.ACTION_UP, 3)
         dialog()!!.findViewById<View>(R.id.peek_select).performClick()
-        dialog()!!.findViewById<View>(R.id.peek_tags).performClick()
+        dialog()!!.findViewById<View>(R.id.peek_cancel).performClick()
         assertTrue(!dialog()!!.isShowing)
         settle(300)
         assertEquals("chosen from the large photo", listOf(0, 3), selected())
 
-        view(1).performLongClick()
+        // from the third photo two places back
+        view(3).performClick()
+        settle(300)
+        finger(android.view.MotionEvent.ACTION_DOWN, 3)
+        view(3).performLongClick()
         val dragged = dialog()!!
         assertTrue(dragged.isShowing)
         finger(android.view.MotionEvent.ACTION_MOVE, 2)
+        finger(android.view.MotionEvent.ACTION_MOVE, 1)
+        finger(android.view.MotionEvent.ACTION_MOVE, 1, 2f)
         assertTrue("dragging on still selects", !dragged.isShowing)
         assertEquals(listOf(0, 1, 2, 3), selected())
-        finger(android.view.MotionEvent.ACTION_UP, 2)
+        finger(android.view.MotionEvent.ACTION_UP, 1)
+        view(1).performClick()
+        settle(300)
+        assertEquals("taps work as before", listOf(0, 2, 3), selected())
     }
 
     @Suppress("UNCHECKED_CAST")

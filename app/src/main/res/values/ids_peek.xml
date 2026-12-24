@@ -5,4 +5,5 @@
     <item name="peek_outside" type="id" />
     <item name="peek_pager" type="id" />
     <item name="peek_tags" type="id" />
+    <item name="peek_cancel" type="id" />
 </resources>

@@ -5,12 +5,16 @@ import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
 import android.graphics.drawable.Icon
 import android.view.Menu
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
+import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.view.allViews
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.bumptech.glide.Glide
 import com.qtalk.recyclerviewfastscroller.RecyclerViewFastScroller
 import org.fossify.commons.activities.BaseSimpleActivity
@@ -53,6 +57,8 @@ import org.fossify.gallery.R
 import org.fossify.gallery.activities.ViewPagerActivity
 import org.fossify.gallery.databinding.PhotoItemGridBinding
 import org.fossify.gallery.databinding.PhotoItemListBinding
+import org.fossify.gallery.databinding.SubfolderCircleBinding
+import org.fossify.gallery.databinding.SubfolderStripBinding
 import org.fossify.gallery.databinding.ThumbnailSectionBinding
 import org.fossify.gallery.databinding.VideoItemGridBinding
 import org.fossify.gallery.databinding.VideoItemListBinding
@@ -78,19 +84,12 @@ import org.fossify.gallery.extensions.tryCopyMoveFilesTo
 import org.fossify.gallery.extensions.updateDBMediaPath
 import org.fossify.gallery.extensions.updateFavorite
 import org.fossify.gallery.extensions.updateFavoritePaths
-import android.widget.TextView
-import org.fossify.gallery.databinding.SubfolderCircleBinding
-import org.fossify.gallery.databinding.SubfolderStripBinding
-import androidx.recyclerview.widget.GridLayoutManager
-import androidx.recyclerview.widget.RecyclerView
 import org.fossify.gallery.extras.AddComicActivity
-import org.fossify.gallery.extras.Folders
-import org.fossify.gallery.extras.StoryEditActivity
 import org.fossify.gallery.extras.ClearTagsDialog
+import org.fossify.gallery.extras.Folders
 import org.fossify.gallery.extras.PeekDialog
+import org.fossify.gallery.extras.StoryEditActivity
 import org.fossify.gallery.extras.TagsDialog
-import org.fossify.gallery.models.Directory
-import org.fossify.gallery.models.ThumbnailFolders
 import org.fossify.gallery.helpers.PATH
 import org.fossify.gallery.helpers.RECYCLE_BIN
 import org.fossify.gallery.helpers.ROUNDED_CORNERS_BIG
@@ -102,9 +101,15 @@ import org.fossify.gallery.helpers.SHOW_RECYCLE_BIN
 import org.fossify.gallery.helpers.TYPE_GIFS
 import org.fossify.gallery.helpers.TYPE_RAWS
 import org.fossify.gallery.interfaces.MediaOperationsListener
+import org.fossify.gallery.models.Directory
 import org.fossify.gallery.models.Medium
+import org.fossify.gallery.models.ThumbnailFolders
 import org.fossify.gallery.models.ThumbnailItem
 import org.fossify.gallery.models.ThumbnailSection
+import kotlin.math.abs
+
+/** In widths and heights of a thumbnail, from the middle of the held one. */
+private const val FAR = 1.6f
 
 class MediaAdapter(
     activity: BaseSimpleActivity,
@@ -142,17 +147,7 @@ class MediaAdapter(
 
     init {
         setupDragListener(true)
-        recyclerView.setupDragListener(object : MyRecyclerView.MyDragListener {
-            override fun selectItem(position: Int) {
-                if (peek == null) toggleItemSelection(true, position, true)
-            }
-
-            override fun selectRange(initialSelection: Int, lastDraggedIndex: Int, minReached: Int, maxReached: Int) {
-                // the finger went on to other photos, so it is selecting after all
-                peek?.dismiss()
-                selectItemRange(initialSelection, maxOf(0, lastDraggedIndex), maxOf(0, minReached), maxReached)
-            }
-        })
+        recyclerView.addOnItemTouchListener(HoldListener())
     }
 
     private var peek: PeekDialog? = null
@@ -167,7 +162,52 @@ class MediaAdapter(
         }
         val paths = media.filterIsInstance<Medium>().map { it.path }
         peek = PeekDialog(activity, paths, paths.indexOf(medium.path), { it.hashCode() in selectedKeys }, ::toggleFromPeek, ::closePeek).apply { show() }
-        recyclerView.setDragSelectActive(position)
+        held = holder.itemView
+        heldPosition = position
+    }
+
+    private var held: View? = null
+    private var heldPosition = -1
+
+    /**
+     * Follows the finger that has just opened the larger photo. No finger is quite still, so only a move well past the photos
+     * next to it means that the owner wants to select by dragging instead.
+     */
+    private inner class HoldListener : RecyclerView.OnItemTouchListener {
+        private fun follow(event: MotionEvent): Boolean {
+            val from = held ?: return false
+            when (event.actionMasked) {
+                // the end of an earlier gesture was missed
+                MotionEvent.ACTION_DOWN -> {
+                    held = null
+                    return false
+                }
+
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    held = null
+                    peek?.fingerLifted()
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    val isFar = abs(event.x - from.x - from.width / 2f) > from.width * FAR || abs(event.y - from.y - from.height / 2f) > from.height * FAR
+                    if (isFar) {
+                        held = null
+                        peek?.dismiss()
+                        peek = null
+                        recyclerView.setDragSelectActive(heldPosition)
+                    }
+                }
+            }
+            return true
+        }
+
+        override fun onInterceptTouchEvent(view: RecyclerView, event: MotionEvent) = follow(event)
+
+        override fun onTouchEvent(view: RecyclerView, event: MotionEvent) {
+            follow(event)
+        }
+
+        override fun onRequestDisallowInterceptTouchEvent(disallowIntercept: Boolean) = Unit
     }
 
     private fun toggleFromPeek(path: String) {
