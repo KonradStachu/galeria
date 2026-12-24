@@ -15,6 +15,11 @@
         android:title="@string/delete"
         app:showAsAction="always" />
     <item
+        android:id="@+id/menu_move_to"
+        android:icon="@drawable/ic_folder_move_vector"
+        android:title="@string/move_to"
+        app:showAsAction="always" />
+    <item
         android:id="@+id/menu_tags"
         android:title="@string/tags"
         app:showAsAction="never" />
@@ -26,7 +31,7 @@
         android:id="@+id/menu_rotate"
         android:icon="@drawable/ic_rotate_right_vector"
         android:title="@string/rotate"
-        app:showAsAction="ifRoom">
+        app:showAsAction="never">
         <menu>
             <item
                 android:id="@+id/menu_rotate_right"
@@ -41,9 +46,8 @@
     </item>
     <item
         android:id="@+id/menu_properties"
-        android:icon="@drawable/ic_info_vector"
-        android:title="@string/properties"
-        app:showAsAction="ifRoom" />
+        android:title="@string/photo_info"
+        app:showAsAction="never" />
     <item
         android:id="@+id/menu_rename"
         android:title="@string/rename"
@@ -57,11 +61,6 @@
         android:id="@+id/menu_copy_to"
         android:showAsAction="never"
         android:title="@string/copy_to"
-        app:showAsAction="never" />
-    <item
-        android:id="@+id/menu_move_to"
-        android:showAsAction="never"
-        android:title="@string/move_to"
         app:showAsAction="never" />
     <item
         android:id="@+id/menu_edit"
@@ -106,5 +105,5 @@
         android:id="@+id/menu_settings"
         android:icon="@drawable/ic_settings_cog_vector"
         android:title="@string/settings"
-        app:showAsAction="ifRoom" />
+        app:showAsAction="never" />
 </menu>

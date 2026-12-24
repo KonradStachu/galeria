@@ -197,6 +197,7 @@
     <string name="check_folder_keep">Keep here</string>
     <string name="check_folder_way">%1$s → %2$s</string>
     <string name="peek_no_tags">No tags</string>
+    <string name="photo_info">Information</string>
     <plurals name="story_photos">
         <item quantity="one">%d photo</item>
         <item quantity="other">%d photos</item>

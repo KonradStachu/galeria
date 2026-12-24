@@ -775,6 +775,9 @@ class ScreensTest {
         println("MENU $names")
         assertTrue("$names", names.containsAll(listOf("Tagi", "Losuj zdjęcia w tym folderze")))
         assertTrue("$names", "Udostępnij" !in names)
+        assertTrue("$names", names.containsAll(listOf("Obróć", "Informacje")))
+        val icons = (0 until menu.size()).map(menu::getItem).filter { it.isVisible && (it as androidx.appcompat.view.menu.MenuItemImpl).isActionButton }.map { it.itemId }
+        assertEquals("only moving has an icon", listOf(R.id.menu_move_to), icons)
         val dao = Extras.dao(app)
         val key = background { Extras.index(app, listOf(photo)) }.getValue(photo)
         bar.findViewById<View>(R.id.bottom_favorite).performClick()
