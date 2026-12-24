@@ -74,6 +74,16 @@ data class AgentBefore(val ckey: String, val tag: String)
 @Entity(tableName = "placed")
 data class Placed(@PrimaryKey val ckey: String)
 
+/** What happened to a tag: on how many photos it appeared (or, below zero, disappeared) and why. Only for reading by the owner. */
+@Entity(tableName = "tag_log")
+data class TagChange(val time: Long, val tag: String, val change: Int, val reason: Int, @PrimaryKey(autoGenerate = true) val id: Long = 0)
+
+const val CHANGED_BY_HAND = 0
+const val CHANGED_BY_AGENT = 1
+const val DELETED_EVERYWHERE = 2
+const val RENAMED = 3
+const val AGENT_UNDONE = 4
+
 data class StoryPhoto(val storyId: String, val name: String, val path: String)
 
 data class TagCount(val tag: String, val cnt: Int)
@@ -138,14 +148,17 @@ abstract class ExtrasDao {
     @Transaction
     open fun renameTag(old: String, new: String) {
         if (old == new) return
-        addTags(rowsWithTag(old).map { it.copy(tag = new) })
+        val rows = rowsWithTag(old)
+        addTags(rows.map { it.copy(tag = new) })
+        note(mapOf(new to rows.size), RENAMED)
         if (old in likedTags()) likeTags(listOf(LikedTag(new)))
         if (old in mainTags()) addMainTags(listOf(MainTag(new)))
-        removeTag(old)
+        removeTag(old, RENAMED)
     }
 
     @Transaction
-    open fun removeTag(tag: String) {
+    open fun removeTag(tag: String, reason: Int = DELETED_EVERYWHERE) {
+        note(mapOf(tag to -rowsWithTag(tag).size), reason)
         deleteTagEverywhere(tag)
         unlikeTag(tag)
         removeMainTag(tag)
@@ -282,6 +295,34 @@ abstract class ExtrasDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     abstract fun reject(rows: List<RejectedTag>)
 
+    @Insert
+    abstract fun putLog(rows: List<TagChange>)
+
+    @Query("SELECT * FROM tag_log WHERE (:tag = '' OR tag = :tag) ORDER BY id DESC LIMIT 1000")
+    abstract fun tagLog(tag: String): List<TagChange>
+
+    @Query("DELETE FROM tag_log WHERE id <= (SELECT MAX(id) FROM tag_log) - 5000")
+    abstract fun trimLog()
+
+    /** Changes by tag, zeros are left out. */
+    open fun note(changes: Map<String, Int>, reason: Int) {
+        val time = System.currentTimeMillis()
+        putLog(changes.filterValues { it != 0 }.map { (tag, change) -> TagChange(time, tag, change, reason) })
+        trimLog()
+    }
+
+    /** What the agent added and took away, tag by tag. */
+    private fun noteAgent(before: List<TagRow>, after: List<TagRow>, reason: Int) {
+        val changes = HashMap<String, Int>()
+        val old = before.mapTo(HashSet()) { it.ckey to it.tag }
+        val new = after.mapTo(HashSet()) { it.ckey to it.tag }
+        val added = (new - old).groupingBy { it.second }.eachCount()
+        val removed = (old - new).groupingBy { it.second }.eachCount()
+        changes.putAll(added)
+        note(changes, reason)
+        note(removed.mapValues { -it.value }, reason)
+    }
+
     @Query("DELETE FROM rejected_tags WHERE tag = :tag AND ckey IN (:keys)")
     abstract fun allow(keys: List<String>, tag: String)
 
@@ -292,7 +333,13 @@ abstract class ExtrasDao {
     abstract fun deleteTagFrom(keys: List<String>, tag: String)
 
     @Transaction
-    open fun changeTags(keys: List<String>, add: Set<String>, remove: Set<String>) = keys.chunked(500).forEach { some ->
+    open fun changeTags(keys: List<String>, add: Set<String>, remove: Set<String>) {
+        note(add.associateWith { tag -> keys.size - keys.chunked(500).sumOf { keysWithTag(it, tag).size } }, CHANGED_BY_HAND)
+        note(remove.associateWith { tag -> -keys.chunked(500).sumOf { keysWithTag(it, tag).size } }, CHANGED_BY_HAND)
+        keys.chunked(500).forEach { change(it, add, remove) }
+    }
+
+    private fun change(some: List<String>, add: Set<String>, remove: Set<String>) {
         add.forEach { tag ->
             putTags(some.map { TagRow(it, tag, TAG_FROM_USER) })
             allow(some + "*", tag)
@@ -325,11 +372,13 @@ abstract class ExtrasDao {
     /** Tags given by hand are never touched: the agent only replaces its own, and never writes over an existing one. */
     @Transaction
     open fun replaceAgentTags(keys: Collection<String>, rows: List<TagRow>) {
+        val before = agentTags()
         clearAgentBefore()
         // the extra row tells that there is something to undo, even after the first run
-        putAgentBefore(agentTags().map { AgentBefore(it.ckey, it.tag) } + AgentBefore("*", "*"))
+        putAgentBefore(before.map { AgentBefore(it.ckey, it.tag) } + AgentBefore("*", "*"))
         keys.chunked(500).forEach(::clearAgentTagsOf)
         rows.chunked(5000).forEach(::addTags)
+        noteAgent(before, agentTags(), CHANGED_BY_AGENT)
     }
 
     @Transaction
@@ -337,8 +386,10 @@ abstract class ExtrasDao {
         // what was taken off by hand since then stays off
         val refused = rejected().toHashSet()
         val before = agentBefore().filter { it.ckey != "*" && RejectedTag(it.ckey, it.tag) !in refused && RejectedTag("*", it.tag) !in refused }
+        val now = agentTags()
         clearAgentTags()
         addTags(before.map { TagRow(it.ckey, it.tag, TAG_FROM_AGENT) })
+        noteAgent(now, agentTags(), AGENT_UNDONE)
         clearAgentBefore()
     }
 }
@@ -347,8 +398,8 @@ abstract class ExtrasDao {
 @Database(
     entities = [MediaKey::class, TagRow::class, Story::class, StoryItem::class, Reaction::class, ViewStat::class,
         FolderType::class, PhotoOrder::class, LikedTag::class, MainTag::class,
-        Look::class, RejectedTag::class, AgentBefore::class, Placed::class],
-    version = 5,
+        Look::class, RejectedTag::class, AgentBefore::class, Placed::class, TagChange::class],
+    version = 6,
     exportSchema = false
 )
 abstract class ExtrasDatabase : RoomDatabase() {
@@ -360,7 +411,7 @@ abstract class ExtrasDatabase : RoomDatabase() {
 
         fun get(context: Context): ExtrasDatabase = db ?: synchronized(this) {
             db ?: Room.databaseBuilder(context.applicationContext, ExtrasDatabase::class.java, "extras.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .build().also { db = it }
         }
 
@@ -389,6 +440,12 @@ abstract class ExtrasDatabase : RoomDatabase() {
         private val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE IF NOT EXISTS `placed` (`ckey` TEXT NOT NULL, PRIMARY KEY(`ckey`))")
+            }
+        }
+
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `tag_log` (`time` INTEGER NOT NULL, `tag` TEXT NOT NULL, `change` INTEGER NOT NULL, `reason` INTEGER NOT NULL, `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL)")
             }
         }
 

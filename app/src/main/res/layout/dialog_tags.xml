@@ -43,11 +43,39 @@
             android:layout_marginTop="@dimen/medium_margin"
             android:layout_weight="1">
 
-            <com.google.android.material.chip.ChipGroup
-                android:id="@+id/tags_chips"
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                app:chipSpacingVertical="0dp" />
+                android:orientation="vertical">
+
+                <org.fossify.commons.views.MyTextView
+                    android:id="@+id/tags_here_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:alpha="0.7"
+                    android:paddingTop="@dimen/medium_margin"
+                    android:text="@string/tags_here" />
+
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/tags_chips"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:chipSpacingVertical="0dp" />
+
+                <org.fossify.commons.views.MyTextView
+                    android:id="@+id/tags_others_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:alpha="0.7"
+                    android:paddingTop="@dimen/medium_margin"
+                    android:text="@string/tags_others" />
+
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/tags_others"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:chipSpacingVertical="0dp" />
+            </LinearLayout>
         </ScrollView>
 
         <org.fossify.commons.views.MyTextView

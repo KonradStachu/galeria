@@ -692,13 +692,44 @@ class ScreensTest {
         val decor = dialog.window!!.decorView
         val scroll = dialog.findViewById<ViewGroup>(R.id.tags_scroll)!!
         val ok = dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE)
-        assertEquals(140, dialog.findViewById<ViewGroup>(R.id.tags_chips)!!.childCount)
+        assertEquals("not mixed with the tags of the photo", 0, dialog.findViewById<ViewGroup>(R.id.tags_chips)!!.childCount)
+        assertEquals(140, dialog.findViewById<ViewGroup>(R.id.tags_others)!!.childCount)
+        dialog.findViewById<ViewGroup>(R.id.tags_others)!!.getChildAt(3).performClick()
+        settle(200)
+        assertEquals(1, dialog.findViewById<ViewGroup>(R.id.tags_chips)!!.childCount)
         assertTrue("list ${scroll.height} of ${scroll.getChildAt(0).height}", scroll.height > screen.resources.displayMetrics.heightPixels / 2 && scroll.canScrollVertically(1))
         assertTrue("the buttons stay", ok.isShown && ok.height > 0 && android.graphics.Rect().let { ok.getGlobalVisibleRect(it) && it.height() == ok.height })
         val picture = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
         decor.draw(Canvas(picture))
         File("/tmp/shots").mkdirs()
         File("/tmp/shots/tags_many.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 90, it) }
+    }
+
+    @Test
+    fun tappingAnAgentTagKeepsItAndTheHistoryTellsWhatHappened() {
+        val photo = path("Ninja/dach.png")
+        val key = background { Extras.index(app, listOf(photo)) }.getValue(photo)
+        background { Extras.dao(app).replaceAgentTags(listOf(key), listOf(TagRow(key, "roof", TAG_FROM_AGENT))) }
+        val screen = open(AgentNotesActivity::class.java)
+        fun tap(times: Int) {
+            TagsDialog(screen, listOf(photo)) {}
+            settle(800)
+            val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+            repeat(times) { dialog.findViewById<ViewGroup>(R.id.tags_chips)!!.getChildAt(0).performClick() }
+            dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+            settle(500)
+        }
+        tap(1)
+        assertEquals(TAG_FROM_USER, background { Extras.dao(app).tagsFor(key) }.single().source)
+        background { Extras.dao(app).replaceAgentTags(listOf(key), emptyList()) }
+        assertEquals("the agent cannot take it off any more", 1, background { Extras.dao(app).tagsFor(key) }.size)
+        tap(1)
+        assertEquals("the second time it goes off", 0, background { Extras.dao(app).tagsFor(key) }.size)
+        val log = background { Extras.dao(app).tagLog("roof") }.reversed().map { it.change to it.reason }
+        assertEquals(listOf(1 to CHANGED_BY_AGENT, -1 to CHANGED_BY_HAND), listOf(log.first(), log.last()))
+        val history = open(TagHistoryActivity::class.java)
+        shoot(history, "tag_history")
+        assertTrue("${texts(history.window.decorView)}", texts(history.window.decorView).any { "agent AI" in it })
     }
 
     @Test
@@ -860,7 +891,7 @@ class ScreensTest {
         ExtrasDatabase.closeForTests()
         val file = app.getDatabasePath("extras.db").path
         android.database.sqlite.SQLiteDatabase.openDatabase(file, null, 0).use { db ->
-            listOf("folder_types", "photo_order", "liked_tags", "main_tags", "looks", "rejected_tags", "agent_before", "placed").forEach { db.execSQL("DROP TABLE $it") }
+            listOf("folder_types", "photo_order", "liked_tags", "main_tags", "looks", "rejected_tags", "agent_before", "placed", "tag_log").forEach { db.execSQL("DROP TABLE $it") }
             db.version = 1
         }
         background {

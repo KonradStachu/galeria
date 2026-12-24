@@ -157,6 +157,12 @@
             android:label="@string/sort_title" />
 
         <activity
+            android:name=".extras.TagHistoryActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/tag_history" />
+
+        <activity
             android:name=".extras.AgentReviewActivity"
             android:configChanges="orientation"
             android:exported="false"

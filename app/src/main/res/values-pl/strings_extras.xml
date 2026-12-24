@@ -147,6 +147,17 @@
     <string name="sort_done">Dopasowano do folderów %1$d z %2$d zdjęć</string>
     <string name="sort_waiting">Dopasuj foldery: czeka %d</string>
     <string name="sort_too_few">do porównania potrzebne są co najmniej dwa Zbiory Zdjęć po 3 zdjęcia</string>
+    <string name="tag_history">Historia tagów</string>
+    <string name="tag_history_empty">Nie ma jeszcze zmian. Zapisują się od tej wersji.</string>
+    <string name="tag_added_to">dodany, zdjęć: %d</string>
+    <string name="tag_taken_from">usunięty, zdjęć: %d</string>
+    <string name="tag_by_hand">ręcznie</string>
+    <string name="tag_by_agent">agent AI</string>
+    <string name="tag_by_delete">usunięty w zakładce Tagi</string>
+    <string name="tag_by_rename">zmiana nazwy</string>
+    <string name="tag_by_undo">cofnięcie tagowania AI</string>
+    <string name="tags_here">Na tych zdjęciach</string>
+    <string name="tags_others">Pozostałe tagi</string>
     <plurals name="story_photos">
         <item quantity="one">%d zdjęcie</item>
         <item quantity="few">%d zdjęcia</item>

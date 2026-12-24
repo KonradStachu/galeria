@@ -27,6 +27,10 @@ class TagManagerActivity : ExtrasListActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        binding.extrasToolbar.menu.add(R.string.tag_history).setOnMenuItemClickListener {
+            TagHistoryActivity.start(this)
+            true
+        }
         binding.extrasToolbar.setTitle(R.string.tags)
         binding.extrasList.layoutManager = LinearLayoutManager(this)
         binding.extrasList.adapter = tagsAdapter
@@ -62,10 +66,12 @@ class TagManagerActivity : ExtrasListActivity() {
         PopupMenu(this, view).apply {
             if (!row.isMain) menu.add(0, 3, 0, R.string.tag_make_main)
             menu.add(0, 1, 1, org.fossify.commons.R.string.rename)
+            menu.add(0, 4, 3, R.string.tag_history)
             menu.add(0, 2, 2, org.fossify.commons.R.string.delete)
             setOnMenuItemClickListener {
                 when (it.itemId) {
                     1 -> rename(row)
+                    4 -> TagHistoryActivity.start(this@TagManagerActivity, row.tag)
                     3 -> load({ Extras.dao(this@TagManagerActivity).addMainTags(listOf(MainTag(row.tag))) }) { reload() }
                     else -> ConfirmationDialog(this@TagManagerActivity, getString(R.string.tag_delete_question, row.tag, row.count)) {
                         load({ Extras.dao(this@TagManagerActivity).removeTag(row.tag) }) { reload() }

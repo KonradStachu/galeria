@@ -22,7 +22,7 @@ class TagsDialog(private val activity: BaseSimpleActivity, private val paths: Li
     private val before = LinkedHashMap<String, State>()
     private val now = LinkedHashMap<String, State>()
     private val fromAgent = HashSet<String>()
-    // tapped twice: a guess of the agent confirmed by hand
+    // tapped or typed: a guess of the agent confirmed by hand
     private val confirmed = HashSet<String>()
     private val chips = HashMap<Pair<String, ChipLook>, Chip>()
 
@@ -47,7 +47,7 @@ class TagsDialog(private val activity: BaseSimpleActivity, private val paths: Li
     private fun show() {
         val text = activity.getProperTextColor()
         binding.tagsInput.setColors(text, activity.getProperPrimaryColor(), activity.getProperBackgroundColor())
-        binding.tagsPartial.setTextColor(text)
+        listOf(binding.tagsPartial, binding.tagsHereTitle, binding.tagsOthersTitle).forEach { it.setTextColor(text) }
         binding.tagsAdd.applyColorFilter(text)
         // nothing pops up over the field, matching tags only move to the front of the list below
         binding.tagsInput.doAfterTextChanged {
@@ -91,6 +91,7 @@ class TagsDialog(private val activity: BaseSimpleActivity, private val paths: Li
 
     private fun draw() {
         binding.tagsChips.removeAllViews()
+        binding.tagsOthers.removeAllViews()
         val typed = cleanTag(binding.tagsInput.text.toString().substringAfterLast(','))
         val matches = { tag: String -> typed.isNotEmpty() && tag.contains(typed) }
         now.entries.sortedWith(compareByDescending<Map.Entry<String, State>> { matches(it.key) }.thenBy { it.value.ordinal }).take(300).forEach { (tag, state) ->
@@ -101,16 +102,19 @@ class TagsDialog(private val activity: BaseSimpleActivity, private val paths: Li
                 else -> ChipLook.ON
             }
             // drawn on every letter, so the chips are kept
-            binding.tagsChips.addView(chips.getOrPut(tag to look) {
+            (if (state == State.NONE) binding.tagsOthers else binding.tagsChips).addView(chips.getOrPut(tag to look) {
                 activity.makeChip(tag, look).apply { setOnClickListener { toggle(tag) } }
             })
         }
+        binding.tagsHereTitle.beVisibleIf(binding.tagsChips.childCount > 0)
+        binding.tagsOthersTitle.beVisibleIf(binding.tagsOthers.childCount > 0)
         binding.tagsPartial.beVisibleIf(now.values.any { it == State.SOME })
     }
 
     private fun toggle(tag: String) {
-        now[tag] = if (now[tag] == State.ALL) State.NONE else State.ALL
-        if (fromAgent.remove(tag)) confirmed.add(tag)
+        // a guess of the agent looks like a tag that is not picked yet, so the first tap picks it
+        if (fromAgent.remove(tag)) confirmed.add(tag) else now[tag] = if (now[tag] == State.ALL) State.NONE else State.ALL
+        if (now[tag] == State.SOME) now[tag] = State.ALL
         // a tag found by typing is picked, the field is free for the next one
         if (binding.tagsInput.text.toString().isNotEmpty()) binding.tagsInput.setText("") else draw()
     }
