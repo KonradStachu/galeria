@@ -463,6 +463,29 @@ class ScreensTest {
     }
 
     @Test
+    fun tagsCanBeSearched() {
+        background { Extras.changeTags(app, listOf(path("Ninja/dach.png")), setOf("samurai", "woman", "man", "sword"), emptySet()) }
+        val screen = open(TagManagerActivity::class.java)
+        settle(800)
+        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
+        fun shown() = (0 until list.childCount).map { list.getChildAt(it).findViewById<TextView>(R.id.tag_name).text.toString() }
+        val field = screen.findViewById<TextView>(R.id.tag_search)
+        assertEquals(4, shown().size)
+        assertTrue("the keyboard waits for a tap", !field.isFocused)
+        field.text = "Man"
+        settle(500)
+        assertEquals("the beginning of a tag matters more", listOf("man", "woman"), shown())
+        shoot(screen, "tag_search")
+        field.text = "xyz"
+        settle(500)
+        assertTrue(shown().isEmpty())
+        assertEquals("Nie ma takiego tagu", screen.findViewById<TextView>(R.id.extras_placeholder).let { if (it.isShown) it.text.toString() else "" })
+        screen.findViewById<View>(R.id.tag_search_clear).performClick()
+        settle(500)
+        assertEquals(4, shown().size)
+    }
+
+    @Test
     fun clearingTagsAsksFirst() {
         val inFolder = listOf(path("Samuraje/zbroja 1.png"), path("Samuraje/zbroja 2.png"))
         val other = path("Ninja/dach.png")

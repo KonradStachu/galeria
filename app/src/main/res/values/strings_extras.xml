@@ -177,6 +177,9 @@
     <string name="clear_tags_done">Tags removed</string>
     <string name="clear_tags_none">There are no tags to remove here</string>
     <string name="tag_by_clear">tags removed from the chosen files</string>
+    <string name="tag_search">Search tags</string>
+    <string name="tag_search_clear">Clear search</string>
+    <string name="tag_search_none">No such tag</string>
     <plurals name="story_photos">
         <item quantity="one">%d photo</item>
         <item quantity="other">%d photos</item>

@@ -1,18 +1,29 @@
 package org.fossify.gallery.extras
 
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.PopupMenu
+import androidx.core.widget.doAfterTextChanged
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import org.fossify.commons.dialogs.ConfirmationDialog
 import org.fossify.commons.extensions.adjustAlpha
 import org.fossify.commons.extensions.applyColorFilter
+import org.fossify.commons.extensions.beGone
+import org.fossify.commons.extensions.beVisible
 import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.getAlertDialogBuilder
+import org.fossify.commons.extensions.getProperBackgroundColor
+import org.fossify.commons.extensions.getProperPrimaryColor
 import org.fossify.commons.extensions.getProperTextColor
+import org.fossify.commons.extensions.hideKeyboard
 import org.fossify.commons.extensions.setupDialogStuff
 import org.fossify.commons.views.MyEditText
 import org.fossify.gallery.R
@@ -22,7 +33,10 @@ import org.fossify.gallery.databinding.ItemTagBinding
 class TagManagerActivity : ExtrasListActivity() {
     private class Row(val tag: String, val count: Int, val isLiked: Boolean, val isMain: Boolean)
 
+    private var all = emptyList<Row>()
     private var rows = emptyList<Row>()
+    private var isLoaded = false
+    private lateinit var search: MyEditText
     private val tagsAdapter = TagsAdapter()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -34,7 +48,64 @@ class TagManagerActivity : ExtrasListActivity() {
         binding.extrasToolbar.setTitle(R.string.tags)
         binding.extrasList.layoutManager = LinearLayoutManager(this)
         binding.extrasList.adapter = tagsAdapter
-        binding.extrasPlaceholder.setText(R.string.tags_empty)
+        setupSearch()
+    }
+
+    private fun setupSearch() {
+        val margin = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.activity_margin)
+        val color = getProperTextColor()
+        val clear = ImageView(this).apply {
+            id = R.id.tag_search_clear
+            setImageResource(org.fossify.commons.R.drawable.ic_cross_vector)
+            contentDescription = getString(R.string.tag_search_clear)
+            applyColorFilter(color)
+            setPadding(margin * 3 / 4, margin * 3 / 4, margin * 3 / 4, margin * 3 / 4)
+            beGone()
+            setOnClickListener { search.setText("") }
+        }
+        search = MyEditText(this).apply {
+            id = R.id.tag_search
+            setHint(R.string.tag_search)
+            setSingleLine()
+            background = null
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            setColors(color, getProperPrimaryColor(), getProperBackgroundColor())
+            doAfterTextChanged {
+                clear.beVisibleIf(it?.isNotEmpty() == true)
+                show()
+                binding.extrasList.scrollToPosition(0)
+            }
+            setOnEditorActionListener { _, _, _ ->
+                hideKeyboard(this)
+                true
+            }
+        }
+        val field = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = margin * 1.5f
+                setColor(color.adjustAlpha(0.1f))
+            }
+            setPadding(margin, 0, 0, 0)
+            addView(search, LinearLayout.LayoutParams(0, margin * 3, 1f))
+            addView(clear, LinearLayout.LayoutParams(margin * 3, margin * 3))
+        }
+        binding.extrasHeader.apply {
+            // otherwise the field would open the keyboard by itself
+            isFocusableInTouchMode = true
+            setPadding(margin, margin / 2, margin, margin / 2)
+            addView(field, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            beVisible()
+        }
+    }
+
+    /** Tags beginning with the typed letters come first. */
+    private fun show() {
+        val typed = cleanTag(search.text.toString())
+        rows = if (typed.isEmpty()) all else all.filter { it.tag.contains(typed) }.sortedBy { !it.tag.startsWith(typed) }
+        tagsAdapter.notifyDataSetChanged()
+        binding.extrasPlaceholder.setText(if (all.isEmpty()) R.string.tags_empty else R.string.tag_search_none)
+        binding.extrasPlaceholder.beVisibleIf(isLoaded && rows.isEmpty())
     }
 
     override fun onResume() {
@@ -52,9 +123,9 @@ class TagManagerActivity : ExtrasListActivity() {
         (dao.tagCounts().map { it.tag } + liked + main).distinct().map { Row(it, counts[it] ?: 0, it in liked, it in main) }
             .sortedWith(compareByDescending<Row> { it.isMain }.thenByDescending { it.isLiked }.thenByDescending { it.count }.thenBy { it.tag })
     }) {
-        rows = it
-        tagsAdapter.notifyDataSetChanged()
-        binding.extrasPlaceholder.beVisibleIf(it.isEmpty())
+        all = it
+        isLoaded = true
+        show()
     }
 
     private fun toggleLike(row: Row) = load({
