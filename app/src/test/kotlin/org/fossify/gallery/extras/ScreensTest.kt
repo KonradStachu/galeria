@@ -425,6 +425,116 @@ class ScreensTest {
     }
 
     @Test
+    fun filmsAndGifsAreMarkedByTheAppAndNeverTeachTheAgent() {
+        (1..12).forEach { picture("DCIM/Ninja/n$it.png", it, 60, 60) }
+        // only the ending of the name matters here
+        (1..6).forEach { File(dcim, "Ninja/ruch $it.gif").writeText("gif $it") }
+        (1..2).forEach { File(dcim, "Ninja/film $it.mp4").writeText("film $it") }
+        background { fillGalleryCache() }
+        val gifs = (1..6).map { path("Ninja/ruch $it.gif") }
+        val film = path("Ninja/film 1.mp4")
+        fun tags(path: String) = background { Extras.tagsOf(app, listOf(path)).values.flatten() }.associate { it.tag to it.source }
+        // the way he did it by hand before, enough to be learned if it were an ordinary tag
+        background { Extras.changeTags(app, gifs, setOf("video"), emptySet()) }
+        background { Extras.refresh(app) }
+        assertEquals(mapOf("gif" to TAG_FROM_FILE, "video" to TAG_FROM_USER), tags(gifs[0]))
+        assertEquals(mapOf("video" to TAG_FROM_FILE), tags(film))
+        assertTrue(tags(path("Ninja/n1.png")).isEmpty())
+        assertTrue("one of the main tags", background { Extras.dao(app).mainTags() }.containsAll(listOf("gif", "video")))
+
+        // seen by an earlier version, so once more now, and only once
+        background { Extras.dao(app).putLooks(gifs.map { Look(Extras.index(app, listOf(it)).getValue(it), ByteArray(0), "") }) }
+        val seen = ArrayList<String>()
+        val names = knownTags(app).map { it.name }
+        fun run() = background { Agent.work(app, null, Agent.Job.ANALYZE) { FakeEyes(names, seen) } }.also { assertEquals(Agent.state.error, Agent.Phase.DONE, Agent.state.phase) }
+        run()
+        assertTrue("$seen", seen.containsAll(gifs.map { File(it).name } + "film 1.mp4"))
+        assertTrue("${Agent.state.report!!.learned}", Agent.state.report!!.learned.isEmpty())
+        (1..12).forEach { assertTrue(tags(path("Ninja/n$it.png")).keys.none { tag -> tag in FILE_TAGS }) }
+        seen.clear()
+        run()
+        assertTrue("$seen", seen.isEmpty())
+
+        // taken off by hand, it stays off
+        background { Extras.changeTags(app, listOf(film), emptySet(), setOf("video")) }
+        background { Extras.refresh(app) }
+        assertTrue(tags(film).isEmpty())
+        assertEquals(mapOf("video" to TAG_FROM_FILE), tags(path("Ninja/film 2.mp4")))
+    }
+
+    @Test
+    fun clearingTagsAsksFirst() {
+        val inFolder = listOf(path("Samuraje/zbroja 1.png"), path("Samuraje/zbroja 2.png"))
+        val other = path("Ninja/dach.png")
+        fun tags(path: String) = background { Extras.tagsOf(app, listOf(path)).values.flatten() }.map { it.tag }.toSet()
+        background {
+            Extras.changeTags(app, inFolder, setOf("samurai", "sword"), emptySet())
+            Extras.changeTags(app, listOf(other, path("Samuraje")), setOf("ninja"), emptySet())
+            Extras.dao(app).putTags(listOf(TagRow(Extras.index(app, inFolder).getValue(inFolder[0]), "video", TAG_FROM_FILE)))
+        }
+        val screen = open(MediaActivity::class.java, Intent(app, MediaActivity::class.java).putExtra(DIRECTORY, path("Samuraje")).putExtra(SKIP_AUTHENTICATION, true))
+        settle(2500)
+        val grid = screen.findViewById<RecyclerView>(R.id.media_grid)
+        val adapter = grid.adapter as org.fossify.gallery.adapters.MediaAdapter
+        grid.findViewHolderForAdapterPosition(adapter.media.indexOfFirst { (it as? Medium)?.path == inFolder[1] })!!.itemView.performLongClick()
+        settle(300)
+        assertTrue(adapter.actMode()!!.menu.findItem(R.id.cab_clear_tags).isVisible)
+        fun ask(work: () -> Unit): androidx.appcompat.app.AlertDialog {
+            work()
+            settle(800)
+            return org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+        }
+        val no = ask { adapter.actionItemPressed(R.id.cab_clear_tags) }
+        assertEquals("Czy na pewno usunąć wszystkie tagi (2) z wybranych plików (1)? Nie da się tego cofnąć.", no.findViewById<TextView>(R.id.clear_tags_question)!!.text.toString())
+        no.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).performClick()
+        settle(500)
+        assertEquals(setOf("samurai", "sword"), tags(inFolder[1]))
+        ask { adapter.actionItemPressed(R.id.cab_clear_tags) }.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+        settle(800)
+        assertEquals(emptySet<String>(), tags(inFolder[1]))
+        assertEquals("only the chosen one", setOf("samurai", "sword", "video"), tags(inFolder[0]))
+
+        // a whole folder, first without its own tag
+        val whole = ask { ClearTagsDialog(screen, listOf(path("Samuraje"))) {} }
+        whole.window!!.decorView.let { view ->
+            val picture = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(picture))
+            File("/tmp/shots").mkdirs()
+            File("/tmp/shots/clear_tags.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        assertTrue(whole.findViewById<android.widget.CheckBox>(R.id.clear_tags_folder)!!.let { it.isShown && !it.isChecked })
+        whole.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+        settle(800)
+        assertEquals("the kind of file stays", setOf("video"), tags(inFolder[0]))
+        assertEquals(setOf("ninja"), tags(path("Samuraje")))
+        assertEquals(setOf("ninja"), tags(other))
+        ask { ClearTagsDialog(screen, listOf(path("Samuraje"))) {} }.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+        settle(800)
+        assertEquals(emptySet<String>(), tags(path("Samuraje")))
+        assertTrue("the agent may give them again", background { Extras.dao(app).rejected() }.isEmpty())
+        val main = open(MainActivity::class.java)
+        settle(2500)
+        val folders = main.findViewById<RecyclerView>(R.id.directories_grid).let { list -> list to list.adapter as org.fossify.gallery.adapters.DirectoryAdapter }
+        folders.first.findViewHolderForAdapterPosition(0)!!.itemView.performLongClick()
+        settle(300)
+        assertTrue(folders.second.actMode()!!.menu.findItem(R.id.cab_clear_tags).isVisible)
+    }
+
+    @Test
+    fun framesComeFromTheWholeGif() {
+        val gif = File(dcim, "ruch.gif")
+        javaClass.getResourceAsStream("/moving.gif")!!.use { from -> gif.outputStream().use { from.copyTo(it) } }
+        val frames = framesOf(gif.path, 448)
+        // twelve frames going from red to blue, the last two plain black
+        assertEquals(5, frames.size)
+        val reds = frames.map { Color.red(it.getPixel(5, 5)) }
+        assertEquals("$reds", reds.sortedDescending(), reds)
+        assertTrue("$reds", reds.first() - reds.last() > 100)
+        assertEquals("a broken file", 0, framesOf(File(dcim, "zepsuty.gif").apply { writeText("nic") }.path, 448).size)
+        assertEquals(0, framesOf(File(dcim, "zepsuty.mp4").apply { writeText("nic") }.path, 448).size)
+    }
+
+    @Test
     fun agentLearnsFromOwnTagsAndRemembersRefusals() {
         (1..12).forEach { picture("DCIM/Ninja/n$it.png", it, 60, 60) }
         (1..12).forEach { picture("DCIM/Inne/i$it.png", 20 + it, 60, 61) }
@@ -536,6 +646,7 @@ class ScreensTest {
         val names = (0 until menu.size()).map(menu::getItem).filter { it.isVisible }.map { it.title.toString() }
         println("MENU $names")
         assertTrue("$names", names.containsAll(listOf("Tagi", "Losuj zdjęcia w tym folderze")))
+        assertTrue("$names", "Udostępnij" !in names)
         val dao = Extras.dao(app)
         val key = background { Extras.index(app, listOf(photo)) }.getValue(photo)
         bar.findViewById<View>(R.id.bottom_favorite).performClick()

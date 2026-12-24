@@ -234,6 +234,15 @@ class LogicTest {
     }
 
     @Test
+    fun aFilmShowsWhatHalfOfItsFramesShow() {
+        fun frame(a: Float, b: Float) = Sight(floatArrayOf(a), floatArrayOf(a, b))
+        val film = together(listOf(frame(0.9f, 0.9f), frame(0.9f, 0f), frame(0f, 0f), frame(0f, 0f)))
+        assertEquals(0.9f, film.scores[0], 0.001f)
+        assertEquals("seen only for a moment", 0.45f, film.scores[1], 0.001f)
+        assertEquals(0.45f, film.features[0], 0.001f)
+    }
+
+    @Test
     fun movingNeverWritesOverAnotherFile() {
         val root = java.nio.file.Files.createTempDirectory("move").toFile()
         val from = File(root, "a").apply { mkdirs() }

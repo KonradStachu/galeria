@@ -13,11 +13,14 @@ import org.fossify.commons.dialogs.ConfirmationDialog
 import org.fossify.commons.extensions.beVisible
 import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.getProperTextColor
+import org.fossify.commons.extensions.isVideoFast
 import org.fossify.commons.extensions.toast
 import org.fossify.commons.views.MyTextView
 import org.fossify.gallery.R
 import org.fossify.gallery.activities.MediaActivity
+import org.fossify.gallery.activities.ViewPagerActivity
 import org.fossify.gallery.helpers.DIRECTORY
+import org.fossify.gallery.helpers.PATH
 import java.io.File
 
 /** Photos from the last run of the agent with their tags. One tap takes a wrong tag off, and every change is a lesson. */
@@ -88,7 +91,7 @@ class AgentReviewActivity : ExtrasListActivity() {
 
     private fun showTags(row: Row, chips: ChipGroup) {
         chips.removeAllViews()
-        val (own, guessed) = row.tags.sortedBy { it.tag }.partition { it.source == TAG_FROM_USER }
+        val (own, guessed) = row.tags.sortedBy { it.tag }.partition { it.source != TAG_FROM_AGENT }
         own.forEach { tag -> chips.addView(makeChip(tag.tag, ChipLook.ON).apply { setOnClickListener { editAll(row) } }) }
         guessed.forEach { tag ->
             chips.addView(makeChip(tag.tag, ChipLook.AGENT).apply { setOnClickListener { change(row, emptySet(), setOf(tag.tag)) } })
@@ -128,8 +131,10 @@ class AgentReviewActivity : ExtrasListActivity() {
             holder.image.setOnClickListener {
                 if (row.isComic) {
                     startActivity(Intent(this@AgentReviewActivity, MediaActivity::class.java).putExtra(DIRECTORY, row.path))
+                } else if (row.path.isVideoFast()) {
+                    startActivity(Intent(this@AgentReviewActivity, ViewPagerActivity::class.java).putExtra(PATH, row.path))
                 } else {
-                    val photos = rows.filter { !it.isComic }.map { it.path }
+                    val photos = rows.filter { !it.isComic && !it.path.isVideoFast() }.map { it.path }
                     RandomActivity.startList(this@AgentReviewActivity, photos, photos.indexOf(row.path))
                 }
             }

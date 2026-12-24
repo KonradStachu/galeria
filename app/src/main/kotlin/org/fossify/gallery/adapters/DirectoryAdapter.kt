@@ -94,6 +94,7 @@ import org.fossify.gallery.extras.Extras
 import org.fossify.gallery.extras.FolderTree
 import org.fossify.gallery.extras.Folders
 import org.fossify.gallery.extras.RandomActivity
+import org.fossify.gallery.extras.ClearTagsDialog
 import org.fossify.gallery.extras.TagsDialog
 import org.fossify.gallery.extras.load
 import org.fossify.gallery.helpers.DIRECTORY
@@ -205,6 +206,7 @@ class DirectoryAdapter(
             val kind = getSelectedItems().firstOrNull()?.let(Folders::effectiveKind)
             findItem(R.id.cab_folder_tags).isVisible = isPlainFolder && isOneItemSelected && (kind == Folders.PHOTOS || kind == Folders.PHOTO_SET)
             findItem(R.id.cab_folder_type).isVisible = isPlainFolder
+            findItem(R.id.cab_clear_tags).isVisible = isPlainFolder
             findItem(R.id.cab_comic_tags).isVisible = isComic
 
             checkHideBtnVisibility(this, selectedPaths)
@@ -232,6 +234,7 @@ class DirectoryAdapter(
             R.id.cab_shuffle_order -> shuffleOrder()
             R.id.cab_folder_type -> chooseType()
             R.id.cab_comic_tags, R.id.cab_folder_tags -> TagsDialog(activity, getSelectedPaths()) { finishActMode() }
+            R.id.cab_clear_tags -> ClearTagsDialog(activity, getSelectedPaths()) { finishActMode() }
             R.id.cab_unlock -> unlockFolder()
             R.id.cab_copy_to -> copyFilesTo()
             R.id.cab_move_to -> moveFilesTo()

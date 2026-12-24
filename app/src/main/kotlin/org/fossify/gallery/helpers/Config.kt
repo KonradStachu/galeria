@@ -604,6 +604,10 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getBoolean("gallery_analyzed", false)
         set(wasGalleryAnalyzed) = prefs.edit().putBoolean("gallery_analyzed", wasGalleryAnalyzed).apply()
 
+    var wereGifsSeenWhole: Boolean
+        get() = prefs.getBoolean("gifs_seen_whole", false)
+        set(wereGifsSeenWhole) = prefs.edit().putBoolean("gifs_seen_whole", wereGifsSeenWhole).apply()
+
     // the usual background, kept while the agent has the app in violet
     var restingBackground: Int
         get() = prefs.getInt("resting_background", 0)

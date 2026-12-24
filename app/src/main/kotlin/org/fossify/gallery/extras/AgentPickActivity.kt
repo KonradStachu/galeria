@@ -90,7 +90,7 @@ class AgentPickActivity : ExtrasListActivity() {
         binding.extrasPlaceholder.setText(R.string.agent_no_photos)
         onBackPressedDispatcher.addCallback(this, goUp)
         load({
-            Extras.visibleMedia(this).sortedByDescending { it.modified }.groupBy({ it.parentPath }, { it.path }) to
+            Extras.visibleMedia(this, withVideos = true).sortedByDescending { it.modified }.groupBy({ it.parentPath }, { it.path }) to
                 if (canPickFolders) Extras.comics(this).associateBy { it.path } else emptyMap()
         }) { (found, foundComics) ->
             photos = found

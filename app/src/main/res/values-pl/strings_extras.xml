@@ -148,6 +148,7 @@
     <string name="tag_by_delete">usunięty w zakładce Tagi</string>
     <string name="tag_by_rename">zmiana nazwy</string>
     <string name="tag_by_undo">cofnięcie tagowania AI</string>
+    <string name="tag_by_app">oznaczone przez aplikację według rodzaju pliku</string>
     <string name="tags_here">Na tych zdjęciach</string>
     <string name="tags_others">Pozostałe tagi</string>
     <string name="agent_bell">Powiadomienia</string>
@@ -158,8 +159,8 @@
     <string name="agent_assign_folder">Przypisz folder</string>
     <string name="agent_assign_folder_help">Wybierz zdjęcia, a AI podpowie, gdzie je przenieść.</string>
     <string name="agent_analyze">Analizuj</string>
-    <string name="agent_analyze_first">AI przejdzie przez wszystkie zdjęcia, nauczy się Twoich tagów i doda swoje. Pierwszy raz może potrwać kilka godzin.</string>
-    <string name="agent_analyze_again">Użyj, gdy AI często myli tagi lub foldery albo gdy doszło dużo nowych zdjęć.</string>
+    <string name="agent_analyze_first">AI przejdzie przez wszystkie zdjęcia, filmy i gify, nauczy się Twoich tagów i doda swoje. Pierwszy raz może potrwać kilka godzin.</string>
+    <string name="agent_analyze_again">Użyj, gdy AI często myli tagi lub foldery albo gdy doszło dużo nowych plików.</string>
     <string name="agent_analyze_all">Cała galeria: nowe zdjęcia i nauka od nowa na Twoich tagach i poprawkach</string>
     <string name="agent_analyze_folder">Wybrany folder: jeszcze raz i dokładniej, także fragmenty zdjęć</string>
     <string name="agent_start_here">Zacznij od Analizuj. Pozostałe opcje odblokują się, gdy skończy.</string>
@@ -168,6 +169,14 @@
     <string name="agent_pick_count">Wybierz (%d)</string>
     <string name="agent_pick_inside">Wejdź do folderu i zaznacz zdjęcia</string>
     <string name="shuffle_folder">Losuj zdjęcia w tym folderze</string>
+    <string name="remove_tags">Usuń tagi</string>
+    <string name="clear_tags_question">Czy na pewno usunąć wszystkie tagi (%1$d) z wybranych plików (%2$d)? Nie da się tego cofnąć.</string>
+    <string name="clear_folder_tags_question">Czy na pewno usunąć tagi samego folderu (%d)? Nie da się tego cofnąć.</string>
+    <string name="clear_tags_folder_too">Także tagi samego folderu (%d)</string>
+    <string name="clear_tags_yes">Usuń</string>
+    <string name="clear_tags_done">Usunięto tagi</string>
+    <string name="clear_tags_none">Nie ma tu tagów do usunięcia</string>
+    <string name="tag_by_clear">usunięte przez „Usuń tagi”</string>
     <plurals name="story_photos">
         <item quantity="one">%d zdjęcie</item>
         <item quantity="few">%d zdjęcia</item>

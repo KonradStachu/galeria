@@ -45,6 +45,10 @@
         android:title="@string/comic_tags"
         app:showAsAction="never" />
     <item
+        android:id="@+id/cab_clear_tags"
+        android:title="@string/remove_tags"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/cab_folder_type"
         android:title="@string/folder_type"
         app:showAsAction="never" />

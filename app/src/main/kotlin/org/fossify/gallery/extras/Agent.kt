@@ -105,6 +105,7 @@ object Agent {
                 val matching = FolderMatcher.match(context, only.orEmpty(), { look(context, it, emptySet(), open) }) { state = State(Phase.TAGGING) }
                 return State(Phase.DONE, sorted = matching)
             }
+            lookAgainAtGifs(context)
             val everything = subjects(context, only)
             val targets = if (only == null) everything else everything.filterValues { it.isTarget }
             // a chosen folder is analysed again because something is wrong there, so it gets a closer look
@@ -128,6 +129,14 @@ object Agent {
         }
     }
 
+    /** Earlier versions saw only the first frame. */
+    private fun lookAgainAtGifs(context: Context) {
+        if (context.config.wereGifsSeenWhole) return
+        val dao = Extras.dao(context)
+        dao.allKeys().filter { fileTagOf(it.path) != null }.map { it.ckey }.chunked(500).forEach(dao::forgetLooks)
+        context.config.wereGifsSeenWhole = true
+    }
+
     /** A photo, or a comic with several of its pages to look at. */
     private class Subject(val path: String, val files: List<String>, val isTarget: Boolean, val isLesson: Boolean)
 
@@ -135,13 +144,13 @@ object Agent {
         val folders = only.orEmpty().filter { File(it).isDirectory }
         val chosen = only.orEmpty().toHashSet()
         fun isTarget(path: String) = only == null || path in chosen || folders.any { with(FolderTree) { path.isInside(it) } }
-        val media = Extras.visibleMedia(context) + folders.flatMap { Extras.visibleMedia(context, it) }
+        val media = Extras.visibleMedia(context, withVideos = true) + folders.flatMap { Extras.visibleMedia(context, it, withVideos = true) }
         val photos = (media.map { it.path } + (chosen - folders.toSet())).distinct()
         val comics = Extras.comics(context)
         val keys = Extras.index(context, photos + comics.map { it.path })
         val result = LinkedHashMap<String, Subject>()
         // photos with own tags first, so that stopping early still leaves something to learn from
-        val tagged = Extras.dao(context).allTags().filter { it.source == TAG_FROM_USER }.map { it.ckey }.toHashSet()
+        val tagged = Extras.dao(context).allTags().filter { it.source == TAG_FROM_USER && it.tag !in FILE_TAGS }.map { it.ckey }.toHashSet()
         fun add(path: String, files: List<String>) {
             val key = keys[path] ?: return
             // the same photo can lie in two folders
@@ -210,9 +219,9 @@ object Agent {
         photos.forEach { photo -> unpackFeatures(photo.packed).forEachIndexed { i, x -> mean[i] += x / photos.size } }
 
         val rows = dao.allTags()
-        val own = rows.filter { it.source == TAG_FROM_USER }.groupBy({ it.ckey }, { it.tag }).mapValues { it.value.toSet() }
+        val own = rows.filter { it.source == TAG_FROM_USER && it.tag !in FILE_TAGS }.groupBy({ it.ckey }, { it.tag }).mapValues { it.value.toSet() }
         val refused = dao.rejected().groupBy({ it.tag }, { it.ckey }).mapValues { it.value.toSet() }
-        val main = dao.mainTags().filter { "*" !in refused[it].orEmpty() }
+        val main = dao.mainTags().filter { it !in FILE_TAGS && "*" !in refused[it].orEmpty() }
 
         val learned = ArrayList<String>()
         val waiting = ArrayList<TagCount>()

@@ -17,6 +17,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 const val TAG_FROM_USER = 0
 const val TAG_FROM_AGENT = 1
+/** One of [FILE_TAGS], given by the app itself. */
+const val TAG_FROM_FILE = 2
 
 /** Maps a file on this phone to its content key. Rebuilt whenever a file moves, so nothing else stores paths. */
 @Entity(tableName = "media_keys", indices = [Index("ckey")])
@@ -83,6 +85,8 @@ const val CHANGED_BY_AGENT = 1
 const val DELETED_EVERYWHERE = 2
 const val RENAMED = 3
 const val AGENT_UNDONE = 4
+const val MARKED_BY_APP = 5
+const val CLEARED = 6
 
 data class StoryPhoto(val storyId: String, val name: String, val path: String)
 
@@ -135,7 +139,7 @@ abstract class ExtrasDao {
     @Query("DELETE FROM liked_tags WHERE tag = :tag")
     abstract fun unlikeTag(tag: String)
 
-    @Query("SELECT tag FROM main_tags UNION SELECT DISTINCT tag FROM tags WHERE source = 0")
+    @Query("SELECT tag FROM main_tags UNION SELECT DISTINCT tag FROM tags WHERE source <> 1")
     abstract fun mainTags(): List<String>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
@@ -322,6 +326,41 @@ abstract class ExtrasDao {
         note(changes, reason)
         note(removed.mapValues { -it.value }, reason)
     }
+
+    @Query("SELECT * FROM tags WHERE source <> 2 AND ckey IN (:keys)")
+    abstract fun clearableTags(keys: List<String>): List<TagRow>
+
+    @Query("DELETE FROM tags WHERE source <> 2 AND ckey IN (:keys)")
+    abstract fun deleteClearableTags(keys: List<String>)
+
+    @Query("DELETE FROM agent_before WHERE ckey IN (:keys)")
+    abstract fun forgetAgentBefore(keys: List<String>)
+
+    /** A clean start, not a judgement: unlike a tag taken off one by one, the agent may give these again. */
+    @Transaction
+    open fun clearTags(keys: List<String>) {
+        val parts = keys.chunked(500)
+        note(parts.flatMap(::clearableTags).groupingBy { it.tag }.eachCount().mapValues { -it.value }, CLEARED)
+        parts.forEach {
+            deleteClearableTags(it)
+            // undoing the agent must not bring them back
+            forgetAgentBefore(it)
+        }
+    }
+
+    /** Those taken off by hand stay off. */
+    @Transaction
+    open fun markFiles(tagByKey: Map<String, String>) {
+        val refused = rejected().toHashSet()
+        val present = allTags().mapTo(HashSet()) { it.ckey to it.tag }
+        val fresh = tagByKey.filter { (key, tag) -> (key to tag) !in present && RejectedTag(key, tag) !in refused && RejectedTag("*", tag) !in refused }
+        if (fresh.isEmpty()) return
+        addTags(fresh.map { TagRow(it.key, it.value, TAG_FROM_FILE) })
+        note(fresh.values.groupingBy { it }.eachCount(), MARKED_BY_APP)
+    }
+
+    @Query("DELETE FROM looks WHERE ckey IN (:keys)")
+    abstract fun forgetLooks(keys: List<String>)
 
     @Query("DELETE FROM rejected_tags WHERE tag = :tag AND ckey IN (:keys)")
     abstract fun allow(keys: List<String>, tag: String)

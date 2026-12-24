@@ -67,7 +67,15 @@ class ModelEyes(context: Context) : Eyes {
         }
     }
 
+    private fun lookThrough(path: String): Sight? = framesOf(path, SIDE).map { frame ->
+        paint(frame, 0, 0.5f, 0.5f, 1f)
+        frame.recycle()
+        see()
+    }.takeIf { it.isNotEmpty() }?.let(::together)
+
     override fun look(path: String): Sight? {
+        // a GIF too long for its frames still has the first one
+        if (fileTagOf(path) != null) lookThrough(path)?.let { return it }
         val picture = open(path, SIDE) ?: return null
         val turn = turnOf(path)
         paint(picture, turn, 0.5f, 0.5f, 1f)
@@ -76,6 +84,7 @@ class ModelEyes(context: Context) : Eyes {
     }
 
     override fun lookClosely(path: String): Sight? {
+        if (fileTagOf(path) != null) return look(path)
         val picture = open(path, (SIDE / PART).toInt()) ?: return null
         val turn = turnOf(path)
         paint(picture, turn, 0.5f, 0.5f, 1f)

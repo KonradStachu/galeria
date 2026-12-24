@@ -116,8 +116,9 @@ object Extras {
 
     /** Runs after the gallery has loaded: notices moved files and brings their hearts back. */
     fun refresh(context: Context) {
-        val paths = visibleMedia(context).map { it.path }
+        val paths = visibleMedia(context, withVideos = true).map { it.path }
         val keys = index(context, paths)
+        markFiles(context, keys)
         val dao = dao(context)
         val current = paths.toHashSet()
         dao.allKeys().filter { it.path !in current && !File(it.path).exists() }.forEach { dao.deleteKey(it.path) }
@@ -132,6 +133,9 @@ object Extras {
         val missing = favorites.mapNotNull { keys[it] }.filter { it !in liked }
         dao.putReactions(missing.map { Reaction(it, 1, System.currentTimeMillis()) })
     }
+
+    private fun markFiles(context: Context, keys: Map<String, String>) =
+        dao(context).markFiles(keys.entries.mapNotNull { (path, key) -> fileTagOf(path)?.let { key to it } }.toMap())
 
     private fun keyOf(context: Context, path: String) = index(context, listOf(path))[path]
 
@@ -153,6 +157,23 @@ object Extras {
     @Synchronized
     fun changeTags(context: Context, paths: List<String>, add: Set<String>, remove: Set<String>) =
         dao(context).changeTags(index(context, paths).values.distinct(), add, remove)
+
+    /** [tags] on the files with [keys], and [folderTags] of the chosen folders themselves. */
+    class TagsToClear(val keys: List<String>, val tags: Int, val folderKeys: List<String>, val folderTags: Int)
+
+    /** Everything inside folders counts, with their subfolders and comics, but not what is locked. */
+    fun tagsToClear(context: Context, paths: List<String>): TagsToClear {
+        Folders.types(context)
+        val folders = paths.filter { File(it).isDirectory }
+        val comics = if (folders.isEmpty()) emptyList() else comics(context).map { it.path }.filter { comic -> folders.any { comic.isInside(it) } }
+        val inside = folders.flatMap { visibleMedia(context, it, withVideos = true) }.map { it.path }
+        val keys = index(context, (paths - folders.toSet() + inside + comics).distinct()).values.toSet()
+        // "video" and "gif" from the app would be back at the next start
+        val rows = dao(context).allTags().filter { it.source != TAG_FROM_FILE }.groupBy { it.ckey }
+        val files = rows.filterKeys { it in keys }
+        val own = folders.map { Folders.FOLDER_KEY + it }.filter { it in rows }
+        return TagsToClear(files.keys.toList(), files.values.sumOf { it.size }, own, own.sumOf { rows.getValue(it).size })
+    }
 
     // ---- hearts ----
 

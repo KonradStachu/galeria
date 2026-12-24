@@ -23,11 +23,6 @@
         android:title="@string/shuffle_folder"
         app:showAsAction="never" />
     <item
-        android:id="@+id/menu_share"
-        android:icon="@drawable/ic_share_vector"
-        android:title="@string/share"
-        app:showAsAction="never" />
-    <item
         android:id="@+id/menu_rotate"
         android:icon="@drawable/ic_rotate_right_vector"
         android:title="@string/rotate"

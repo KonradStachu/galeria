@@ -54,6 +54,8 @@ class TagHistoryActivity : ExtrasListActivity() {
             DELETED_EVERYWHERE -> R.string.tag_by_delete
             RENAMED -> R.string.tag_by_rename
             AGENT_UNDONE -> R.string.tag_by_undo
+            CLEARED -> R.string.tag_by_clear
+            MARKED_BY_APP -> R.string.tag_by_app
             else -> R.string.tag_by_hand
         })
         val change = getString(if (row.change > 0) R.string.tag_added_to else R.string.tag_taken_from, kotlin.math.abs(row.change))

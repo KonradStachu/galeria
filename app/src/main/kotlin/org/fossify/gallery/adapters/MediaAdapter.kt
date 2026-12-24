@@ -86,6 +86,7 @@ import androidx.recyclerview.widget.RecyclerView
 import org.fossify.gallery.extras.AddComicActivity
 import org.fossify.gallery.extras.Folders
 import org.fossify.gallery.extras.StoryEditActivity
+import org.fossify.gallery.extras.ClearTagsDialog
 import org.fossify.gallery.extras.TagsDialog
 import org.fossify.gallery.models.Directory
 import org.fossify.gallery.models.ThumbnailFolders
@@ -215,6 +216,7 @@ class MediaAdapter(
             findItem(R.id.cab_create_story).icon = storyIcon
             findItem(R.id.cab_create_story_text).isVisible = isNormal
             findItem(R.id.cab_tags).isVisible = isNormal
+            findItem(R.id.cab_clear_tags).isVisible = isNormal
             findItem(R.id.cab_add_comic).isVisible = isNormal && selectedItems.size > 1
             findItem(R.id.cab_add_to_favorites).isVisible = !isInRecycleBin
             findItem(R.id.cab_move_to).isVisible = !isInRecycleBin
@@ -237,6 +239,7 @@ class MediaAdapter(
             R.id.cab_properties -> showProperties()
             R.id.cab_create_story, R.id.cab_create_story_text -> createStory()
             R.id.cab_tags -> editTags()
+            R.id.cab_clear_tags -> clearTags()
             R.id.cab_add_comic -> addComic()
             R.id.cab_rename -> checkMediaManagementAndRename()
             R.id.cab_edit -> editFile()
@@ -301,6 +304,13 @@ class MediaAdapter(
     private fun addComic() {
         AddComicActivity.start(activity, getSelectedItems().filter { it.isImage() }.map { it.path })
         finishActMode()
+    }
+
+    private fun clearTags() {
+        ClearTagsDialog(activity, getSelectedPaths()) {
+            finishActMode()
+            listener?.refreshItems()
+        }
     }
 
     private fun editTags() {

@@ -148,6 +148,7 @@
     <string name="tag_by_delete">deleted in the tag list</string>
     <string name="tag_by_rename">renamed</string>
     <string name="tag_by_undo">AI tagging undone</string>
+    <string name="tag_by_app">marked by the app from the kind of file</string>
     <string name="tags_here">On these photos</string>
     <string name="tags_others">Other tags</string>
     <string name="agent_bell">Notifications</string>
@@ -168,6 +169,14 @@
     <string name="agent_pick_count">Choose (%d)</string>
     <string name="agent_pick_inside">Open the folder and choose photos</string>
     <string name="shuffle_folder">Shuffle photos in this folder</string>
+    <string name="remove_tags">Remove tags</string>
+    <string name="clear_tags_question">Remove all tags (%1$d) from the chosen files (%2$d)? This cannot be undone.</string>
+    <string name="clear_folder_tags_question">Remove the tags of this folder (%d)? This cannot be undone.</string>
+    <string name="clear_tags_folder_too">Also the tags of the folder itself (%d)</string>
+    <string name="clear_tags_yes">Remove</string>
+    <string name="clear_tags_done">Tags removed</string>
+    <string name="clear_tags_none">There are no tags to remove here</string>
+    <string name="tag_by_clear">tags removed from the chosen files</string>
     <plurals name="story_photos">
         <item quantity="one">%d photo</item>
         <item quantity="other">%d photos</item>

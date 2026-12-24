@@ -26,6 +26,10 @@
         android:title="@string/tags"
         app:showAsAction="always" />
     <item
+        android:id="@+id/cab_clear_tags"
+        android:title="@string/remove_tags"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/cab_rotate"
         android:icon="@drawable/ic_rotate_right_vector"
         android:title="@string/rotate"

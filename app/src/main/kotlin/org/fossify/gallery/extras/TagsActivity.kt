@@ -230,7 +230,8 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
 
     private fun marked(paths: List<String>, own: Map<String, Set<String>>, hearts: Set<String>): Set<String> {
         val tags = paths.flatMapTo(HashSet()) { own[it].orEmpty() }
-        if (tags.isEmpty()) tags.add(NO_TAGS)
+        // a film marked by the app still waits for real tags
+        if (tags.all { it in FILE_TAGS }) tags.add(NO_TAGS)
         if (paths.any(hearts::contains)) tags.add(HEARTS)
         return tags
     }
