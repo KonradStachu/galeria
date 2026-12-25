@@ -111,6 +111,17 @@ const val RENAMED = 3
 const val AGENT_UNDONE = 4
 const val MARKED_BY_APP = 5
 const val CLEARED = 6
+const val ACCEPTED = 7
+
+/** All that was accepted before the history began to remember it. */
+const val ACCEPTED_BEFORE = 8
+
+/**
+ * The photos of one decision of the owner in the history, with the [source] the tag had on them before, so that it can be changed.
+ * [ckey] "*" says that a deleted tag was an official one.
+ */
+@Entity(tableName = "tag_log_photos", primaryKeys = ["logId", "ckey"])
+data class LogPhoto(val logId: Long, val ckey: String, val source: Int)
 
 data class StoryPhoto(val storyId: String, val name: String, val ckey: String, val path: String)
 
@@ -193,7 +204,13 @@ abstract class ExtrasDao {
     /** A banned word is only kept from the photos: tags made of it still need it, so there it stays. */
     @Transaction
     open fun removeTag(tag: String, reason: Int = DELETED_EVERYWHERE) {
-        note(mapOf(tag to -rowsWithTag(tag).size), reason)
+        val rows = rowsWithTag(tag)
+        if (reason == DELETED_EVERYWHERE) {
+            val official = if (tag in mainTags()) listOf(TagRow("*", tag, TAG_FROM_USER)) else emptyList()
+            if (rows.isNotEmpty()) noteDecision(tag, -rows.size, reason, rows + official)
+        } else {
+            note(mapOf(tag to -rows.size), reason)
+        }
         deleteTagEverywhere(tag)
         unlikeTag(tag)
         removeMainTag(tag)
@@ -358,9 +375,15 @@ abstract class ExtrasDao {
 
     /** The agent was right about [tag] on the photos with [keys], so these are examples from now on. */
     @Transaction
-    open fun acceptGuesses(tag: String, keys: List<String>) = keys.chunked(500).forEach { some ->
-        approveGuesses(tag, some)
-        putAccepted(some.map { AcceptedTag(it, tag) })
+    open fun acceptGuesses(tag: String, keys: List<String>) {
+        val wanted = keys.toHashSet()
+        val guesses = rowsWithTag(tag).filter { it.source == TAG_FROM_AGENT && it.ckey in wanted }
+        if (guesses.isEmpty()) return
+        noteDecision(tag, guesses.size, ACCEPTED, guesses)
+        guesses.map { it.ckey }.chunked(500).forEach { some ->
+            approveGuesses(tag, some)
+            putAccepted(some.map { AcceptedTag(it, tag) })
+        }
     }
 
     /** From now on one of the owner's tags. With [onPhotos] also the photos the agent gave it to are right. */
@@ -427,7 +450,72 @@ abstract class ExtrasDao {
     abstract fun tagLog(tag: String): List<TagChange>
 
     @Query("DELETE FROM tag_log WHERE id <= (SELECT MAX(id) FROM tag_log) - 5000")
-    abstract fun trimLog()
+    abstract fun trimLogRows(): Int
+
+    @Query("DELETE FROM tag_log_photos WHERE logId NOT IN (SELECT id FROM tag_log)")
+    abstract fun trimLogPhotos()
+
+    @Insert
+    abstract fun putLogRow(row: TagChange): Long
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    abstract fun putLogPhotos(rows: List<LogPhoto>)
+
+    @Query("SELECT * FROM tag_log WHERE id = :id")
+    abstract fun decision(id: Long): TagChange?
+
+    @Query("SELECT * FROM tag_log_photos WHERE logId = :id")
+    abstract fun decisionPhotos(id: Long): List<LogPhoto>
+
+    @Query("SELECT DISTINCT logId FROM tag_log_photos")
+    abstract fun changeable(): List<Long>
+
+    @Query("DELETE FROM tag_log WHERE id = :id")
+    abstract fun forgetDecision(id: Long)
+
+    @Query("UPDATE tags SET source = 1 WHERE tag = :tag AND source = 0 AND ckey IN (:keys)")
+    abstract fun returnToAgent(tag: String, keys: List<String>)
+
+    private fun trimLog() {
+        if (trimLogRows() > 0) trimLogPhotos()
+    }
+
+    /** A decision of the owner about [tag], with the rows as they were before it. */
+    private fun noteDecision(tag: String, change: Int, reason: Int, before: List<TagRow>) {
+        val id = putLogRow(TagChange(System.currentTimeMillis(), tag, change, reason))
+        putLogPhotos(before.map { LogPhoto(id, it.ckey, it.source) })
+        trimLog()
+    }
+
+    /** As if it had never been made. Photos decided about once more since then stay as they are. */
+    @Transaction
+    open fun undoDecision(id: Long) {
+        val row = decision(id) ?: return
+        val tag = row.tag
+        val photos = decisionPhotos(id)
+        val now = rowsWithTag(tag).associate { it.ckey to it.source }
+        if (row.reason == ACCEPTED || row.reason == ACCEPTED_BEFORE) {
+            val inBulk = accepted().filter { it.tag == tag }.mapTo(HashSet()) { it.ckey }
+            photos.map { it.ckey }.filter { now[it] == TAG_FROM_USER && it in inBulk }.chunked(500).forEach {
+                returnToAgent(tag, it)
+                forgetAccepted(it, tag)
+            }
+            // without photos of its own it would no longer be official
+            addMainTags(listOf(MainTag(tag)))
+        } else if (row.change > 0) {
+            photos.map { it.ckey }.filter { now[it] == TAG_FROM_USER }.chunked(500).forEach { deleteTagFrom(it, tag) }
+        } else {
+            val back = photos.filter { it.ckey != "*" && it.ckey !in now }
+            addTags(back.map { TagRow(it.ckey, tag, it.source) })
+            back.map { it.ckey }.chunked(500).forEach { allow(it, tag) }
+            if (row.reason == DELETED_EVERYWHERE) {
+                allow(listOf("*"), tag)
+                if (photos.any { it.ckey == "*" }) addMainTags(listOf(MainTag(tag)))
+            }
+        }
+        forgetDecision(id)
+        trimLogPhotos()
+    }
 
     /** Changes by tag, zeros are left out. */
     open fun note(changes: Map<String, Int>, reason: Int) {
@@ -500,8 +588,15 @@ abstract class ExtrasDao {
 
     @Transaction
     open fun changeTags(keys: List<String>, add: Set<String>, remove: Set<String>) {
-        note(add.associateWith { tag -> keys.size - keys.chunked(500).sumOf { keysWithTag(it, tag).size } }, CHANGED_BY_HAND)
-        note(remove.associateWith { tag -> -keys.chunked(500).sumOf { keysWithTag(it, tag).size } }, CHANGED_BY_HAND)
+        val wanted = keys.toHashSet()
+        add.forEach { tag ->
+            val fresh = wanted - rowsWithTag(tag).mapTo(HashSet()) { it.ckey }
+            if (fresh.isNotEmpty()) noteDecision(tag, fresh.size, CHANGED_BY_HAND, fresh.map { TagRow(it, tag, TAG_FROM_USER) })
+        }
+        remove.forEach { tag ->
+            val gone = rowsWithTag(tag).filter { it.ckey in wanted }
+            if (gone.isNotEmpty()) noteDecision(tag, -gone.size, CHANGED_BY_HAND, gone)
+        }
         keys.chunked(500).forEach { change(it, add, remove) }
     }
 
@@ -565,8 +660,8 @@ abstract class ExtrasDao {
 @Database(
     entities = [MediaKey::class, TagRow::class, Story::class, StoryItem::class, Reaction::class, ViewStat::class,
         FolderType::class, PhotoOrder::class, LikedTag::class, MainTag::class,
-        Look::class, RejectedTag::class, AgentBefore::class, Placed::class, TagChange::class, ConfirmedTag::class, Reviewed::class, RecipePart::class, AcceptedTag::class, FolderBan::class],
-    version = 11,
+        Look::class, RejectedTag::class, AgentBefore::class, Placed::class, TagChange::class, ConfirmedTag::class, Reviewed::class, RecipePart::class, AcceptedTag::class, FolderBan::class, LogPhoto::class],
+    version = 12,
     exportSchema = false
 )
 abstract class ExtrasDatabase : RoomDatabase() {
@@ -578,7 +673,7 @@ abstract class ExtrasDatabase : RoomDatabase() {
 
         fun get(context: Context): ExtrasDatabase = db ?: synchronized(this) {
             db ?: Room.databaseBuilder(context.applicationContext, ExtrasDatabase::class.java, "extras.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
                 .build().also { db = it }
         }
 
@@ -607,6 +702,15 @@ abstract class ExtrasDatabase : RoomDatabase() {
         private val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE IF NOT EXISTS `placed` (`ckey` TEXT NOT NULL, PRIMARY KEY(`ckey`))")
+            }
+        }
+
+        private val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `tag_log_photos` (`logId` INTEGER NOT NULL, `ckey` TEXT NOT NULL, `source` INTEGER NOT NULL, PRIMARY KEY(`logId`, `ckey`))")
+                // what has been accepted so far can be changed as well
+                db.execSQL("INSERT INTO tag_log (time, tag, `change`, reason) SELECT ${System.currentTimeMillis()}, tag, COUNT(*), $ACCEPTED_BEFORE FROM accepted_tags GROUP BY tag")
+                db.execSQL("INSERT INTO tag_log_photos (logId, ckey, source) SELECT l.id, a.ckey, 1 FROM accepted_tags a JOIN tag_log l ON l.tag = a.tag AND l.reason = $ACCEPTED_BEFORE")
             }
         }
 

@@ -1051,6 +1051,93 @@ class ScreensTest {
     }
 
     @Test
+    fun aDecisionAboutATagCanBeChanged() {
+        val photos = listOf("Ninja/dach.png", "Samuraje/zbroja 1.png", "Samuraje/zbroja 2.png").map(::path)
+        val keys = background { Extras.index(app, photos) }.let { index -> photos.map(index::getValue) }
+        fun sources() = background { Extras.dao(app).rowsWithTag("ninja") }.associate { photos[keys.indexOf(it.ckey)].substringAfterLast('/') to it.source }
+        background {
+            Extras.dao(app).acceptTag("ninja", false)
+            Extras.dao(app).putTags(keys.map { TagRow(it, "ninja", TAG_FROM_AGENT) })
+            // by mistake, one of them should have lost it
+            Extras.dao(app).acceptGuesses("ninja", keys)
+        }
+        val history = open(TagHistoryActivity::class.java)
+        settle(800)
+        val rows = history.findViewById<RecyclerView>(R.id.extras_list)
+        val first = rows.getChildAt(0) as TextView
+        assertTrue(first.text.toString(), first.text.startsWith("ninja: zaakceptowany, zdjęć: 3") && first.text.endsWith("Zmień decyzję"))
+        shoot(history, "tag_history_change")
+        fun openDecision(): TagPhotosActivity {
+            rows.getChildAt(0).performClick()
+            return open(TagPhotosActivity::class.java, shadowOf(history).nextStartedActivity).also { settle(800) }
+        }
+        fun tap(screen: Activity, name: String) = screen.findViewById<RecyclerView>(R.id.extras_list).let { grid ->
+            grid.getChildAt((0 until grid.childCount).first { grid.getChildAt(it).contentDescription == name }).performClick()
+            settle(300)
+        }
+        val screen = openDecision()
+        val save = screen.findViewById<TextView>(R.id.tag_accept_rest)
+        val undo = screen.findViewById<TextView>(R.id.extras_button)
+        assertTrue(!save.isShown && undo.isShown)
+        tap(screen, "zbroja 1.png")
+        assertEquals("Zapisz zmiany (1)", save.text.toString())
+        assertTrue(save.isShown && !undo.isShown)
+        shoot(screen, "tag_decision")
+        save.performClick()
+        settle(800)
+        assertTrue(screen.isFinishing)
+        assertEquals(mapOf("dach.png" to TAG_FROM_USER, "zbroja 2.png" to TAG_FROM_USER), sources())
+        assertTrue("a lesson, too", background { Extras.dao(app).rejected() }.any { it.ckey == keys[1] && it.tag == "ninja" })
+
+        // the correction is the newest decision, taken back as a whole
+        shadowOf(history).clearNextStartedActivities()
+        background {
+            val dao = Extras.dao(app)
+            val (correction, acceptance) = dao.tagLog("ninja")
+            assertEquals(-1 to 3, correction.change to acceptance.change)
+            dao.undoDecision(correction.id)
+        }
+        assertEquals(3, sources().size)
+        assertTrue(background { Extras.dao(app).rejected() }.none { it.tag == "ninja" })
+        background { Extras.dao(app).undoDecision(Extras.dao(app).tagLog("ninja").single().id) }
+        assertEquals("waiting to be accepted again", setOf(TAG_FROM_AGENT), sources().values.toSet())
+        background {
+            val dao = Extras.dao(app)
+            assertTrue(dao.accepted().isEmpty() && dao.tagLog("ninja").isEmpty() && dao.changeable().isEmpty())
+            assertTrue("ninja" in dao.mainTags())
+            // a ban by mistake
+            Extras.removeTag(app, "ninja")
+            assertTrue(dao.rowsWithTag("ninja").isEmpty() && "ninja" in dao.bannedTags())
+            dao.undoDecision(dao.tagLog("ninja").first().id)
+            assertTrue("ninja" in dao.mainTags() && dao.bannedTags().isEmpty())
+        }
+        assertEquals(3, sources().size)
+    }
+
+    @Test
+    fun whatWasAcceptedBeforeTheUpdateCanBeChanged() {
+        background {
+            val dao = Extras.dao(app)
+            dao.putTags(listOf(TagRow("a", "elf", TAG_FROM_USER), TagRow("b", "elf", TAG_FROM_USER), TagRow("b", "orc", TAG_FROM_USER)))
+            dao.putAccepted(listOf(AcceptedTag("a", "elf"), AcceptedTag("b", "elf"), AcceptedTag("b", "orc")))
+        }
+        ExtrasDatabase.closeForTests()
+        val file = app.getDatabasePath("extras.db")
+        android.database.sqlite.SQLiteDatabase.openDatabase(file.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
+            it.execSQL("DROP TABLE tag_log_photos")
+            it.version = 11
+        }
+        background {
+            val dao = Extras.dao(app)
+            val rows = dao.tagLog("").associateBy { it.tag }
+            assertEquals(setOf("elf" to 2, "orc" to 1), rows.values.map { it.tag to it.change }.toSet())
+            assertEquals(setOf("a", "b"), dao.decisionPhotos(rows.getValue("elf").id).map { it.ckey }.toSet())
+            dao.undoDecision(rows.getValue("orc").id)
+            assertEquals(TAG_FROM_AGENT, dao.rowsWithTag("orc").single().source)
+        }
+    }
+
+    @Test
     fun tagsOfTheAgentWaitInTheirOwnTab() {
         val photos = listOf("Ninja/dach.png", "Samuraje/zbroja 1.png", "Samuraje/zbroja 2.png").map(::path)
         fun sources(path: String) = background { Extras.tagsOf(app, listOf(path)).values.flatten() }.associate { it.tag to it.source }
@@ -1718,6 +1805,7 @@ class ScreensTest {
             it.execSQL("DROP TABLE recipes")
             it.execSQL("DROP TABLE accepted_tags")
             it.execSQL("DROP TABLE folder_bans")
+            it.execSQL("DROP TABLE tag_log_photos")
             it.version = 6
         }
         assertEquals(listOf("samurai"), background { Extras.tagsOf(app, listOf(path("Ninja/dach.png"))) }.values.flatten().map { it.tag })
@@ -1729,6 +1817,7 @@ class ScreensTest {
             it.execSQL("DROP TABLE recipes")
             it.execSQL("DROP TABLE accepted_tags")
             it.execSQL("DROP TABLE folder_bans")
+            it.execSQL("DROP TABLE tag_log_photos")
             it.execSQL("CREATE TABLE `recipes` (`tag` TEXT NOT NULL, `part` TEXT NOT NULL, `kind` INTEGER NOT NULL, PRIMARY KEY(`tag`, `part`))")
             it.execSQL("INSERT INTO recipes VALUES ('samurai', 'katana', 1), ('samurai', 'naginata', 1), ('samurai', 'knight', 2)")
             it.version = 9
@@ -2127,7 +2216,7 @@ class ScreensTest {
         ExtrasDatabase.closeForTests()
         val file = app.getDatabasePath("extras.db").path
         android.database.sqlite.SQLiteDatabase.openDatabase(file, null, 0).use { db ->
-            listOf("folder_types", "photo_order", "liked_tags", "main_tags", "looks", "rejected_tags", "agent_before", "placed", "tag_log", "confirmed_tags", "reviewed", "recipes", "accepted_tags", "folder_bans").forEach { db.execSQL("DROP TABLE $it") }
+            listOf("folder_types", "photo_order", "liked_tags", "main_tags", "looks", "rejected_tags", "agent_before", "placed", "tag_log", "confirmed_tags", "reviewed", "recipes", "accepted_tags", "folder_bans", "tag_log_photos").forEach { db.execSQL("DROP TABLE $it") }
             db.version = 1
         }
         background {

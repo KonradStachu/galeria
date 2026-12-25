@@ -15,6 +15,7 @@ import androidx.appcompat.content.res.AppCompatResources
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.button.MaterialButton
+import org.fossify.commons.dialogs.ConfirmationDialog
 import org.fossify.commons.extensions.adjustAlpha
 import org.fossify.commons.extensions.beGone
 import org.fossify.commons.extensions.beVisible
@@ -29,6 +30,8 @@ import java.io.File
 /**
  * Every photo with one tag, or only those where the agent gave it and nobody has decided yet. Photos where it does not fit are
  * tapped, then the rest can be accepted at once. Both answers teach the agent.
+ *
+ * Opened from the history it shows the photos of one decision. There the red ones are without the tag, and tapping changes that.
  */
 class TagPhotosActivity : ExtrasListActivity() {
     private class Item(val path: String, val cover: String?, val key: String, var isWaiting: Boolean)
@@ -40,6 +43,11 @@ class TagPhotosActivity : ExtrasListActivity() {
     private val wrong = LinkedHashSet<String>()
     private val isAccepting by lazy { intent.getBooleanExtra(ONLY_WAITING, false) }
     private var isOfficial = false
+    private val decision by lazy { intent.getLongExtra(DECISION, 0) }
+
+    // photos of the decision that have no tag now
+    private var without = emptySet<String>()
+    private val changed get() = items.filter { (it.path in wrong) != (it.path in without) }
     private lateinit var acceptRest: MaterialButton
     private lateinit var accept: MenuItem
 
@@ -48,7 +56,7 @@ class TagPhotosActivity : ExtrasListActivity() {
         binding.extrasToolbar.title = tag
         val margin = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.activity_margin)
         binding.extrasHeader.addView(MyTextView(this).apply {
-            setText(R.string.tag_photos_help)
+            setText(if (decision != 0L) R.string.tag_decision_help else R.string.tag_photos_help)
             alpha = 0.7f
             setPadding(margin, 0, margin, margin / 2)
         })
@@ -60,17 +68,26 @@ class TagPhotosActivity : ExtrasListActivity() {
             }
         }
         accept.isVisible = false
-        action(R.id.tag_ban, R.string.tag_ban, org.fossify.commons.R.drawable.ic_minus_vector) { banTag(tag, items.size) { finish() } }
+        action(R.id.tag_ban, R.string.tag_ban, org.fossify.commons.R.drawable.ic_minus_vector) { banTag(tag, items.size) { finish() } }.isVisible = decision == 0L
+        if (decision != 0L) listOf(R.string.tag_decision_none to true, R.string.tag_decision_all to false).forEach { (name, isRed) ->
+            binding.extrasToolbar.menu.add(name).setOnMenuItemClickListener {
+                wrong.clear()
+                if (isRed) items.mapTo(wrong) { it.path }
+                binding.extrasList.adapter?.notifyDataSetChanged()
+                showState()
+                true
+            }
+        }
         binding.extrasList.layoutManager = GridLayoutManager(this, 3)
         binding.extrasList.adapter = Adapter()
-        binding.extrasButton.setOnClickListener { takeOff() }
+        binding.extrasButton.setOnClickListener { if (decision != 0L) askToUndo() else takeOff() }
         acceptRest = MaterialButton(this).apply {
             id = R.id.tag_accept_rest
             backgroundTintList = ColorStateList.valueOf(DARK_GREEN)
             setTextColor(0xFFFFFFFF.toInt())
             minHeight = margin * 3
             beGone()
-            setOnClickListener { acceptTheRest() }
+            setOnClickListener { if (decision != 0L) saveChanges() else acceptTheRest() }
         }
         binding.extrasHolder.addView(acceptRest, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             setMargins(margin, 0, margin, margin / 2)
@@ -85,16 +102,21 @@ class TagPhotosActivity : ExtrasListActivity() {
             val comics = Extras.comics(this).associate { it.path to it.pages.first().path }
             val paths = Extras.visibleMedia(this, withVideos = true).map { it.path } + comics.keys
             val index = Extras.index(this, paths)
-            val found = paths.filter { index[it] in sources }
+            val decided = if (decision != 0L) dao.decisionPhotos(decision).mapTo(HashSet()) { it.ckey } else null
+            val found = paths.filter { if (decided != null) index[it] in decided else index[it] in sources }
             // photos of a story next to each other
             val here = found.toHashSet()
             Folders.gather(found, Folders.storyGroups(this).map { it.within(here) }).map { path ->
                 val key = index.getValue(path)
-                Item(path, comics[path] ?: path, key, sources[key] == TAG_FROM_AGENT)
-            } to (tag in dao.mainTags())
+                Item(path, comics[path] ?: path, key, decision == 0L && sources[key] == TAG_FROM_AGENT)
+            }.also { list -> if (decision != 0L) without = list.filter { it.key !in sources }.mapTo(HashSet()) { it.path } } to (tag in dao.mainTags())
         }) { (found, isMain) ->
             items = ArrayList(found)
-            accept.isVisible = true
+            accept.isVisible = decision == 0L
+            if (decision != 0L) {
+                wrong.clear()
+                wrong.addAll(without)
+            }
             isOfficial = isMain
             if (isMain) showDecided()
             binding.extrasList.adapter?.notifyDataSetChanged()
@@ -127,6 +149,15 @@ class TagPhotosActivity : ExtrasListActivity() {
     private fun showState() {
         binding.extrasHeader.beVisibleIf(items.isNotEmpty())
         binding.extrasPlaceholder.beVisibleIf(items.isEmpty())
+        if (decision != 0L) {
+            // either the whole of it or single photos
+            val count = changed.distinctBy { it.key }.size
+            binding.extrasButton.beVisibleIf(count == 0)
+            binding.extrasButton.setText(R.string.tag_decision_undo)
+            acceptRest.beVisibleIf(count > 0)
+            acceptRest.text = getString(R.string.tag_decision_save, count)
+            return
+        }
         binding.extrasButton.beVisibleIf(wrong.isNotEmpty())
         binding.extrasButton.text = getString(R.string.tag_take_off, wrong.size)
         val left = items.count { it.isWaiting && it.path !in wrong }
@@ -154,7 +185,42 @@ class TagPhotosActivity : ExtrasListActivity() {
         }
     }
 
+    private fun saveChanges() {
+        val (off, on) = changed.partition { it.path in wrong }
+        acceptRest.isEnabled = false
+        load({
+            val dao = Extras.dao(this)
+            if (off.isNotEmpty()) dao.changeTags(off.map { it.key }.distinct(), emptySet(), setOf(tag))
+            if (on.isNotEmpty()) dao.changeTags(on.map { it.key }.distinct(), setOf(tag), emptySet())
+        }) {
+            toast(R.string.tag_decision_saved)
+            finish()
+        }
+    }
+
+    private fun askToUndo() {
+        val question = if (intent.getBooleanExtra(WAS_ACCEPTED, false)) R.string.tag_decision_undo_accepted else R.string.tag_decision_undo_question
+        ConfirmationDialog(this, getString(question, tag), positive = R.string.tag_decision_undo) {
+            load({ Extras.dao(this).undoDecision(decision) }) {
+                toast(R.string.tag_decision_undone)
+                finish()
+            }
+        }
+    }
+
     private fun toggle(path: String) {
+        if (decision != 0L) {
+            // copies of a photo share their tags
+            val key = items.first { it.path == path }.key
+            val isOff = path !in wrong
+            items.forEachIndexed { i, item ->
+                if (item.key != key) return@forEachIndexed
+                if (isOff) wrong.add(item.path) else wrong.remove(item.path)
+                binding.extrasList.adapter?.notifyItemChanged(i, Unit)
+            }
+            showState()
+            return
+        }
         if (!wrong.remove(path)) wrong.add(path)
         binding.extrasList.adapter?.notifyItemChanged(items.indexOfFirst { it.path == path }, Unit)
         showState()
@@ -226,9 +292,16 @@ class TagPhotosActivity : ExtrasListActivity() {
     companion object {
         private const val TAG = "tag"
         private const val ONLY_WAITING = "only_waiting"
+        private const val DECISION = "decision"
+        private const val WAS_ACCEPTED = "was_accepted"
         private const val DARK_GREEN = 0xFF2E7D32.toInt()
         private const val GREEN = 0xFF66BB6A.toInt()
         private const val DARK_RED = 0xFF8E2323.toInt()
+
+        fun startDecision(context: Context, row: TagChange) = context.startActivity(
+            Intent(context, TagPhotosActivity::class.java).putExtra(TAG, row.tag).putExtra(DECISION, row.id)
+                .putExtra(WAS_ACCEPTED, row.reason == ACCEPTED || row.reason == ACCEPTED_BEFORE)
+        )
 
         fun start(context: Context, tag: String, onlyWaiting: Boolean = false) =
             context.startActivity(Intent(context, TagPhotosActivity::class.java).putExtra(TAG, tag).putExtra(ONLY_WAITING, onlyWaiting))
