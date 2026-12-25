@@ -4,10 +4,14 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.view.ViewGroup
+import androidx.core.text.bold
+import androidx.core.text.buildSpannedString
+import androidx.core.text.color
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import org.fossify.commons.dialogs.ConfirmationDialog
 import org.fossify.commons.extensions.beGone
+import org.fossify.commons.extensions.beInvisibleIf
 import org.fossify.commons.extensions.beVisible
 import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.formatSize
@@ -25,11 +29,19 @@ import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extensions.handleMediaManagementPrompt
 import java.io.File
 
-/** Lists identical files and removes the extra copies after a confirmation. One copy always stays. */
+/**
+ * Lists identical files and removes the extra copies after a confirmation. One copy always stays. The copy that a story shows is
+ * marked and cannot be removed here, only after it is taken out of the story.
+ */
 class DuplicatesActivity : ExtrasListActivity() {
     private var groups = emptyList<List<File>>()
     private var rows = emptyList<Any>()
     private val checked = HashSet<String>()
+
+    // path to the story that shows it
+    private var inStory = emptyMap<String, Folders.StoryGroup>()
+    private var isEditingStory = false
+    private var scanned = emptyList<String>()
     private val filesAdapter = FilesAdapter()
 
     @Volatile
@@ -47,6 +59,14 @@ class DuplicatesActivity : ExtrasListActivity() {
         })
         binding.extrasButton.setOnClickListener { askToDelete() }
         scan()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (isEditingStory) {
+            isEditingStory = false
+            scan()
+        }
     }
 
     override fun onDestroy() {
@@ -69,17 +89,39 @@ class DuplicatesActivity : ExtrasListActivity() {
                     shown = time
                     runOnUiThread { binding.extrasPlaceholder.text = getString(R.string.duplicates_scanning, done, total) }
                 }
-            }
-        }) { found ->
+            }.let { Triple(paths, it, storyCopies(paths, it)) }
+        }) { (paths, found, kept) ->
+            scanned = paths
             groups = found
+            inStory = kept
             checked.clear()
-            found.forEach { group -> group.drop(1).forEach { checked.add(it.path) } }
+            found.forEach { group ->
+                // without a story the oldest one stays
+                val stays = group.filter { it.path in kept }.ifEmpty { group.take(1) }
+                (group - stays.toSet()).forEach { checked.add(it.path) }
+            }
             rows = found.flatMap { listOf<Any>(it) + it }
             filesAdapter.notifyDataSetChanged()
             binding.extrasPlaceholder.setText(R.string.duplicates_none)
             binding.extrasPlaceholder.beVisibleIf(found.isEmpty())
             binding.extrasHeader.beVisibleIf(found.isNotEmpty())
             updateButton()
+        }
+    }
+
+    /** The copies that stories show, chosen the same way as in the gallery. */
+    private fun storyCopies(paths: List<String>, found: List<List<File>>): Map<String, Folders.StoryGroup> {
+        val copies = found.flatten().mapTo(HashSet()) { it.path }
+        if (copies.isEmpty()) return emptyMap()
+        Extras.index(this, copies.toList())
+        val here = paths.toHashSet()
+        return Folders.storyGroups(this).flatMap { story -> story.within(here).filter { it in copies }.map { it to story } }.toMap()
+    }
+
+    private fun askToEdit(story: Folders.StoryGroup) {
+        ConfirmationDialog(this, getString(R.string.duplicates_edit_story), positive = R.string.edit_story) {
+            isEditingStory = true
+            StoryEditActivity.startEditing(this, story.id)
         }
     }
 
@@ -90,6 +132,7 @@ class DuplicatesActivity : ExtrasListActivity() {
     }
 
     private fun toggle(file: File) {
+        inStory[file.path]?.let { return askToEdit(it) }
         val group = groups.first { it.contains(file) }
         if (file.path !in checked && group.count { it.path !in checked } == 1) {
             toast(R.string.duplicates_keep_one)
@@ -112,9 +155,10 @@ class DuplicatesActivity : ExtrasListActivity() {
         binding.extrasButton.isEnabled = false
         load({
             // things may have changed since the scan: the copy that stays must exist and still be identical
+            val kept = storyCopies(scanned, groups).keys + inStory.keys
             groups.flatMap { group ->
                 val keep = group.filter { it.path !in checked }.firstNotNullOfOrNull { fullHash(it) }
-                if (keep == null) emptyList() else group.filter { it.path in checked && fullHash(it) == keep }
+                if (keep == null) emptyList() else group.filter { it.path in checked && it.path !in kept && fullHash(it) == keep }
             }.map { FileDirItem(it.path, it.name, false, 0, it.length(), it.lastModified()) }
         }) { items ->
             removePhotos(ArrayList(items), toBin) { success ->
@@ -146,7 +190,15 @@ class DuplicatesActivity : ExtrasListActivity() {
             if (holder is FileHolder && row is File) {
                 with(holder.views) {
                     duplicatePhoto.showPhoto(row.path)
-                    duplicatePath.text = humanizePath(row.path)
+                    val isInStory = row.path in inStory
+                    duplicatePath.text = buildSpannedString {
+                        append(humanizePath(row.path))
+                        if (isInStory) bold { color(StoryFrames.STORY_COLOR) { append("\n" + getString(R.string.duplicates_in_story)) } }
+                    }
+                    val frame = if (isInStory) (3 * resources.displayMetrics.density).toInt() else 0
+                    duplicatePhoto.setPadding(frame, frame, frame, frame)
+                    if (isInStory) duplicatePhoto.setBackgroundColor(StoryFrames.STORY_COLOR) else duplicatePhoto.setBackgroundResource(R.drawable.placeholder_square)
+                    duplicateCheck.beInvisibleIf(isInStory)
                     duplicatePath.setTextColor(getProperTextColor())
                     duplicateCheck.setColors(getProperTextColor(), getProperPrimaryColor(), getProperBackgroundColor())
                     duplicateCheck.isChecked = row.path in checked

@@ -37,12 +37,14 @@
     <string name="duplicates_scanning">Comparing files: %1$d of %2$d</string>
     <string name="duplicates_preparing">Looking for photos…</string>
     <string name="duplicates_none">No duplicates here</string>
-    <string name="duplicates_hint">Only identical files are listed. Checked copies will be removed, the oldest one stays.</string>
+    <string name="duplicates_hint">Only identical files are listed. Checked copies will be deleted, the oldest one stays. A photo with a violet frame is in a story and cannot be deleted here.</string>
     <string name="duplicates_delete">Remove %1$d copies (%2$s)</string>
     <string name="duplicates_confirm_bin">Move %1$d copies to the recycle bin? One copy of each file stays.</string>
     <string name="duplicates_confirm_forever">Delete %1$d copies for good? The recycle bin is turned off, so this cannot be undone. One copy of each file stays.</string>
     <string name="duplicates_keep_one">One copy has to stay</string>
     <string name="duplicates_removed">Removed %d copies</string>
+    <string name="duplicates_in_story">In a story, stays</string>
+    <string name="duplicates_edit_story">This photo is in a story, so it cannot be deleted here. Take it out of the story first.</string>
     <string name="duplicates_group">%1$d identical, %2$s each</string>
     <string name="arrange_folders">Arrange subfolders</string>
     <string name="nothing_to_shuffle">No photos to show here</string>

@@ -2278,6 +2278,49 @@ class ScreensTest {
     }
 
     @Test
+    fun aDuplicateFromAStoryCannotBeDeleted() {
+        // three copies of one photo, and the story lies where the newest of them is
+        val original = File(path("Ninja/cien.png"))
+        val inStory = File(path("Historia/cien.png")).also { original.copyTo(it) }
+        inStory.setLastModified(original.lastModified() + 500_000)
+        picture("DCIM/Historia/dalej.png", 71, 60, 60)
+        picture("DCIM/Historia/koniec.png", 72, 60, 60)
+        val pages = listOf("Historia/cien.png", "Historia/dalej.png", "Historia/koniec.png").map(::path)
+        background {
+            fillGalleryCache()
+            Extras.saveStory(app, null, "", Extras.index(app, pages).let { index -> pages.map(index::getValue) })
+        }
+        val screen = open(DuplicatesActivity::class.java, Intent(app, DuplicatesActivity::class.java).putExtra(SCOPE_FOLDER, dcim.path))
+        settle(1500)
+        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
+        fun rows() = (0 until list.childCount).map { list.getChildAt(it) }.filter { it.id == R.id.duplicate_holder }
+        fun isStory(row: View) = "W historii" in row.findViewById<TextView>(R.id.duplicate_path).text
+        shoot(screen, "duplicates_story")
+        assertEquals(3, rows().size)
+        val marked = rows().single(::isStory)
+        assertTrue(marked.findViewById<TextView>(R.id.duplicate_path).text.toString(), "Historia/cien.png" in marked.findViewById<TextView>(R.id.duplicate_path).text)
+        assertTrue(!marked.findViewById<View>(R.id.duplicate_check).isShown)
+        assertTrue("the other two may go", rows().filterNot(::isStory).all { it.findViewById<android.widget.CompoundButton>(R.id.duplicate_check).isChecked })
+        assertTrue(screen.findViewById<TextView>(R.id.extras_button).text.startsWith("Usuń kopie: 2"))
+
+        marked.performClick()
+        settle(300)
+        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+        dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+        settle(500)
+        assertEquals("leads to the story instead", StoryEditActivity::class.java.name, shadowOf(screen).nextStartedActivity.component!!.className)
+        // without the other copies the story is still whole
+        background {
+            original.delete()
+            File(path("Samuraje/kopia.png")).delete()
+            fillGalleryCache()
+            val media = Extras.visibleMedia(app)
+            assertEquals(pages, Extras.stories(app, media, Extras.index(app, media.map { it.path })).single().paths)
+        }
+        assertTrue("still not chosen", screen.findViewById<TextView>(R.id.extras_button).text.startsWith("Usuń kopie: 2"))
+    }
+
+    @Test
     fun duplicatesAreListedAndOneStays() {
         val screen = open(DuplicatesActivity::class.java)
         val list = screen.findViewById<RecyclerView>(R.id.extras_list)

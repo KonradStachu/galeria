@@ -59,7 +59,7 @@ class StoryFrames(private val context: Context) : RecyclerView.ItemDecoration() 
         }
     }
 
-    private companion object {
+    companion object {
         const val STORY_COLOR = 0xFF9B4DFF.toInt()
     }
 }

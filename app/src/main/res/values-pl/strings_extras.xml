@@ -37,12 +37,14 @@
     <string name="duplicates_scanning">Porównuję pliki: %1$d z %2$d</string>
     <string name="duplicates_preparing">Szukam zdjęć…</string>
     <string name="duplicates_none">Nie ma tu duplikatów</string>
-    <string name="duplicates_hint">Na liście są tylko identyczne pliki. Zaznaczone kopie zostaną usunięte, najstarsza zostaje.</string>
+    <string name="duplicates_hint">Na liście są tylko identyczne pliki. Zaznaczone kopie zostaną usunięte, najstarsza zostaje. Zdjęcie w fioletowej ramce jest w historii i nie da się go tu usunąć.</string>
     <string name="duplicates_delete">Usuń kopie: %1$d (%2$s)</string>
     <string name="duplicates_confirm_bin">Przenieść kopie (%1$d) do kosza? Jedna sztuka każdego pliku zostaje.</string>
     <string name="duplicates_confirm_forever">Usunąć kopie (%1$d) na stałe? Kosz jest wyłączony, więc nie da się tego cofnąć. Jedna sztuka każdego pliku zostaje.</string>
     <string name="duplicates_keep_one">Jedna kopia musi zostać</string>
     <string name="duplicates_removed">Usunięto kopie: %d</string>
+    <string name="duplicates_in_story">W historii, zostaje</string>
+    <string name="duplicates_edit_story">To zdjęcie jest w historii, więc nie da się go tu usunąć. Najpierw wyjmij je z historii.</string>
     <string name="duplicates_group">Identyczne: %1$d, po %2$s</string>
     <string name="arrange_folders">Ułóż podfoldery</string>
     <string name="nothing_to_shuffle">Nie ma tu zdjęć do pokazania</string>
