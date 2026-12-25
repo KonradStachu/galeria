@@ -120,18 +120,23 @@ class PeekDialog(
         select.backgroundTintList = ColorStateList.valueOf(if (isOn) GREY else GREEN)
         val known = tagsByPath[shown]
         showTags(known)
-        if (known == null) activity.load({ Extras.tagsOf(activity, listOf(shown))[shown].orEmpty() }) {
+        if (known == null) activity.load({
+            main = Extras.dao(activity).mainTags().toSet()
+            Extras.tagsOf(activity, listOf(shown))[shown].orEmpty()
+        }) {
             tagsByPath[shown] = it
             if (isShowing && shown == path) showTags(it)
         }
     }
+
+    private var main = emptySet<String>()
 
     /** Null while they are still being read. */
     private fun showTags(tags: List<TagRow>?) {
         chips.removeAllViews()
         // the own ones first
         tags?.sortedWith(compareBy({ it.source == TAG_FROM_AGENT }, { it.tag }))?.forEach {
-            chips.addView(activity.makeChip(it.tag, if (it.source == TAG_FROM_AGENT) ChipLook.AGENT else ChipLook.ON).apply { isClickable = false })
+            chips.addView(activity.makeChip(it.tag, lookOf(it, main)).apply { isClickable = false })
         }
         if (tags?.isEmpty() == true) chips.addView(MyTextView(activity).apply {
             setText(R.string.peek_no_tags)

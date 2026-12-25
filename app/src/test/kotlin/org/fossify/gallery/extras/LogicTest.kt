@@ -62,6 +62,16 @@ class LogicTest {
     }
 
     @Test
+    fun theCloserFolderDecidesWhatIsBanned() {
+        val wanted = mapOf("/a/b" to listOf("male"))
+        val bans = mapOf("/a" to listOf("male", "gif"), "/a/b/c" to listOf("elf"))
+        assertEquals(setOf("male", "gif"), Folders.bannedIn("/A/x", wanted, bans))
+        assertEquals(setOf("gif"), Folders.bannedIn("/a/b", wanted, bans))
+        assertEquals(setOf("gif", "elf"), Folders.bannedIn("/a/b/c", wanted, bans))
+        assertTrue(Folders.bannedIn("/q", wanted, bans).isEmpty())
+    }
+
+    @Test
     fun nextComicName() {
         assertEquals("akcja3", Folders.nextName("akcja", listOf("akcja1", "akcja2")))
         assertEquals("akcja11", Folders.nextName("akcja", listOf("akcja10", "akcja2", "inne")))
@@ -73,6 +83,55 @@ class LogicTest {
         val groups = listOf(listOf("d", "b", "gone"), listOf("b", "e"), listOf("c", "gone2"))
         assertEquals(listOf("a", "d", "b", "c", "e"), Folders.gather(listOf("a", "b", "c", "d", "e"), groups))
         assertEquals(mapOf("d" to 0, "b" to 0), Folders.claim(listOf("a", "b", "c", "d", "e"), groups))
+    }
+
+    @Test
+    fun aStoryShowsEveryPhotoOnce() {
+        val story = Folders.StoryGroup("1", "", listOf(listOf("/x/1", "/y/1"), listOf("/y/2"), listOf("/y/3", "/z/3")))
+        assertEquals(listOf("/y/1", "/y/2", "/y/3"), story.within(setOf("/x/1", "/y/1", "/y/2", "/y/3", "/z/3")))
+        assertEquals(listOf("/x/1"), story.within(setOf("/x/1")))
+        assertEquals(setOf("/x/1", "/z/3"), Folders.spareCopies(setOf("/x/1", "/y/1", "/y/2", "/y/3", "/z/3", "/q"), listOf(story)))
+    }
+
+    private fun page(i: Int, look: Int, time: Long, random: kotlin.random.Random, name: String = "$i-${random.nextInt(100000, 999999)}x"): StoryPage {
+        val x = FloatArray(768) { random.nextFloat() - 0.5f + if (it in look * 60 until look * 60 + 60) 0.45f else 0f }.also(::normalize)
+        val guesses = (0..7).associate { look * 10 + it to 0.4f + random.nextFloat() / 2 }.filterKeys { random.nextFloat() < 0.8f } + (900 + random.nextInt(50) to 0.5f)
+        return StoryPage("$i", "/d/$name.jpg", time, i, x, guesses, emptySet(), if (look % 2 == 0) 1.41f else 1.5f + random.nextFloat())
+    }
+
+    @Test
+    fun photosWithOnePlotAreGrouped() {
+        val random = kotlin.random.Random(5)
+        // 0..4 one story, 5..9 loose photos, 10..12 another one
+        val pages = (0 until 13).map { i -> page(i, if (i < 5) 0 else if (i < 10) 2 + i - 5 else 1, i * 20_000L, random) }
+        val usual = StoryFinder.learn(emptyList(), emptyList())
+        val clues = { a: StoryPage, b: StoryPage -> StoryFinder.clues(a, b) { 5f } }
+        val found = StoryFinder.group(pages) { a, b -> StoryFinder.chance(usual, clues(a, b)) }
+        assertEquals(listOf((0..4).toList(), (10..12).toList()), found.map { story -> story.map { it.rank } })
+        // photos of someone who puts everything of one look apart
+        val strict = StoryFinder.learn(emptyList(), pages.take(5).zipWithNext { a, b -> clues(a, b) } + pages.drop(10).zipWithNext { a, b -> clues(a, b) })
+        assertTrue(StoryFinder.chance(strict, clues(pages[0], pages[1])) < StoryFinder.chance(usual, clues(pages[0], pages[1])))
+        // and of someone whose stories do not look alike, only their order tells
+        val loose = StoryFinder.learn(listOf((5..8).map { clues(pages[it], pages[it + 1]) }), emptyList())
+        assertTrue(StoryFinder.chance(loose, clues(pages[6], pages[7])) > StoryFinder.chance(usual, clues(pages[6], pages[7])))
+
+        assertTrue("the last page is saved first, unless shown otherwise", StoryFinder.isNewestFirst(emptyList()) && StoryFinder.isNewestFirst(listOf(listOf(3, 2, 1))))
+        assertTrue(!StoryFinder.isNewestFirst(listOf(listOf(1, 2, 3), listOf(2, 1))))
+        assertEquals(listOf(2, 1, 0), StoryFinder.arrange(pages.take(3), true).map { it.rank })
+        val numbered = listOf(2, 0, 1).map { page(it, 0, it * 1000L, random, "art_551_p$it") }
+        assertEquals("numbers in the names decide", listOf(0, 1, 2), StoryFinder.arrange(numbered, true).map { it.rank })
+    }
+
+    @Test
+    fun aLotOfPhotosAreGroupedInReasonableTime() {
+        val random = kotlin.random.Random(9)
+        val pages = (0 until 1200).map { page(it, it / 6 % 12, it * 20_000L, random) }
+        val usual = StoryFinder.learn(emptyList(), emptyList())
+        val started = System.nanoTime()
+        val found = StoryFinder.group(pages) { a, b -> StoryFinder.chance(usual, StoryFinder.clues(a, b) { 5f }) }
+        val seconds = (System.nanoTime() - started) / 1e9
+        java.io.File("/tmp/stories.txt").writeText("$seconds s, ${found.size} groups of ${found.groupingBy { it.size }.eachCount()}\n")
+        assertTrue("$seconds", seconds < 60)
     }
 
     @Test

@@ -32,6 +32,7 @@ class AgentReviewActivity : ExtrasListActivity() {
     private class Holder(val image: ImageView, val chips: ChipGroup, view: LinearLayout) : RecyclerView.ViewHolder(view)
 
     private var rows = emptyList<Row>()
+    private var main = emptySet<String>()
     private val noteId by lazy { intent.getLongExtra(NOTE, 0) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -59,6 +60,7 @@ class AgentReviewActivity : ExtrasListActivity() {
         binding.extrasList.layoutManager = LinearLayoutManager(this)
         binding.extrasList.adapter = Adapter()
         load({
+            main = Extras.dao(this).mainTags().toSet()
             val paths = AgentNotes.photos(this, noteId)
             val tags = Extras.tagsOf(this, paths)
             paths.map { path ->
@@ -94,7 +96,7 @@ class AgentReviewActivity : ExtrasListActivity() {
         val (own, guessed) = row.tags.sortedBy { it.tag }.partition { it.source != TAG_FROM_AGENT }
         own.forEach { tag -> chips.addView(makeChip(tag.tag, ChipLook.ON).apply { setOnClickListener { editAll(row) } }) }
         guessed.forEach { tag ->
-            chips.addView(makeChip(tag.tag, ChipLook.AGENT).apply { setOnClickListener { change(row, emptySet(), setOf(tag.tag)) } })
+            chips.addView(makeChip(tag.tag, lookOf(tag, main)).apply { setOnClickListener { change(row, emptySet(), setOf(tag.tag)) } })
         }
         row.removed.filter { name -> row.tags.none { it.tag == name } }.forEach { name ->
             chips.addView(makeChip("✕ $name", ChipLook.EXCLUDED).apply { setOnClickListener { change(row, setOf(name), emptySet()) } })

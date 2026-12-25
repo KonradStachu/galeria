@@ -40,6 +40,8 @@ fun describe(context: Context, state: Agent.State): String = when (state.phase) 
         } else {
             context.getString(R.string.sort_done, found.matches.count { it.folder != null }, found.matches.size)
         }
+    } ?: state.stories?.let {
+        if (it.stories.isEmpty()) context.getString(R.string.agent_stories_none, it.seen) else context.getString(R.string.agent_stories_done, it.stories.size, it.seen)
     } ?: state.checkedTags?.let { context.getString(R.string.check_tags_done, it.seen, it.doubts.size) } ?: state.report?.let { context.getString(R.string.agent_done, it.tags, it.photos) }.orEmpty()
     Agent.Phase.FAILED -> context.getString(R.string.agent_failed, state.error)
 }
@@ -56,6 +58,7 @@ class AgentActivity : ExtrasListActivity() {
     private lateinit var checkTags: Card
     private lateinit var checkFolders: Card
     private lateinit var recipes: Card
+    private lateinit var stories: Card
     private lateinit var analyze: Card
     private var looked = -1
 
@@ -85,11 +88,14 @@ class AgentActivity : ExtrasListActivity() {
         recipes = card(R.id.agent_recipes, R.drawable.ic_tag_parts_vector, R.string.agent_recipes, R.string.agent_recipes_help) {
             startActivity(android.content.Intent(this, RecipeSuggestActivity::class.java))
         }
+        stories = card(R.id.agent_stories, R.drawable.ic_story_vector, R.string.agent_stories, R.string.agent_stories_help) {
+            AgentPickActivity.start(this, Agent.Job.STORIES)
+        }
         analyze = card(R.id.agent_analyze, R.drawable.ic_agent_plain_vector, R.string.agent_analyze, R.string.agent_analyze_first, ::chooseAnalysis)
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(margin, margin / 2, margin, margin)
-            listOf(status, progress, tags.view, folders.view, checkTags.view, checkFolders.view, recipes.view, analyze.view).forEach {
+            listOf(status, progress, tags.view, folders.view, checkTags.view, checkFolders.view, recipes.view, stories.view, analyze.view).forEach {
                 addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = margin })
             }
         }
@@ -176,7 +182,7 @@ class AgentActivity : ExtrasListActivity() {
     private fun refresh() {
         val state = Agent.state
         val isReady = config.wasGalleryAnalyzed
-        listOf(tags, folders, checkTags, checkFolders, recipes).forEach { paint(it, isReady && !state.isBusy) }
+        listOf(tags, folders, checkTags, checkFolders, recipes, stories).forEach { paint(it, isReady && !state.isBusy) }
         paint(analyze, !state.isBusy, isGreen = !isReady && !state.isBusy)
         analyze.text.setText(if (isReady) R.string.agent_analyze_again else R.string.agent_analyze_first)
 

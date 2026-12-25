@@ -14,6 +14,7 @@ class AgentNote(val id: Long, val job: Agent.Job, val isFailed: Boolean, val tex
         isFailed -> null
         job.isAboutFolders -> Intent(context, FolderMatchActivity::class.java)
         job == Agent.Job.CHECK_TAGS -> Intent(context, TagCheckActivity::class.java)
+        job == Agent.Job.STORIES -> Intent(context, StoryProposalsActivity::class.java)
         else -> Intent(context, AgentReviewActivity::class.java).putExtra(AgentReviewActivity.NOTE, id)
     }
 }
@@ -63,7 +64,7 @@ object AgentNotes {
         val isFailed = state.phase == Agent.Phase.FAILED
         // only the newest result about folders and the newest check of tags are kept, older messages would lead to them too
         fun isReplaced(old: AgentNote) = !isFailed && !old.isFailed &&
-            (job.isAboutFolders && old.job.isAboutFolders || job == Agent.Job.CHECK_TAGS && old.job == job)
+            (job.isAboutFolders && old.job.isAboutFolders || (job == Agent.Job.CHECK_TAGS || job == Agent.Job.STORIES) && old.job == job)
 
         val rest = all(context).filterNot(::isReplaced)
         save(context, listOf(AgentNote(id, job, isFailed, text, false)) + rest.take(29))

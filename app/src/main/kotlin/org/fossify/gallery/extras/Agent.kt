@@ -19,7 +19,7 @@ object Agent {
     enum class Phase { IDLE, LOOKING, TAGGING, DONE, FAILED }
 
     enum class Job {
-        TAGS, SORT, ANALYZE, CHECK_TAGS, CHECK_FOLDER;
+        TAGS, SORT, ANALYZE, CHECK_TAGS, CHECK_FOLDER, STORIES;
 
         val isAboutFolders get() = this == SORT || this == CHECK_FOLDER
     }
@@ -32,7 +32,7 @@ object Agent {
 
     class State(
         val phase: Phase = Phase.IDLE, val done: Int = 0, val total: Int = 0, val secondsLeft: Long = -1,
-        val report: Report? = null, val sorted: Matching? = null, val checkedTags: TagCheck? = null, val error: String? = null
+        val report: Report? = null, val sorted: Matching? = null, val checkedTags: TagCheck? = null, val stories: StoryFinding? = null, val error: String? = null
     ) {
         val isBusy get() = phase == Phase.LOOKING || phase == Phase.TAGGING
     }
@@ -109,6 +109,13 @@ object Agent {
             if (job.isAboutFolders) {
                 val matching = FolderMatcher.match(context, only.orEmpty(), job == Job.CHECK_FOLDER, { look(context, it, emptySet(), open) }) { state = State(Phase.TAGGING) }
                 return State(Phase.DONE, sorted = matching)
+            }
+            if (job == Job.STORIES) {
+                val targets = StoryFinder.targets(context, only.orEmpty())
+                val paths = (targets + StoryFinder.lessons(context)).distinct()
+                look(context, Extras.index(context, paths).entries.associate { it.value to listOf(it.key) }, emptySet(), open)
+                state = State(Phase.TAGGING)
+                return State(Phase.DONE, stories = StoryFinder.find(context, targets))
             }
             lookAgainAtGifs(context)
             val everything = subjects(context, only)
@@ -245,6 +252,13 @@ object Agent {
 
         val main = (dao.mainTags() + concepts.names).distinct().filter { it !in FILE_TAGS && "*" !in refused[it].orEmpty() }
 
+        // accepting one guess on a photo does not mean that the owner has thought about all its other tags
+        val accepted = dao.accepted().groupBy({ it.ckey }, { it.tag }).mapValues { it.value.toSet() }
+        val gone = dao.reviewed().mapTo(HashSet()) { it.ckey }
+        own.forEach { (key, tags) -> if ((tags - accepted[key].orEmpty()).isNotEmpty()) gone.add(key) }
+        // guesses still to be accepted or taken off teach nothing yet
+        val waitingFor = rows.filter { it.source == TAG_FROM_AGENT }.groupBy({ it.tag }, { it.ckey }).mapValues { it.value.toSet() }
+
         val learned = ArrayList<String>()
         val waiting = ArrayList<TagCount>()
         val rules = main.mapNotNull { tag ->
@@ -253,7 +267,7 @@ object Agent {
             when {
                 yes >= TagRule.MIN_EXAMPLES -> {
                     learned.add(tag)
-                    val lessons = lessons(photos, tag, meaning, own, refused[tag].orEmpty(), mean)
+                    val lessons = lessons(photos, tag, meaning, own, refused[tag].orEmpty(), mean, gone, waitingFor[tag].orEmpty())
                     val study = studyTag(lessons, meaning != null)
                     val unseen = lessons.indices.associate { lessons[it].key to study.unseen[it] }
                     Rule(tag, meaning, study.rule, if (meaning != null) Int.MAX_VALUE else maxOf(20, yes * 3), unseen, study.doubt, study.belongs)
@@ -317,7 +331,8 @@ object Agent {
             scored[i].sortedByDescending { it.first }.take(rule.most).forEach { found.add(TagRow(it.second, rule.tag, TAG_FROM_AGENT)) }
         }
         val inUse = rows.filter { it.source == TAG_FROM_AGENT && it.ckey !in targets }.mapTo(HashSet()) { it.tag }
-        found.addAll(proposals(chosen, known.vocabulary, known.main.toSet(), own, refused, inUse))
+        val parts = dao.recipes().mapTo(HashSet()) { it.part }
+        found.addAll(proposals(chosen, known.vocabulary, known.main.toSet(), own, refused, inUse, parts))
 
         val seen = chosen.mapTo(HashSet()) { it.key }
         dao.replaceAgentTags(seen, found)
@@ -332,31 +347,36 @@ object Agent {
     /** The strongest and most telling things in each photo, as long as they come up more than once or twice. */
     private fun proposals(
         photos: List<Photo>, vocabulary: List<KnownTag>, main: Set<String>, own: Map<String, Set<String>>, refused: Map<String, Set<String>>,
-        inUse: Set<String>
+        inUse: Set<String>, parts: Set<String>
     ): List<TagRow> {
         val all = photos.flatMap { photo ->
-            photo.guesses.mapNotNull { (index, sure) -> vocabulary.getOrNull(index)?.let { it to sure } }
+            val seen = photo.guesses.mapNotNull { (index, sure) -> vocabulary.getOrNull(index)?.let { it to sure } }
+            // words the owner has made own tags of matter to him, also plain ones that are not proposed otherwise
+            val used = seen.filter { (tag, sure) -> tag.name in parts && tag.name !in main && sure >= 0.5f }
+            val others = seen
                 .filter { (tag, sure) -> tag.canPropose && tag.name !in main && sure >= if (tag.isCharacter) 0.75f else 0.5f }
                 .sortedByDescending { (tag, sure) -> sure * ln(1e7f / tag.count) }
                 .take(PROPOSALS)
+            (used + others).distinctBy { it.first.name }
                 .filter { isFree(photo.key, it.first.name, own, refused) }
                 .map { TagRow(photo.key, it.first.name, TAG_FROM_AGENT) }
         }
         val counts = all.groupingBy { it.tag }.eachCount()
         val least = if (photos.size < 200) 1 else 3
-        val kept = counts.filter { it.value >= least || it.key in inUse }.entries.sortedByDescending { it.value }.take(MOST_PROPOSED).map { it.key }.toSet()
+        val kept = counts.filter { it.value >= least || it.key in inUse || it.key in parts }.entries.sortedByDescending { it.value }.take(MOST_PROPOSED).map { it.key }.toSet()
         return all.filter { it.tag in kept }
     }
 
     private fun lessons(
-        photos: List<Photo>, tag: String, meaning: Meaning?, own: Map<String, Set<String>>, refused: Set<String>, mean: FloatArray
+        photos: List<Photo>, tag: String, meaning: Meaning?, own: Map<String, Set<String>>, refused: Set<String>, mean: FloatArray,
+        gone: Set<String>, waiting: Set<String>
     ): List<Example> {
         val random = Random(tag.hashCode())
         val (yes, rest) = photos.partition { tag in own[it.key].orEmpty() }
         val wrong = rest.filter { it.key in refused }
         // photos with other tags were looked through by the owner, untagged ones may simply be waiting for their turn
-        val without = rest.filter { it.key !in refused && own[it.key].orEmpty().isNotEmpty() }.shuffled(random).take(300)
-        val unknown = rest.filter { own[it.key].orEmpty().isEmpty() && it.key !in refused && (meaning == null || meaning(it.guesses) < 0.35f) }
+        val without = rest.filter { it.key !in refused && it.key in gone && it.key !in waiting }.shuffled(random).take(300)
+        val unknown = rest.filter { it.key !in gone && it.key !in waiting && it.key !in refused && (meaning == null || meaning(it.guesses) < 0.35f) }
             .shuffled(random).take(300)
         val example = { photo: Photo, isYes: Boolean, weight: Float -> Example(unpackFeatures(photo.packed, mean), priorOf(photo, meaning), isYes, weight, photo.key) }
         return yes.shuffled(random).take(400).map { example(it, true, 1f) } + wrong.map { example(it, false, 3f) } +

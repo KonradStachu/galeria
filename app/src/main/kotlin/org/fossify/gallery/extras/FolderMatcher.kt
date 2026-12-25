@@ -209,36 +209,57 @@ object FolderMatcher {
             }
         }
 
+        // photos that show something banned from a folder neither go there nor teach what it is like
+        val bans = dao.folderBans().groupBy({ it.path.lowercase() }, { it.tag })
+        val refused = dao.rejected().groupBy({ it.ckey }, { it.tag }).mapValues { it.value.toSet() }
+        val bannedIn = HashMap<String, List<Pair<String, Meaning?>>>()
+        fun isBanned(key: String, folder: String): Boolean {
+            if (bans.isEmpty()) return false
+            val here = bannedIn.getOrPut(folder) { Folders.bannedIn(folder, folderTags, bans).map { it to concepts.meaningOf(it) } }
+            if (here.isEmpty()) return false
+            val own = tags[key].orEmpty()
+            val guesses = looks[key]?.let { Agent.readGuesses(it.guesses) }.orEmpty()
+            return here.any { (tag, meaning) -> tag in own || (tag !in refused[key].orEmpty() && (meaning?.invoke(guesses) ?: 0f) >= SURELY_SEEN) }
+        }
+
         fun lesson(look: Look, folder: Int) = FolderLesson(unpackFeatures(look.features, mean), folder, fit(look), if (look.ckey in placed) 2f else 1f)
-        val lessons = usable.flatMapIndexed { i, folder -> inFolders[folder].mapIndexed { at, seen -> Triple(seen.ckey, at % FOLDS, lesson(seen, i)) } }
+        val everything = usable.flatMapIndexed { i, folder -> inFolders[folder].mapIndexed { at, seen -> Triple(seen.ckey, at % FOLDS, lesson(seen, i)) } }
+        val lessons = everything.filterNot { isBanned(it.first, folders[usable[it.third.folder]]) }.ifEmpty { everything }
         val judges = if (isCheck) {
             (0 until FOLDS).map { fold -> FolderJudge(lessons.filter { it.second != fold }.map { it.third }, usable.size) }
         } else {
             listOf(FolderJudge(lessons.map { it.third }, usable.size))
         }
-        val foldOf = if (isCheck) lessons.associate { it.first to it.second } else emptyMap()
+        val foldOf = if (isCheck) everything.associate { it.first to it.second } else emptyMap()
         fun judgeOf(target: Target) = judges[foldOf[target.key] ?: 0]
 
         // photos of one story go to one folder
         val stories = Folders.storyGroups(context)
-        val owner = Folders.claim(targets.map { it.path }, stories.map { it.paths })
+        val owner = targets.map { it.path }.let { paths -> Folders.claim(paths, paths.toHashSet().let { here -> stories.map { it.within(here) } }) }
         val matches = targets.groupBy { owner[it.path]?.let { story -> "s$story" } ?: it.path }.flatMap { (group, together) ->
             val asked = together.filter { it.key in looks }
             val seen = asked.map { lesson(looks.getValue(it.key), 0) }
             val name = group.takeIf { together.size > 1 }
-            if (seen.isEmpty()) return@flatMap if (isCheck) emptyList() else together.map { Match(it.path, null, emptyList(), name) }
+            val isStranger = { folder: String -> together.any { isBanned(it.key, folder) } }
+            val isOut = isCheck && together.any { isBanned(it.key, it.path.getParentPath()) }
+            if (seen.isEmpty()) return@flatMap if (isCheck && !isOut) emptyList() else together.map { Match(it.path, null, emptyList(), name) }
             val judged = seen.mapIndexed { i, it -> judgeOf(asked[i]).judge(it.x, it.fit) }
             val p = FloatArray(usable.size) { i -> judged.map { it[i] }.average().toFloat() }
+            val closed = BooleanArray(usable.size) { isStranger(folders[usable[it]]) }
+            if (closed.any { it }) {
+                val rest = p.indices.sumOf { if (closed[it]) 0.0 else p[it].toDouble() }.toFloat().coerceAtLeast(1e-9f)
+                for (i in p.indices) p[i] = if (closed[i]) 0f else p[i] / rest
+            }
             val order = p.indices.sortedByDescending { p[it] }
-            val best = folders[usable[order[0]]].takeIf { judgeOf(asked[0]).isSure(p, order[0], seen) }
-            val options = order.take(OPTIONS).map { i -> folders[usable[i]] }
+            val best = folders[usable[order[0]]].takeIf { !closed[order[0]] && judgeOf(asked[0]).isSure(p, order[0], seen) }
+            val options = order.filter { !closed[it] }.take(OPTIONS).map { i -> folders[usable[i]] }
             if (!isCheck) return@flatMap together.map { Match(it.path, best, options, name) }
             val homes = together.map { it.path.getParentPath() }.distinct()
-            val isAtHome = best == null || homes.any { home ->
+            val isAtHome = !isOut && (best == null || homes.any { home ->
                 val at = usable.indexOfFirst { folders[it].equals(home, true) }
                 // a folder with a handful of photos is not known well enough to send them away
                 at != -1 && (at == order[0] || inFolders[usable[at]].size < FEWEST_KNOWN || p[order[0]] < 0.5f || p[at] > p[order[0]] / 3)
-            }
+            })
             if (isAtHome) emptyList() else together.map { Match(it.path, best, options, name) }
         }
         return Matching(matches, judges.sumOf { it.right }, judges.sumOf { it.checked }, if (isCheck) targets.count { it.key in looks } else -1).also { save(context, it) }
@@ -310,6 +331,7 @@ object FolderMatcher {
     private const val OPTIONS = 4
     private const val FOLDS = 4
     private const val FEWEST_KNOWN = 5
+    private const val SURELY_SEEN = 0.5f
 }
 
 /** Nothing is ever written over: a taken name gets a number. The old file goes only when the new one is complete. */

@@ -38,8 +38,9 @@ class StoriesActivity : ExtrasListActivity() {
     }
 
     private fun reload() = load({
-        val media = (Extras.visibleMedia(this) + if (folder.isEmpty()) emptyList() else Extras.visibleMedia(this, folder)).distinctBy { it.path }
-        val all = Extras.stories(this, media, Extras.index(this, media.map { it.path }))
+        val here = if (folder.isEmpty()) emptyList() else Extras.visibleMedia(this, folder)
+        val media = (Extras.visibleMedia(this) + here).distinctBy { it.path }
+        val all = Extras.stories(this, media, Extras.index(this, media.map { it.path }), here.mapTo(HashSet()) { it.path })
         // a story spread over two folders is listed in both
         all.filter { story -> folder.isEmpty() || story.paths.any { with(FolderTree) { it.isInside(folder) } } } to all.isEmpty()
     }) { (it, areNone) ->

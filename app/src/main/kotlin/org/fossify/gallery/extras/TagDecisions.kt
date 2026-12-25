@@ -40,7 +40,7 @@ fun BaseSimpleActivity.acceptTag(tag: String, photos: Int, done: () -> Unit) {
 
 fun BaseSimpleActivity.banTag(tag: String, photos: Int, done: () -> Unit) {
     ConfirmationDialog(this, getString(R.string.tag_ban_question, tag, photos), positive = R.string.tag_ban) {
-        load({ Extras.dao(this).removeTag(tag) }) {
+        load({ Extras.removeTag(this, tag) }) {
             toast(getString(R.string.tag_banned, tag))
             done()
         }

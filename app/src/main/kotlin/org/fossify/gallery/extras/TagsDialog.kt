@@ -40,7 +40,11 @@ class TagsDialog(private val activity: BaseSimpleActivity, private val paths: Li
 
     private fun save() {
         val (add, remove) = editor.changes()
-        activity.load({ Extras.changeTags(activity, paths, add, remove) }) { callback() }
+        val bans = editor.bans()
+        activity.load({
+            Extras.changeTags(activity, paths, add, remove)
+            if (bans != null) Extras.dao(activity).saveFolderBans(paths[0], bans)
+        }) { callback() }
     }
 }
 
@@ -86,7 +90,10 @@ class TagsEditor(
         const val HINTS_AT_ONCE = 40
     }
 
-    private enum class State { ALL, SOME, NONE }
+    private enum class State { ALL, BANNED, SOME, NONE }
+
+    /** Tags of a folder say what belongs there, and also what does not. */
+    private val isFolder = paths.size == 1 && java.io.File(paths[0]).isDirectory && !Folders.isComicLoaded(paths[0])
 
     private val before = LinkedHashMap<String, State>()
     private val now = LinkedHashMap<String, State>()
@@ -101,8 +108,10 @@ class TagsEditor(
 
     init {
         activity.load({
-            Triple(Extras.tagsOf(activity, paths), Extras.dao(activity).tagCounts(), Extras.dao(activity).mainTags().toSet())
-        }) { (tags, counts, main) ->
+            val banned = if (isFolder) Extras.dao(activity).folderBans().filter { it.path.equals(paths[0], true) }.map { it.tag } else emptyList()
+            Triple(Extras.tagsOf(activity, paths), Extras.dao(activity).tagCounts(), Extras.dao(activity).mainTags().toSet()) to banned
+        }) { (found, banned) ->
+            val (tags, counts, main) = found
             own = main
             val uses = tags.values.flatten().groupBy { it.tag }
             // tags of these photos, then own ones, then those of the agent, always the most used first
@@ -116,6 +125,7 @@ class TagsEditor(
                 now[tag] = state
                 if (rows.isNotEmpty() && rows.all { it.source == TAG_FROM_AGENT }) fromAgent.add(tag)
             }
+            banned.forEach { now[it] = State.BANNED }
             show()
             activity.load({ Library.read(activity) }) {
                 library = it
@@ -144,7 +154,7 @@ class TagsEditor(
         binding.tagsScroll.setOnScrollChangeListener { view, _, y, _, _ ->
             if (y + 2 * view.height > binding.tagsScroll.getChildAt(0).height) addHints()
         }
-        if (paths.size == 1) binding.tagsHereTitle.setText(R.string.tags_here_one)
+        if (paths.size == 1) binding.tagsHereTitle.setText(if (isFolder) R.string.tags_here_folder else R.string.tags_here_one)
         if (paths.isEmpty()) binding.tagsHereTitle.setText(R.string.tags_new)
         if (isApproving) binding.tagsPartial.setText(R.string.tag_session_guesses)
         draw()
@@ -173,15 +183,17 @@ class TagsEditor(
             .take(300).forEach { (tag, state) ->
                 val look = when {
                     state == State.NONE -> ChipLook.OFF
-                    state == State.SOME -> ChipLook.SOME
-                    tag in fromAgent -> ChipLook.AGENT
+                    state == State.SOME -> ChipLook.PARTIAL
+                    state == State.BANNED -> ChipLook.BANNED
+                    isFolder -> ChipLook.WANTED
+                    tag in fromAgent -> if (tag in own) ChipLook.SOME else ChipLook.AGENT
                     else -> ChipLook.ON
                 }
                 // a new tag is not chosen from those there already, they only show up when typed again
                 if (state == State.NONE && paths.isEmpty() && !isTyping) return@forEach
                 // drawn on every letter, so the chips are kept
                 (if (state == State.NONE) binding.tagsOthers else binding.tagsChips).addView(chips.getOrPut(tag to look) {
-                    activity.makeChip(tag, look).apply { setOnClickListener { toggle(tag) } }
+                    activity.makeChip(if (look == ChipLook.BANNED) "✕ $tag" else tag, look).apply { setOnClickListener { toggle(tag) } }
                 })
             }
         // "miku" is a stranger to the agent, "hatsune miku" is not
@@ -192,7 +204,16 @@ class TagsEditor(
         binding.tagsOthersTitle.setText(if (isTyping) R.string.tags_own else R.string.tags_others)
         binding.tagsHereTitle.beVisibleIf(binding.tagsChips.childCount > 0)
         binding.tagsOthersTitle.beVisibleIf(binding.tagsOthers.childCount > 0)
-        binding.tagsPartial.beVisibleIf(if (isApproving) fromAgent.isNotEmpty() else now.values.any { it == State.SOME })
+        if (isFolder) {
+            binding.tagsPartial.setText(R.string.folder_tags_help)
+        } else if (!isApproving) {
+            val isWaiting = fromAgent.any { it in own && now[it] == State.ALL }
+            binding.tagsPartial.text = listOfNotNull(
+                if (isWaiting) activity.getString(R.string.tags_waiting) else null,
+                if (now.values.any { it == State.SOME }) activity.getString(R.string.tags_partial) else null
+            ).joinToString("\n")
+        }
+        binding.tagsPartial.beVisibleIf(if (isApproving) fromAgent.isNotEmpty() else binding.tagsPartial.text.isNotEmpty())
     }
 
     /** There may be thousands, so more are added on the way down. */
@@ -209,6 +230,17 @@ class TagsEditor(
     }
 
     private fun toggle(tag: String) {
+        if (isFolder) {
+            // belongs here, must not be here, does not matter
+            now[tag] = when (now[tag]) {
+                State.ALL -> State.BANNED
+                State.BANNED -> State.NONE
+                else -> State.ALL
+            }
+            fromAgent.remove(tag)
+            if (binding.tagsInput.text.toString().isNotEmpty()) binding.tagsInput.setText("") else draw()
+            return
+        }
         // a guess of the agent looks like a tag that is not picked yet, so the first tap picks it
         if (fromAgent.remove(tag) && !isApproving) confirmed.add(tag) else now[tag] = if (now[tag] == State.ALL) State.NONE else State.ALL
         if (now[tag] == State.SOME) now[tag] = State.ALL
@@ -216,12 +248,15 @@ class TagsEditor(
         if (binding.tagsInput.text.toString().isNotEmpty()) binding.tagsInput.setText("") else draw()
     }
 
+    /** What must not be in this folder, null when this is not about a folder. To be asked after [changes]. */
+    fun bans(): Set<String>? = if (isFolder) now.filter { it.value == State.BANNED }.keys.toSet() else null
+
     /** What to add and what to take off, with a tag still in the field. */
     fun changes(): Pair<Set<String>, Set<String>> {
         addTyped()
         if (isApproving) confirmed.addAll(fromAgent)
         val add = now.filter { it.value == State.ALL && (before[it.key] != State.ALL || it.key in confirmed) }.keys.toSet()
-        val remove = now.filter { it.value == State.NONE && before[it.key] != null && before[it.key] != State.NONE }.keys.toSet()
+        val remove = now.filter { (it.value == State.NONE || it.value == State.BANNED) && before[it.key] != null && before[it.key] != State.NONE }.keys.toSet()
         return add to remove
     }
 }

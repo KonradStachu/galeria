@@ -175,6 +175,17 @@ object Extras {
         return TagsToClear(files.keys.toList(), files.values.sumOf { it.size }, own, own.sumOf { rows.getValue(it).size })
     }
 
+    /** Tags made of a banned word still work, unless nobody but the photos that have just lost it could tell what it means. */
+    fun removeTag(context: Context, tag: String) {
+        val dao = dao(context)
+        val isKnown = Concepts(knownTags(context), dao.recipes()).meaningOf(tag) != null
+        dao.removeTag(tag)
+        if (!isKnown) {
+            dao.forgetInRecipes(tag)
+            dao.forgetInFolderBans(tag)
+        }
+    }
+
     // ---- hearts ----
 
     /** The heart and Fossify's favorite star are the same thing. */
@@ -218,13 +229,13 @@ object Extras {
     // ---- stories ----
 
     /** Stories with the current location of each photo. Photos missing from this phone are left out of paths. */
-    fun stories(context: Context, media: List<Medium>, keys: Map<String, String>): List<ResolvedStory> {
-        val pathByKey = HashMap<String, String>()
-        media.forEach { m -> keys[m.path]?.let { pathByKey.putIfAbsent(it, m.path) } }
+    fun stories(context: Context, media: List<Medium>, keys: Map<String, String>, preferred: Set<String> = emptySet()): List<ResolvedStory> {
+        val copies = HashMap<String, ArrayList<String>>()
+        media.forEach { m -> keys[m.path]?.let { copies.getOrPut(it, ::ArrayList).add(m.path) } }
         val items = dao(context).allStoryItems().groupBy { it.storyId }
         return dao(context).allStories().map { story ->
             val storyKeys = items[story.id].orEmpty().sortedBy { it.position }.map { it.ckey }
-            ResolvedStory(story, storyKeys, storyKeys.mapNotNull { pathByKey[it] })
+            ResolvedStory(story, storyKeys, Folders.oneOfEach(storyKeys.mapNotNull { copies[it] }.map { files -> files.filter(preferred::contains).ifEmpty { files } }))
         }
     }
 
@@ -241,7 +252,16 @@ object Extras {
         val inFolder = if (folder.isEmpty()) everything else visibleMedia(context, folder)
         val media = (everything + inFolder).distinctBy { it.path }
         val keys = index(context, media.map { it.path })
-        return buildUnits(inFolder.map { it.path }, stories(context, media, keys))
+        val here = inFolder.map { it.path }
+        val stories = stories(context, media, keys, here.toHashSet())
+        return buildUnits(withoutCopies(here, stories, keys), stories)
+    }
+
+    /** A second copy of a photo from a story would come up alone, without the rest of it. */
+    private fun withoutCopies(paths: List<String>, stories: List<ResolvedStory>, keys: Map<String, String>): List<String> {
+        val inStories = stories.flatMapTo(HashSet()) { it.keys }
+        val shown = stories.flatMapTo(HashSet()) { it.paths }
+        return paths.filter { it in shown || keys[it] !in inStories }
     }
 
     fun feedItems(context: Context): List<FeedItem> {
@@ -251,7 +271,8 @@ object Extras {
         val tags = dao.allTags().groupBy({ it.ckey }, { it.tag })
         val reactions = dao.allReactions().associate { it.ckey to it.value }
         val views = dao.allViews().associateBy { it.ckey }
-        return buildUnits(media.map { it.path }, stories(context, media, keys)).map { unit ->
+        val stories = stories(context, media, keys)
+        return buildUnits(withoutCopies(media.map { it.path }, stories, keys), stories).map { unit ->
             val unitKeys = unit.paths.mapNotNull { keys[it] }
             val stats = unitKeys.mapNotNull { views[it] }
             FeedItem(
@@ -280,6 +301,8 @@ object Extras {
             .put("rejected", JSONArray().apply { dao.rejected().forEach { put(JSONArray().put(it.ckey).put(it.tag)) } })
             .put("reviewed", JSONArray().apply { dao.reviewed().forEach { put(JSONArray().put(it.ckey).put(it.ts)) } })
             .put("recipes", JSONArray().apply { dao.recipes().forEach { put(JSONArray().put(it.tag).put(it.part).put(it.kind).put(it.grp)) } })
+            .put("accepted", JSONArray().apply { dao.accepted().forEach { put(JSONArray().put(it.ckey).put(it.tag)) } })
+            .put("folderBans", JSONArray().apply { dao.folderBans().forEach { put(JSONArray().put(it.path).put(it.tag)) } })
             .put("folderTypes", JSONArray().apply { dao.folderTypes().forEach { put(JSONArray().put(it.path).put(it.type)) } })
             .put("photoOrder", JSONArray().apply { dao.allPhotoOrders().forEach { put(JSONArray().put(it.folder).put(it.name).put(it.position)) } })
             .put("tags", JSONArray().apply { dao.allTags().forEach { put(JSONArray().put(it.ckey).put(it.tag).put(it.source)) } })
@@ -319,6 +342,8 @@ object Extras {
         val rejected = json.optJSONArray("rejected")?.arrays().orEmpty().map { RejectedTag(it.getString(0), it.getString(1)) }
         val reviewed = json.optJSONArray("reviewed")?.arrays().orEmpty().map { Reviewed(it.getString(0), it.getLong(1)) }
         val recipes = json.optJSONArray("recipes")?.arrays().orEmpty().map { RecipePart(it.getString(0), it.getString(1), it.getInt(2), it.optInt(3)) }
+        val accepted = json.optJSONArray("accepted")?.arrays().orEmpty().map { AcceptedTag(it.getString(0), it.getString(1)) }
+        val bans = json.optJSONArray("folderBans")?.arrays().orEmpty().map { FolderBan(it.getString(0), it.getString(1)) }
         val types = json.optJSONArray("folderTypes")?.arrays().orEmpty().map { FolderType(it.getString(0), it.getInt(1)) }
         val orders = json.optJSONArray("photoOrder")?.arrays().orEmpty().map { PhotoOrder(it.getString(0), it.getString(1), it.getInt(2)) }
 
@@ -332,6 +357,8 @@ object Extras {
             dao.reject(rejected)
             dao.putReviewed(reviewed)
             dao.putRecipes(recipes)
+            dao.putAccepted(accepted)
+            dao.putFolderBans(bans)
             dao.putFolderTypes(types)
             dao.putPhotoOrder(orders)
             val newer = dao.allReactions().associateBy { it.ckey }

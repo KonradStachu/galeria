@@ -77,11 +77,16 @@ fun ImageView.showPhoto(path: String?, size: Int = 0) {
     (if (size > 0) request.override(size) else request).into(this)
 }
 
-enum class ChipLook { ON, OFF, EXCLUDED, AGENT, SOME }
+enum class ChipLook { ON, OFF, EXCLUDED, AGENT, SOME, PARTIAL, WANTED, BANNED }
 
-private const val DARK_ORANGE = 0xFFA84B00.toInt()
+/** An official tag given by the agent waits in orange to be accepted, its own proposals only have an outline. */
+fun lookOf(row: TagRow, main: Set<String>) = if (row.source != TAG_FROM_AGENT) ChipLook.ON else if (row.tag in main) ChipLook.SOME else ChipLook.AGENT
 
-/** Own tags are filled, orange ones are only on some of the chosen photos. Tags added by the agent only have an outline. */
+const val DARK_ORANGE = 0xFFA84B00.toInt()
+const val BANNED_RED = 0xFF9B2226.toInt()
+private const val LIGHT_ORANGE = 0xFFD9772B.toInt()
+
+/** Own tags are filled, orange ones wait for a decision. With an orange outline they are only on some of the chosen photos. */
 fun BaseSimpleActivity.makeChip(label: String, look: ChipLook): Chip {
     val primary = getProperPrimaryColor()
     val text = getProperTextColor()
@@ -94,6 +99,9 @@ fun BaseSimpleActivity.makeChip(label: String, look: ChipLook): Chip {
             ChipLook.OFF -> Triple(getProperBackgroundColor(), text.adjustAlpha(0.4f), text)
             ChipLook.EXCLUDED -> Triple(text.adjustAlpha(0.15f), text.adjustAlpha(0.15f), text)
             ChipLook.SOME -> Triple(DARK_ORANGE, DARK_ORANGE, 0xFFFFFFFF.toInt())
+            ChipLook.WANTED -> Triple(GREEN, GREEN, 0xFFFFFFFF.toInt())
+            ChipLook.BANNED -> Triple(BANNED_RED, BANNED_RED, 0xFFFFFFFF.toInt())
+            ChipLook.PARTIAL -> Triple(getProperBackgroundColor(), LIGHT_ORANGE, text)
             ChipLook.AGENT -> Triple(getProperBackgroundColor(), primary, text)
         }
         chipBackgroundColor = ColorStateList.valueOf(fill)

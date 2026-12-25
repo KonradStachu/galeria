@@ -193,6 +193,17 @@ class ScreensTest {
         }
     }
 
+    /** A busy computer may need longer than usual. */
+    private fun <T> waitFor(look: () -> T?): T? {
+        repeat(50) {
+            look()?.let { return it }
+            // the simulated clock stands still on its own, and without it nothing is laid out again
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100))
+            settle(100)
+        }
+        return null
+    }
+
     private fun <T : Activity> open(type: Class<T>, intent: Intent = Intent(app, type)): T {
         val controller = Robolectric.buildActivity(type, intent)
         controllers.add(controller)
@@ -316,6 +327,9 @@ class ScreensTest {
                 shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(200))
             }
             settle(500)
+            waitFor {
+                screen.findViewById<RecyclerView>(R.id.directories_grid).adapter?.actMode()?.menu
+            }
             val menu = screen.findViewById<RecyclerView>(R.id.directories_grid).adapter!!.actMode()!!.menu
             val shown = (0 until menu.size()).map(menu::getItem).filter { it.isVisible }.map { it.title.toString() }
             assertTrue("$shown", "Typ folderu" in shown && shown.none { "AI" in it && it != "Przejrzyj nowe tagi AI" } && "Tagi komiksu" !in shown && shown.none { it.startsWith("Ukryj") || it.startsWith("Przypnij") })
@@ -809,6 +823,230 @@ class ScreensTest {
         settle(500)
         assertEquals(setOf("katana", "moj tag", "fern (sousou no frieren)"), names().toSet())
         assertTrue(rows().all { it.findViewById<View>(R.id.tag_like).isEnabled && it.findViewById<View>(R.id.tag_menu).isShown })
+    }
+
+    @Test
+    fun aCopyOfAStoryPhotoDoesNotShowUpAlone() {
+        // "kopia" is the same photo as "cien"
+        val keys = background { Extras.index(app, listOf(path("Ninja/cien.png"), path("Ninja/dach.png"))) }
+        background { Extras.saveStory(app, null, "", keys.values.toList()) }
+        val items = background { Extras.feedItems(app) }
+        assertTrue(items.none { path("Samuraje/kopia.png") in it.unit.paths })
+        val feed = open(FeedActivity::class.java)
+        settle(1000)
+        val posts = feed.findViewById<RecyclerView>(R.id.extras_list)
+        // the order is random and only the posts on the screen have their photos
+        fun storyPost() = (0 until posts.childCount).map(posts::getChildAt).firstOrNull { (it.findViewById<RecyclerView>(R.id.feed_pages).adapter?.itemCount ?: 0) > 1 }
+        waitFor { storyPost() ?: null.also { posts.scrollBy(0, 900) } }
+        assertEquals("Historia \u00B7 1/2", storyPost()!!.findViewById<TextView>(R.id.feed_position).text.toString())
+        shoot(feed, "feed_story")
+        assertEquals(setOf(path("Ninja/cien.png"), path("Ninja/dach.png")), items.single { it.unit.isStory }.unit.paths.toSet())
+        val screen = open(TagsActivity::class.java)
+        settle(1000)
+        assertEquals(7, shownNames(screen).size)
+        assertTrue("kopia.png" !in shownNames(screen))
+        // in its own folder the copy is still there, it is a real file
+        assertTrue(background { Extras.visibleMedia(app, path("Samuraje")) }.any { it.name == "kopia.png" })
+        assertEquals("a folder with only the copy still plays the story", 1, background { Extras.playUnits(app, path("Samuraje")) }.count { it.isStory })
+    }
+
+    @Test
+    fun aFolderSaysWhatMustNotBeInIt() {
+        (1..6).forEach { picture("DCIM/Ninja/n$it.png", it, 60, 60) }
+        (1..6).forEach { picture("DCIM/Samuraje/s$it.png", 20 + it, 60, 60) }
+        (1..6).forEach { picture("DCIM/Inne/i$it.png", 40 + it, 60, 60) }
+        picture("Download/nowy.png", 61, 60, 60)
+        val download = File(Environment.getExternalStorageDirectory(), "Download")
+        background {
+            fillGalleryCache()
+            Extras.changeTags(app, listOf(path("Ninja")), setOf("hood"), emptySet())
+        }
+        val screen = open(AgentBellActivity::class.java)
+        fun dialog() = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+        fun chip(label: String) = find(dialog().window!!.decorView, com.google.android.material.chip.Chip::class.java) { it.text.toString() == label && it.isShown }
+        TagsDialog(screen, listOf(path("Ninja"))) {}
+        settle(1000)
+        assertEquals(GREEN, chip("hood")!!.chipBackgroundColor!!.defaultColor)
+        dialog().findViewById<TextView>(R.id.tags_input)!!.text = "sword"
+        dialog().findViewById<View>(R.id.tags_add)!!.performClick()
+        settle(200)
+        assertEquals("first green", GREEN, chip("sword")!!.chipBackgroundColor!!.defaultColor)
+        chip("sword")!!.performClick()
+        assertEquals("then red", BANNED_RED, chip("\u2715 sword")!!.chipBackgroundColor!!.defaultColor)
+        settle(300)
+        shoot(dialog().window!!.decorView, "folder_bans")
+        chip("\u2715 sword")!!.performClick()
+        settle(200)
+        assertTrue("then neither", chip("sword")!!.chipBackgroundColor!!.defaultColor != GREEN && chip("\u2715 sword") == null)
+        chip("sword")!!.performClick()
+        chip("sword")!!.performClick()
+        dialog().getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+        settle(800)
+        assertEquals(listOf(FolderBan(path("Ninja"), "sword")), background { Extras.dao(app).folderBans() })
+        assertEquals(setOf("hood"), background { Extras.tagsOf(app, listOf(path("Ninja"))) }.values.flatten().map { it.tag }.toSet())
+
+        val names = background { knownTags(app) }.map { it.name }
+        // looks like a photo from Ninja in every way, only with a sword
+        val eyes = object : Eyes {
+            override fun look(path: String): Sight {
+                val random = kotlin.random.Random(path.substringAfterLast('/').hashCode())
+                val at = if (path.contains("Ninja") || path.contains("nowy")) 0 else if (path.contains("Samuraje")) 100 else 200
+                val scores = FloatArray(names.size)
+                if (path.contains("nowy") || path.contains("n3")) scores[names.indexOf("sword")] = 0.9f
+                return Sight(FloatArray(768) { random.nextFloat() - 0.5f + if (it in at until at + 60) 1.5f else 0f }, scores)
+            }
+
+            override fun close() = Unit
+        }
+        fun sorted() = background {
+            Agent.work(app, listOf(download.path), Agent.Job.SORT) { eyes }
+            FolderMatcher.last(app)!!.matches.single()
+        }
+        val match = sorted()
+        assertTrue("${match.folder} ${match.options}", match.folder != path("Ninja") && path("Ninja") !in match.options)
+        background { Agent.work(app, listOf(path("Ninja")), Agent.Job.CHECK_FOLDER) { eyes } }
+        assertEquals("already there against the rule", listOf("n3.png"), background { FolderMatcher.last(app)!! }.matches.map { File(it.path).name })
+        background { Extras.dao(app).saveFolderBans(path("Ninja"), emptySet()) }
+        assertEquals("without the rule it goes there", path("Ninja"), sorted().folder)
+        background {
+            Extras.dao(app).saveFolderBans(path("Ninja"), setOf("sword"))
+            Folders.renamed(app, path("Ninja"), path("Shinobi"))
+            assertEquals(listOf(path("Shinobi")), Extras.dao(app).folderBans().map { it.path })
+        }
+    }
+
+    @Test
+    fun bannedWordsStayInTagsMadeOfThem() {
+        background {
+            val dao = Extras.dao(app)
+            dao.saveRecipe("miku", listOf(RecipePart("miku", "hatsune miku", PART_NEEDED), RecipePart("miku", "moje slowo", PART_NEEDED)))
+            Extras.removeTag(app, "hatsune miku")
+            assertEquals(listOf("hatsune miku"), dao.bannedTags())
+            assertTrue(dao.recipes().any { it.part == "hatsune miku" })
+            // nobody could tell any more what this one means
+            Extras.removeTag(app, "moje slowo")
+            assertEquals(listOf("hatsune miku"), dao.recipes().map { it.part })
+            val vocabulary = knownTags(app)
+            val index = vocabulary.first { it.name == "hatsune miku" }.index
+            assertEquals(0.9f, Concepts(vocabulary, dao.recipes()).meaningOf("miku")!!(mapOf(index to 0.9f)), 0.001f)
+            // the tag itself deleted
+            Extras.removeTag(app, "miku")
+            assertTrue(dao.recipes().isEmpty())
+        }
+    }
+
+    @Test
+    fun partsOfOwnTagsAreStillProposed() {
+        val names = background { knownTags(app) }.map { it.name }
+        fun given() = background {
+            Agent.work(app, null, Agent.Job.ANALYZE) { FakeEyes(names, ArrayList()) }
+            Extras.dao(app).agentTags().map { it.tag }.toSet()
+        }
+        // too plain to be proposed otherwise
+        assertTrue("solo" !in given())
+        background { Extras.dao(app).saveRecipe("sam", listOf(RecipePart("sam", "solo", PART_NEEDED))) }
+        assertTrue(given().containsAll(setOf("sam", "solo")))
+        background { Extras.removeTag(app, "solo") }
+        assertEquals("banned from the photos, still known", setOf("sam"), given() intersect setOf("sam", "solo"))
+    }
+
+    @Test
+    fun ownTagsFromTheAgentAreAcceptedPhotoByPhoto() {
+        val photos = listOf("Ninja/dach.png", "Samuraje/zbroja 1.png", "Samuraje/zbroja 2.png").map(::path)
+        val keys = background { Extras.index(app, photos) }
+        fun sources(path: String) = background { Extras.tagsOf(app, listOf(path)).values.flatten() }.associate { it.tag to it.source }
+        background {
+            Extras.dao(app).acceptTag("ninja", false)
+            Extras.dao(app).putTags(photos.map { TagRow(keys.getValue(it), "ninja", TAG_FROM_AGENT) } + TagRow(keys.getValue(photos[0]), "mask", TAG_FROM_AGENT))
+        }
+        val screen = open(TagManagerActivity::class.java)
+        settle(800)
+        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
+        fun names() = (0 until list.childCount).map { list.getChildAt(it).findViewById<TextView>(R.id.tag_name).text.toString() }
+        fun part(start: String) = find(screen.findViewById(R.id.tag_parts), com.google.android.material.chip.Chip::class.java) { it.text.startsWith(start) }!!
+        screen.findViewById<com.google.android.material.tabs.TabLayout>(R.id.tag_tabs).getTabAt(1)!!.select()
+        settle(500)
+        assertEquals("Akceptacja (1)" to "Propozycje (1)", part("Akc").text.toString() to part("Prop").text.toString())
+        assertEquals(listOf("ninja"), names())
+        shoot(screen, "tags_acceptance")
+        part("Prop").performClick()
+        settle(300)
+        assertEquals(listOf("mask"), names())
+        part("Akc").performClick()
+        settle(300)
+
+        // waiting in orange on the photo
+        TagsDialog(screen, photos.take(1)) {}
+        settle(1000)
+        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+        val chip = find(dialog.findViewById(R.id.tags_chips)!!, com.google.android.material.chip.Chip::class.java) { it.text == "ninja" }!!
+        assertEquals(DARK_ORANGE, chip.chipBackgroundColor!!.defaultColor)
+        shoot(dialog.window!!.decorView, "tags_waiting")
+        dialog.dismiss()
+
+        list.getChildAt(0).performClick()
+        val used = open(TagPhotosActivity::class.java, shadowOf(screen).nextStartedActivity)
+        settle(800)
+        val grid = used.findViewById<RecyclerView>(R.id.extras_list)
+        val accept = used.findViewById<TextView>(R.id.tag_accept_rest)
+        assertEquals("Zaakceptuj (3)", accept.text.toString())
+        grid.getChildAt((0 until grid.childCount).first { grid.getChildAt(it).contentDescription == "zbroja 1.png" }).performClick()
+        settle(300)
+        assertEquals("Zaakceptuj resztę (2)", accept.text.toString())
+        shoot(used, "tag_accept_rest")
+        accept.performClick()
+        settle(1000)
+        assertTrue(used.isFinishing)
+        assertEquals(TAG_FROM_USER, sources(photos[0])["ninja"])
+        assertEquals(TAG_FROM_USER, sources(photos[2])["ninja"])
+        assertTrue("ninja" !in sources(photos[1]))
+        background {
+            assertTrue(Extras.dao(app).rejected().any { it.ckey == keys[photos[1]] && it.tag == "ninja" })
+            assertEquals("the agent knows these were accepted in bulk", 2, Extras.dao(app).accepted().size)
+        }
+    }
+
+    @Test
+    fun theAgentPutsPhotosIntoStories() {
+        val names = background { knownTags(app) }.map { it.name }
+        val eyes = object : Eyes {
+            override fun look(path: String): Sight {
+                val random = kotlin.random.Random(path.substringAfter("/DCIM/").hashCode())
+                val at = Regex("plot(\\d)").find(path)?.groupValues?.get(1)?.toInt()
+                val features = FloatArray(768) { random.nextFloat() - 0.5f + if (at != null && it in at * 80 until at * 80 + 80) 1f else 0f }
+                val scores = FloatArray(names.size)
+                if (at != null) (0..5).forEach { scores[100 + at * 20 + it] = 0.8f } else scores[400 + random.nextInt(300)] = 0.8f
+                return Sight(features, scores)
+            }
+
+            override fun close() = Unit
+        }
+        // saved one after another, the last page first
+        listOf("plot1 c", "plot1 b", "plot1 a", "luz x", "luz y", "plot2 b", "plot2 a", "luz z").forEachIndexed { i, name -> picture("DCIM/Pobrane/$name.png", 40 + i, 300, 200 + 10 * i) }
+        background {
+            fillGalleryCache()
+            Agent.work(app, listOf(path("Pobrane")), Agent.Job.STORIES) { eyes }
+        }
+        assertEquals(Agent.state.error, Agent.Phase.DONE, Agent.state.phase)
+        assertTrue("nothing by itself", background { Extras.dao(app).allStories() }.isEmpty())
+        assertTrue(background { AgentNotes.all(app) }.first().text.startsWith("Historie do przejrzenia: 2"))
+        val found = background { StoryFinder.last(app)!! }.stories.map { story -> story.map { File(it).nameWithoutExtension } }
+        assertEquals(setOf(listOf("plot1 a", "plot1 b", "plot1 c"), listOf("plot2 a", "plot2 b")), found.toSet())
+        val screen = open(StoryProposalsActivity::class.java)
+        settle(800)
+        shoot(screen, "ai_stories")
+        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
+        list.getChildAt(0).findViewById<View>(R.id.story_yes).performClick()
+        settle(1000)
+        assertEquals(3, background { Extras.dao(app).allStoryItems() }.size)
+        assertEquals(1, list.adapter!!.itemCount)
+        list.getChildAt(0).findViewById<View>(R.id.story_no).performClick()
+        settle(1000)
+        assertTrue(screen.findViewById<View>(R.id.extras_placeholder).isShown)
+        background { Agent.work(app, listOf(path("Pobrane")), Agent.Job.STORIES) { eyes } }
+        assertTrue("neither made twice nor proposed after a no", background { StoryFinder.last(app)!! }.stories.isEmpty())
+        assertEquals("Nie ma tu historii, przejrzane zdjęcia: 5", background { AgentNotes.all(app) }.first().text)
+        shoot(open(AgentActivity::class.java), "ai_cards")
     }
 
     @Test
@@ -1477,6 +1715,8 @@ class ScreensTest {
             it.execSQL("DROP TABLE confirmed_tags")
             it.execSQL("DROP TABLE reviewed")
             it.execSQL("DROP TABLE recipes")
+            it.execSQL("DROP TABLE accepted_tags")
+            it.execSQL("DROP TABLE folder_bans")
             it.version = 6
         }
         assertEquals(listOf("samurai"), background { Extras.tagsOf(app, listOf(path("Ninja/dach.png"))) }.values.flatten().map { it.tag })
@@ -1486,6 +1726,8 @@ class ScreensTest {
         // version 1.0.29 had rules without groups
         android.database.sqlite.SQLiteDatabase.openDatabase(app.getDatabasePath("extras.db").path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
             it.execSQL("DROP TABLE recipes")
+            it.execSQL("DROP TABLE accepted_tags")
+            it.execSQL("DROP TABLE folder_bans")
             it.execSQL("CREATE TABLE `recipes` (`tag` TEXT NOT NULL, `part` TEXT NOT NULL, `kind` INTEGER NOT NULL, PRIMARY KEY(`tag`, `part`))")
             it.execSQL("INSERT INTO recipes VALUES ('samurai', 'katana', 1), ('samurai', 'naginata', 1), ('samurai', 'knight', 2)")
             it.version = 9
@@ -1884,7 +2126,7 @@ class ScreensTest {
         ExtrasDatabase.closeForTests()
         val file = app.getDatabasePath("extras.db").path
         android.database.sqlite.SQLiteDatabase.openDatabase(file, null, 0).use { db ->
-            listOf("folder_types", "photo_order", "liked_tags", "main_tags", "looks", "rejected_tags", "agent_before", "placed", "tag_log", "confirmed_tags", "reviewed", "recipes").forEach { db.execSQL("DROP TABLE $it") }
+            listOf("folder_types", "photo_order", "liked_tags", "main_tags", "looks", "rejected_tags", "agent_before", "placed", "tag_log", "confirmed_tags", "reviewed", "recipes", "accepted_tags", "folder_bans").forEach { db.execSQL("DROP TABLE $it") }
             db.version = 1
         }
         background {

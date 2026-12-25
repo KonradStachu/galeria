@@ -48,6 +48,10 @@ object Folders {
             dao.savePhotoOrder(new + folder.drop(old.length), rows.sortedBy { it.position }.map { it.name })
             dao.clearPhotoOrder(folder)
         }
+        dao.folderBans().filter { it.path.isInside(old) }.groupBy { it.path }.forEach { (path, rows) ->
+            dao.saveFolderBans(new + path.drop(old.length), rows.mapTo(HashSet()) { it.tag })
+            dao.clearFolderBans(path)
+        }
         // tags of a photo set belong to its path, comics have theirs tied to the first page
         dao.allTags().filter { it.ckey.startsWith(FOLDER_KEY) && it.ckey.removePrefix(FOLDER_KEY).isInside(old) }.forEach {
             dao.putTags(listOf(it.copy(ckey = FOLDER_KEY + new + it.ckey.removePrefix(FOLDER_KEY).drop(old.length))))
@@ -111,6 +115,20 @@ object Folders {
         return "$prefix$next"
     }
 
+    /**
+     * What must not lie in [path]. Folders above count too, but the closer word wins: a tag wanted right here is not banned by
+     * the folder it is in. Keys of both maps are in lower case.
+     */
+    fun bannedIn(path: String, wanted: Map<String, List<String>>, bans: Map<String, List<String>>): Set<String> {
+        val banned = HashSet<String>()
+        val above = generateSequence(path.lowercase()) { it.substringBeforeLast('/', "").ifEmpty { null } }.toList()
+        above.reversed().forEach {
+            banned.removeAll(wanted[it].orEmpty().toSet())
+            banned.addAll(bans[it].orEmpty())
+        }
+        return banned
+    }
+
     /** Page order in a comic, the chosen shuffle elsewhere, and photos of one story next to each other. */
     fun arrange(context: Context, folder: String, media: ArrayList<Medium>) {
         if (folder.isEmpty() || folder == FAVORITES || folder == RECYCLE_BIN || media.size < 2) return
@@ -126,7 +144,8 @@ object Folders {
             if (order.isNotEmpty()) media.sortBy { order[it.name] ?: -1 }
             if (context.config.getFolderGrouping(folder) and GROUP_BY_NONE != 0) {
                 val byPath = media.associateBy { it.path }
-                val groups = storyGroups(context).map { it.paths }
+                val here = byPath.keys
+                val groups = storyGroups(context).map { it.within(here) }
                 val together = gather(media.map { it.path }, groups).map { byPath.getValue(it) }
                 media.clear()
                 media.addAll(together)
@@ -136,10 +155,29 @@ object Folders {
         }
     }
 
-    class StoryGroup(val id: String, val name: String, val paths: List<String>)
+    /** [copies] of every photo in order. The same photo may lie in two places, and a story shows it once. */
+    class StoryGroup(val id: String, val name: String, val copies: List<List<String>>) {
+        val paths = copies.flatten().distinct()
+
+        fun within(here: Set<String>) = oneOfEach(copies.map { files -> files.filter(here::contains) })
+    }
+
+    /** One file for every photo, from the folder where most of them are. */
+    fun oneOfEach(copies: List<List<String>>): List<String> {
+        val present = copies.filter { it.isNotEmpty() }
+        if (present.all { it.size == 1 }) return present.map { it[0] }.distinct()
+        val folders = present.flatMap { files -> files.map { it.substringBeforeLast('/') }.distinct() }.groupingBy { it }.eachCount()
+        return present.map { files -> files.maxByOrNull { folders.getValue(it.substringBeforeLast('/')) }!! }.distinct()
+    }
+
+    /** Further copies of story photos among [here]. Shown apart from the story they would look like photos torn out of it. */
+    fun spareCopies(here: Set<String>, groups: List<StoryGroup>): Set<String> {
+        val shown = groups.flatMapTo(HashSet()) { it.within(here) }
+        return groups.flatMapTo(HashSet()) { group -> group.paths.filter { it in here && it !in shown } }
+    }
 
     fun storyGroups(context: Context) = Extras.dao(context).storyPhotos().groupBy { it.storyId }
-        .map { (id, rows) -> StoryGroup(id, rows[0].name, rows.map { it.path }.distinct()) }
+        .map { (id, rows) -> StoryGroup(id, rows[0].name, rows.groupBy { it.ckey }.values.map { files -> files.map { it.path } }) }
 
     /** Gives the photos lying directly in each folder a new random order, kept until another sorting is chosen. */
     fun shuffleOrder(context: Context, folders: List<String>) = folders.forEach { folder ->

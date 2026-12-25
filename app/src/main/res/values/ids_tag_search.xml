@@ -9,4 +9,6 @@
     <item name="tag_ban" type="id" />
     <item name="tag_accept_photos" type="id" />
     <item name="tag_kinds" type="id" />
+    <item name="tag_parts" type="id" />
+    <item name="tag_accept_rest" type="id" />
 </resources>

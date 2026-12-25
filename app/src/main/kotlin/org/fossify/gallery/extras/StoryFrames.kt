@@ -19,7 +19,7 @@ class StoryFrames(private val context: Context) : RecyclerView.ItemDecoration() 
     private var owner = emptyMap<String, Int>()
 
     fun update(paths: List<String>, stories: List<Folders.StoryGroup>) {
-        owner = Folders.claim(paths, stories.map { it.paths })
+        owner = Folders.claim(paths, paths.toHashSet().let { here -> stories.map { it.within(here) } })
     }
 
     override fun onDrawOver(canvas: Canvas, list: RecyclerView, state: RecyclerView.State) {

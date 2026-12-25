@@ -25,11 +25,14 @@ import org.fossify.gallery.databinding.ItemFeedBinding
 
 /** An endless list of picks from the gallery. Only the photos around the visible ones are kept in memory. */
 class FeedActivity : ExtrasListActivity() {
-    private class Post(val item: FeedItem, val ratio: Float, var liked: Boolean, var tags: List<TagRow>, var page: Int = 0) {
+    private class Post(val item: FeedItem, val ratio: Float, var liked: Boolean, var tags: Map<String, List<TagRow>>, var page: Int = 0) {
         var isTagListOpen = false
 
         // the agent will write it
         val description = ""
+
+        /** Photos of a story may show different things, so each one has its own tags. */
+        val tagsHere get() = tags[item.unit.paths[page]].orEmpty()
     }
 
     private val posts = ArrayList<Post>()
@@ -38,6 +41,8 @@ class FeedActivity : ExtrasListActivity() {
     private lateinit var layout: LinearLayoutManager
     private var engine: FeedEngine? = null
     private var isLoading = false
+    private var mainTags = emptySet<String>()
+    private var storiesThen = 0
     private var watchedPath: String? = null
     private var watchedSince = 0L
 
@@ -67,12 +72,18 @@ class FeedActivity : ExtrasListActivity() {
         isLoading = true
         posts.clear()
         postsAdapter.notifyDataSetChanged()
-        load({ FeedEngine(Extras.feedItems(this), System.currentTimeMillis(), likedTags = Extras.dao(this).likedTags().toSet()) }) {
+        load({
+            storiesThen = storiesNow()
+            mainTags = Extras.dao(this).mainTags().toSet()
+            FeedEngine(Extras.feedItems(this), System.currentTimeMillis(), likedTags = Extras.dao(this).likedTags().toSet())
+        }) {
             engine = it
             isLoading = false
             more()
         }
     }
+
+    private fun storiesNow() = Extras.dao(this).allStoryItems().hashCode()
 
     private fun more() {
         val source = engine ?: return
@@ -80,8 +91,8 @@ class FeedActivity : ExtrasListActivity() {
         isLoading = true
         load({
             val picks = generateSequence { source.next() }.take(10).toList()
-            val tags = Extras.tagsOf(this, picks.map { it.unit.paths.first() })
-            picks.map { Post(it, ratioOf(it.unit.paths.first()), it.liked, tags[it.unit.paths.first()].orEmpty()) }
+            val tags = Extras.tagsOf(this, picks.flatMap { it.unit.paths })
+            picks.map { Post(it, ratioOf(it.unit.paths.first()), it.liked, it.unit.paths.associateWith { path -> tags[path].orEmpty() }) }
         }) { added ->
             isLoading = false
             if (added.isEmpty()) {
@@ -147,6 +158,8 @@ class FeedActivity : ExtrasListActivity() {
     override fun onResume() {
         super.onResume()
         binding.extrasList.post { watch() }
+        // photos put together in the meantime would still be shown one by one
+        if (!isLoading && posts.isNotEmpty()) load({ storiesNow() }) { if (it != storiesThen && !isLoading) restart() }
     }
 
     private fun openPost(post: Post) {
@@ -211,6 +224,7 @@ class FeedActivity : ExtrasListActivity() {
                     if (page >= 0 && page != post.page) {
                         post.page = page
                         showPosition(post)
+                        showTags(post)
                         watch()
                     }
                 }
@@ -225,17 +239,19 @@ class FeedActivity : ExtrasListActivity() {
         fun showPosition(post: Post) {
             val total = post.item.unit.paths.size
             views.feedPosition.beVisibleIf(total > 1)
-            views.feedPosition.text = "${post.page + 1}/$total"
+            views.feedPosition.text = getString(R.string.feed_story, post.page + 1, total)
         }
 
         fun showTags(post: Post) {
             views.feedChips.removeAllViews()
             // the photo matters here, so a few quiet ones, own before those of the agent
-            val sorted = post.tags.sortedBy { it.source == TAG_FROM_AGENT }
+            val sorted = post.tagsHere.sortedBy { it.source == TAG_FROM_AGENT }
             // "+1" would take as much room as the tag itself
             val shown = if (post.isTagListOpen || sorted.size <= FEW_TAGS + 1) sorted else sorted.take(FEW_TAGS)
             shown.forEach { row ->
-                views.feedChips.addView(quietChip(row.tag, row.source == TAG_FROM_AGENT) { TagsActivity.start(this@FeedActivity, tag = row.tag) })
+                views.feedChips.addView(quietChip(row.tag, row.source == TAG_FROM_AGENT) { TagsActivity.start(this@FeedActivity, tag = row.tag) }.apply {
+                    if (lookOf(row, mainTags) == ChipLook.SOME) chipStrokeColor = ColorStateList.valueOf(DARK_ORANGE)
+                })
             }
             if (sorted.size > FEW_TAGS + 1) {
                 val label = if (post.isTagListOpen) getString(R.string.feed_tags_less) else "+${sorted.size - FEW_TAGS}"
@@ -244,7 +260,7 @@ class FeedActivity : ExtrasListActivity() {
                     showTags(post)
                 }.apply { if (!post.isTagListOpen) contentDescription = getString(R.string.feed_tags_more) })
             }
-            views.feedChips.beVisibleIf(post.tags.isNotEmpty())
+            views.feedChips.beVisibleIf(post.tagsHere.isNotEmpty())
         }
     }
 
@@ -266,7 +282,7 @@ class FeedActivity : ExtrasListActivity() {
             val width = binding.extrasList.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
             // the whole photo with its buttons fits on the screen, a very tall one just gets narrower
             val most = (binding.extrasList.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels) * 0.8f
-            feedPages.layoutParams = feedPages.layoutParams.apply { height = (width * post.ratio).coerceIn(width * 0.2f, most).toInt() }
+            feedPages.layoutParams = feedPages.layoutParams.apply { height = ((if (unit.paths.size > 1) width * 0.9f else width.toFloat()) * post.ratio).coerceIn(width * 0.2f, most).toInt() }
             feedLine.setBackgroundColor(color.adjustAlpha(0.14f))
             feedPages.adapter = PhotosAdapter(post)
             if (post.page > 0) feedPages.scrollToPosition(post.page)
@@ -279,7 +295,7 @@ class FeedActivity : ExtrasListActivity() {
                 val path = unit.paths[post.page]
                 TagsDialog(this@FeedActivity, listOf(path)) {
                     load({ Extras.tagsOf(this@FeedActivity, listOf(path))[path].orEmpty() }) {
-                        post.tags = it
+                        post.tags = post.tags + (path to it)
                         val at = posts.indexOf(post)
                         if (at >= 0) postsAdapter.notifyItemChanged(at)
                     }
@@ -301,8 +317,15 @@ class FeedActivity : ExtrasListActivity() {
     private inner class PhotosAdapter(private val post: Post) : RecyclerView.Adapter<PhotoHolder>() {
         override fun getItemCount() = post.item.unit.paths.size
 
+        override fun getItemViewType(position: Int) = if (itemCount > 1) 1 else 0
+
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = PhotoHolder(ImageView(parent.context).apply {
-            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            // the edge of the next photo tells that there is more to the side
+            val full = parent.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+            val isStory = itemCount > 1
+            layoutParams = RecyclerView.LayoutParams(if (isStory) full * 9 / 10 else ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
+                if (isStory) marginEnd = (6 * resources.displayMetrics.density).toInt()
+            }
         })
 
         override fun onBindViewHolder(holder: PhotoHolder, position: Int) {

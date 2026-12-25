@@ -80,6 +80,14 @@ data class Placed(@PrimaryKey val ckey: String)
 @Entity(tableName = "confirmed_tags", primaryKeys = ["ckey", "tag"])
 data class ConfirmedTag(val ckey: String, val tag: String)
 
+/** A guess of the agent accepted together with many others. Unlike a tag given by hand it says nothing about the other tags of that photo. */
+@Entity(tableName = "accepted_tags", primaryKeys = ["ckey", "tag"])
+data class AcceptedTag(val ckey: String, val tag: String)
+
+/** No photo with [tag] belongs into the folder [path] or below it. */
+@Entity(tableName = "folder_bans", primaryKeys = ["path", "tag"])
+data class FolderBan(val path: String, val tag: String)
+
 const val PART_NEEDED = 0
 const val PART_EITHER = 1
 const val PART_BANNED = 2
@@ -104,7 +112,7 @@ const val AGENT_UNDONE = 4
 const val MARKED_BY_APP = 5
 const val CLEARED = 6
 
-data class StoryPhoto(val storyId: String, val name: String, val path: String)
+data class StoryPhoto(val storyId: String, val name: String, val ckey: String, val path: String)
 
 data class TagCount(val tag: String, val cnt: Int)
 
@@ -176,16 +184,20 @@ abstract class ExtrasDao {
         putRecipes(recipes().filter { it.tag == old || it.part == old }.map {
             RecipePart(if (it.tag == old) new else it.tag, if (it.part == old) new else it.part, it.kind, it.grp)
         }.filter { it.tag != it.part })
+        forgetInRecipes(old)
+        putFolderBans(folderBans().filter { it.tag == old }.map { it.copy(tag = new) })
+        forgetInFolderBans(old)
         removeTag(old, RENAMED)
     }
 
+    /** A banned word is only kept from the photos: tags made of it still need it, so there it stays. */
     @Transaction
     open fun removeTag(tag: String, reason: Int = DELETED_EVERYWHERE) {
         note(mapOf(tag to -rowsWithTag(tag).size), reason)
         deleteTagEverywhere(tag)
         unlikeTag(tag)
         removeMainTag(tag)
-        forgetInRecipes(tag)
+        if (recipes().none { it.part == tag }) deleteRecipe(tag)
         reject(listOf(RejectedTag("*", tag)))
     }
 
@@ -197,6 +209,24 @@ abstract class ExtrasDao {
 
     @Query("DELETE FROM folder_types WHERE path = :path")
     abstract fun deleteFolderType(path: String)
+
+    @Query("SELECT * FROM folder_bans")
+    abstract fun folderBans(): List<FolderBan>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    abstract fun putFolderBans(rows: List<FolderBan>)
+
+    @Query("DELETE FROM folder_bans WHERE path = :path")
+    abstract fun clearFolderBans(path: String)
+
+    @Query("DELETE FROM folder_bans WHERE tag = :tag")
+    abstract fun forgetInFolderBans(tag: String)
+
+    @Transaction
+    open fun saveFolderBans(path: String, tags: Set<String>) {
+        clearFolderBans(path)
+        putFolderBans(tags.map { FolderBan(path, it) })
+    }
 
     @Query("SELECT * FROM photo_order")
     abstract fun allPhotoOrders(): List<PhotoOrder>
@@ -216,7 +246,7 @@ abstract class ExtrasDao {
         putPhotoOrder(names.mapIndexed { i, name -> PhotoOrder(folder, name, i) })
     }
 
-    @Query("SELECT i.storyId AS storyId, s.name AS name, k.path AS path FROM story_items i JOIN stories s ON s.id = i.storyId JOIN media_keys k ON k.ckey = i.ckey ORDER BY s.created, i.storyId, i.position")
+    @Query("SELECT i.storyId AS storyId, s.name AS name, i.ckey AS ckey, k.path AS path FROM story_items i JOIN stories s ON s.id = i.storyId JOIN media_keys k ON k.ckey = i.ckey ORDER BY s.created, i.storyId, i.position, k.path")
     abstract fun storyPhotos(): List<StoryPhoto>
 
     @Query("SELECT * FROM stories ORDER BY name COLLATE NOCASE")
@@ -311,15 +341,31 @@ abstract class ExtrasDao {
     @Query("SELECT * FROM looks WHERE ckey IN (:keys)")
     abstract fun looksFor(keys: List<String>): List<Look>
 
-    @Query("UPDATE tags SET source = 0 WHERE tag = :tag AND source = 1")
-    abstract fun approveGuesses(tag: String)
+    @Query("UPDATE tags SET source = 0 WHERE tag = :tag AND source = 1 AND ckey IN (:keys)")
+    abstract fun approveGuesses(tag: String, keys: List<String>)
+
+    @Query("SELECT * FROM accepted_tags")
+    abstract fun accepted(): List<AcceptedTag>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    abstract fun putAccepted(rows: List<AcceptedTag>)
+
+    @Query("DELETE FROM accepted_tags WHERE tag = :tag AND ckey IN (:keys)")
+    abstract fun forgetAccepted(keys: List<String>, tag: String)
+
+    /** The agent was right about [tag] on the photos with [keys], so these are examples from now on. */
+    @Transaction
+    open fun acceptGuesses(tag: String, keys: List<String>) = keys.chunked(500).forEach { some ->
+        approveGuesses(tag, some)
+        putAccepted(some.map { AcceptedTag(it, tag) })
+    }
 
     /** From now on one of the owner's tags. With [onPhotos] also the photos the agent gave it to are right. */
     @Transaction
     open fun acceptTag(tag: String, onPhotos: Boolean) {
         addMainTags(listOf(MainTag(tag)))
         allow(listOf("*"), tag)
-        if (onPhotos) approveGuesses(tag)
+        if (onPhotos) acceptGuesses(tag, rowsWithTag(tag).filter { it.source == TAG_FROM_AGENT }.map { it.ckey })
     }
 
     @Query("SELECT tag FROM rejected_tags WHERE ckey = '*' ORDER BY tag")
@@ -459,6 +505,7 @@ abstract class ExtrasDao {
     private fun change(some: List<String>, add: Set<String>, remove: Set<String>) {
         add.forEach { tag ->
             putTags(some.map { TagRow(it, tag, TAG_FROM_USER) })
+            forgetAccepted(some, tag)
             allow(some + "*", tag)
         }
         remove.forEach { tag ->
@@ -515,8 +562,8 @@ abstract class ExtrasDao {
 @Database(
     entities = [MediaKey::class, TagRow::class, Story::class, StoryItem::class, Reaction::class, ViewStat::class,
         FolderType::class, PhotoOrder::class, LikedTag::class, MainTag::class,
-        Look::class, RejectedTag::class, AgentBefore::class, Placed::class, TagChange::class, ConfirmedTag::class, Reviewed::class, RecipePart::class],
-    version = 10,
+        Look::class, RejectedTag::class, AgentBefore::class, Placed::class, TagChange::class, ConfirmedTag::class, Reviewed::class, RecipePart::class, AcceptedTag::class, FolderBan::class],
+    version = 11,
     exportSchema = false
 )
 abstract class ExtrasDatabase : RoomDatabase() {
@@ -528,7 +575,7 @@ abstract class ExtrasDatabase : RoomDatabase() {
 
         fun get(context: Context): ExtrasDatabase = db ?: synchronized(this) {
             db ?: Room.databaseBuilder(context.applicationContext, ExtrasDatabase::class.java, "extras.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
                 .build().also { db = it }
         }
 
@@ -557,6 +604,13 @@ abstract class ExtrasDatabase : RoomDatabase() {
         private val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE IF NOT EXISTS `placed` (`ckey` TEXT NOT NULL, PRIMARY KEY(`ckey`))")
+            }
+        }
+
+        private val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `accepted_tags` (`ckey` TEXT NOT NULL, `tag` TEXT NOT NULL, PRIMARY KEY(`ckey`, `tag`))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `folder_bans` (`path` TEXT NOT NULL, `tag` TEXT NOT NULL, PRIMARY KEY(`path`, `tag`))")
             }
         }
 

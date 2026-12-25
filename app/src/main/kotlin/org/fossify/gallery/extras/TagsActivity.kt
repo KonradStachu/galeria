@@ -198,7 +198,11 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
 
     /** With thousands of photos their tags take a moment, so the photos themselves come first. */
     private fun reload() {
-        load({ Extras.visibleMedia(this, withVideos = true).sortedByDescending { it.modified } }) { found ->
+        load({
+            val found = Extras.visibleMedia(this, withVideos = true)
+            val spare = Folders.spareCopies(found.mapTo(HashSet()) { it.path }, Folders.storyGroups(this))
+            found.filter { it.path !in spare }.sortedByDescending { it.modified }
+        }) { found ->
             media = found
             if (!isLoaded && include.isEmpty() && exclude.isEmpty()) show()
             load({
@@ -223,7 +227,7 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
     /** A story is one whole: every photo in it answers to the tags of all of them. */
     private fun withStories(own: Map<String, Set<String>>, media: List<Medium>, stories: List<Folders.StoryGroup>): Map<String, Set<String>> {
         val hearts = media.filter { it.isFavorite }.mapTo(HashSet()) { it.path }
-        val owner = Folders.claim(media.map { it.path }, stories.map { it.paths })
+        val owner = media.map { it.path }.let { paths -> Folders.claim(paths, paths.toHashSet().let { here -> stories.map { it.within(here) } }) }
         val shared = owner.entries.groupBy({ it.value }, { it.key }).mapValues { (_, paths) -> marked(paths, own, hearts) }
         return own.mapValues { (path, _) -> owner[path]?.let(shared::get) ?: marked(listOf(path), own, hearts) }
     }
@@ -246,7 +250,7 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
         val ordered = if (seed == 0L) media else media.sortedBy { shuffleKey(it.path, seed) }
         val found = if (include.isEmpty() && exclude.isEmpty()) ordered else ordered.filter { matchesTags(tagsByPath[it.path].orEmpty(), include, exclude) }
         val byPath = found.associateBy { it.path }
-        results = Folders.gather(found.map { it.path }, groups.map { it.paths }).map(byPath::getValue)
+        results = Folders.gather(found.map { it.path }, groups.map { it.within(byPath.keys) }).map(byPath::getValue)
         frames.update(results.map { it.path }, groups)
         count.text = results.size.toString()
         binding.extrasToolbar.menu.findItem(R.id.order_newest).isVisible = seed != 0L

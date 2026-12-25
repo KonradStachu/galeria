@@ -37,7 +37,7 @@ import org.fossify.gallery.databinding.ItemTagBinding
 
 /** Every tag with its number of photos, own ones before those of the agent. A liked tag comes first when shuffling and shows up more often in the feed. */
 class TagManagerActivity : ExtrasListActivity() {
-    private class Row(val tag: String, val count: Int, val isLiked: Boolean, val isMain: Boolean, val recipe: String?)
+    private class Row(val tag: String, val count: Int, val isLiked: Boolean, val isMain: Boolean, val recipe: String?, val waiting: Int)
 
     private var all = emptyList<Row>()
     private var library = emptyList<LibraryTag>()
@@ -49,6 +49,13 @@ class TagManagerActivity : ExtrasListActivity() {
     // null for all words, true for characters only
     private var characters: Boolean? = null
     private lateinit var kinds: ChipGroup
+
+    // set on entering the tab: the part with something to do
+    private var isAccepting: Boolean? = null
+    private var waiting = emptyList<Row>()
+    private var proposed = emptyList<Row>()
+    private lateinit var parts: ChipGroup
+    private val isAcceptance get() = isAgentTab && isAccepting == true
     private var rows = emptyList<Row>()
     private var isLoaded = false
     private var tabAt = 0
@@ -93,6 +100,7 @@ class TagManagerActivity : ExtrasListActivity() {
             addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
                 override fun onTabSelected(tab: TabLayout.Tab) {
                     tabAt = tab.position
+                    if (isAgentTab && isAccepting == null) isAccepting = all.any { it.isMain && it.waiting > 0 }
                     show()
                     binding.extrasList.scrollToPosition(0)
                 }
@@ -119,6 +127,32 @@ class TagManagerActivity : ExtrasListActivity() {
         }
         binding.extrasHeader.addView(kinds)
         drawKinds()
+        parts = ChipGroup(this).apply {
+            id = R.id.tag_parts
+            setPadding(margin / 2, margin / 2, 0, 0)
+        }
+        binding.extrasHeader.addView(parts)
+    }
+
+    /** Own tags the agent has put on photos, and words of its own that it proposes. */
+    private fun drawParts() {
+        parts.removeAllViews()
+        listOf(true to getString(R.string.tags_to_accept, waiting.size), false to getString(R.string.tags_proposed, proposed.size)).forEach { (part, name) ->
+            parts.addView(makeChip(name, if (part == isAcceptance) ChipLook.ON else ChipLook.OFF).apply {
+                setOnClickListener {
+                    isAccepting = part
+                    show()
+                    binding.extrasList.scrollToPosition(0)
+                }
+            })
+        }
+    }
+
+    private fun acceptEverywhere(row: Row) = ConfirmationDialog(this, getString(R.string.tag_accept_everywhere, row.tag, row.waiting), positive = R.string.tag_accept) {
+        load({
+            val dao = Extras.dao(this)
+            dao.acceptGuesses(row.tag, dao.rowsWithTag(row.tag).filter { it.source == TAG_FROM_AGENT }.map { it.ckey })
+        }) { reload() }
     }
 
     private fun drawKinds() {
@@ -146,7 +180,7 @@ class TagManagerActivity : ExtrasListActivity() {
             banTag(known.tag, row.count) { reload() }
         } else {
             // nothing is lost and the red cross takes it back
-            load({ Extras.dao(this).removeTag(known.tag) }) { reload() }
+            load({ Extras.removeTag(this, known.tag) }) { reload() }
         }
     }
 
@@ -233,10 +267,13 @@ class TagManagerActivity : ExtrasListActivity() {
         val typed = cleanTag(search.text.toString())
         val (official, guessed) = all.partition { it.isMain }
         // the agent's tags on photos deleted since are of no use
-        val fresh = guessed.filter { it.count > 0 }
+        proposed = guessed.filter { it.count > 0 }
+        waiting = official.filter { it.waiting > 0 }.sortedByDescending { it.waiting }
         tabs.getTabAt(0)?.text = getString(R.string.tags_official_count, official.size)
-        tabs.getTabAt(1)?.text = getString(R.string.tags_of_agent_count, fresh.size)
+        tabs.getTabAt(1)?.text = getString(R.string.tags_of_agent_count, waiting.size + proposed.size)
         kinds.beVisibleIf(isLibrary)
+        parts.beVisibleIf(isAgentTab)
+        if (isAgentTab) drawParts()
         if (isLibrary) {
             showLibrary(typed)
             tagsAdapter.notifyDataSetChanged()
@@ -244,10 +281,10 @@ class TagManagerActivity : ExtrasListActivity() {
             binding.extrasPlaceholder.beVisibleIf(isLoaded && found.isEmpty())
             return
         }
-        val here = if (isAgentTab) fresh else official
+        val here = if (isAcceptance) waiting else if (isAgentTab) proposed else official
         rows = if (typed.isEmpty()) here else here.filter { it.tag.contains(typed) }.sortedBy { !it.tag.startsWith(typed) }
         tagsAdapter.notifyDataSetChanged()
-        binding.extrasPlaceholder.setText(if (here.isNotEmpty()) R.string.tag_search_none else if (isAgentTab) R.string.tags_of_agent_none else R.string.tags_empty)
+        binding.extrasPlaceholder.setText(if (here.isNotEmpty()) R.string.tag_search_none else if (isAcceptance) R.string.tags_to_accept_none else if (isAgentTab) R.string.tags_of_agent_none else R.string.tags_empty)
         binding.extrasPlaceholder.beVisibleIf(isLoaded && rows.isEmpty())
     }
 
@@ -262,9 +299,11 @@ class TagManagerActivity : ExtrasListActivity() {
         val main = dao.mainTags().toSet()
         // only what is on this phone, a tag may also belong to photos deleted long ago
         val paths = Extras.visibleMedia(this, withVideos = true).map { it.path } + Extras.comics(this).map { it.path }
-        val counts = Extras.tagsOf(this, paths).values.flatten().groupingBy { it.tag }.eachCount()
+        val given = Extras.tagsOf(this, paths).values.flatten()
+        val counts = given.groupingBy { it.tag }.eachCount()
+        val undecided = given.filter { it.source == TAG_FROM_AGENT }.groupingBy { it.tag }.eachCount()
         val recipes = dao.recipes().groupBy { it.tag }.mapValues { recipeText(it.value) }
-        (dao.tagCounts().map { it.tag } + liked + main).distinct().map { Row(it, counts[it] ?: 0, it in liked, it in main, recipes[it]) }
+        (dao.tagCounts().map { it.tag } + liked + main).distinct().map { Row(it, counts[it] ?: 0, it in liked, it in main, recipes[it], undecided[it] ?: 0) }
             .also { list ->
                 byTag = list.associateBy { it.tag }
                 banned = dao.bannedTags().toSet()
@@ -297,7 +336,7 @@ class TagManagerActivity : ExtrasListActivity() {
                     4 -> TagHistoryActivity.start(this@TagManagerActivity, row.tag)
                     6 -> TagPhotosActivity.start(this@TagManagerActivity, row.tag)
                     else -> ConfirmationDialog(this@TagManagerActivity, getString(R.string.tag_delete_question, row.tag, row.count)) {
-                        load({ Extras.dao(this@TagManagerActivity).removeTag(row.tag) }) { reload() }
+                        load({ Extras.removeTag(this@TagManagerActivity, row.tag) }) { reload() }
                     }
                 }
                 true
@@ -375,6 +414,17 @@ class TagManagerActivity : ExtrasListActivity() {
                 tagMenu.applyColorFilter(color)
                 tagMenu.setOnClickListener { banTag(row.tag, row.count) { reload() } }
                 tagHolder.setOnClickListener { TagPhotosActivity.start(this@TagManagerActivity, row.tag) }
+                return@with
+            }
+            if (isAcceptance) {
+                tagCount.text = row.waiting.toString()
+                tagRecipe.beGone()
+                tagLike.setImageResource(org.fossify.commons.R.drawable.ic_check_vector)
+                tagLike.contentDescription = getString(R.string.tag_accept)
+                tagLike.applyColorFilter(ACCEPT_COLOR)
+                tagLike.setOnClickListener { acceptEverywhere(row) }
+                tagMenu.beInvisible()
+                tagHolder.setOnClickListener { TagPhotosActivity.start(this@TagManagerActivity, row.tag, onlyWaiting = true) }
                 return@with
             }
             tagLike.contentDescription = getString(R.string.like)
