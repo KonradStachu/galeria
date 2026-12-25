@@ -228,6 +228,9 @@ abstract class ExtrasDao {
         putFolderBans(tags.map { FolderBan(path, it) })
     }
 
+    @Query("SELECT path FROM media_keys WHERE ckey = :ckey")
+    abstract fun pathsOf(ckey: String): List<String>
+
     @Query("SELECT * FROM photo_order")
     abstract fun allPhotoOrders(): List<PhotoOrder>
 

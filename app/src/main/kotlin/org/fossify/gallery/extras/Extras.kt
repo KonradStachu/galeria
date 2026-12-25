@@ -125,7 +125,9 @@ object Extras {
 
         val liked = dao.allReactions().filter { it.value == 1 }.map { it.ckey }.toHashSet()
         val favorites = context.getFavoritePaths().toHashSet()
-        keys.filter { it.value in liked && it.key !in favorites }.keys.forEach {
+        // one copy of a photo in the favorites is enough
+        val starred = favorites.mapNotNullTo(HashSet()) { keys[it] }
+        keys.entries.filter { it.value in liked && starred.add(it.value) }.map { it.key }.forEach {
             context.favoritesDB.insert(context.getFavoriteFromPath(it))
             context.mediaDB.updateFavorite(it, true)
         }
@@ -193,9 +195,13 @@ object Extras {
         if (value == 1) {
             context.favoritesDB.insert(context.getFavoriteFromPath(path))
         } else {
-            context.favoritesDB.deleteFavoritePath(path)
+            // a star left on a copy would bring the heart back
+            (keyOf(context, path)?.let { dao(context).pathsOf(it) }.orEmpty() + path).distinct().forEach {
+                context.favoritesDB.deleteFavoritePath(it)
+                context.mediaDB.updateFavorite(it, false)
+            }
         }
-        context.mediaDB.updateFavorite(path, value == 1)
+        if (value == 1) context.mediaDB.updateFavorite(path, true)
         rememberReaction(context, path, value)
     }
 
@@ -280,6 +286,7 @@ object Extras {
                 folder = unit.paths.first().getParentPath(),
                 tags = unitKeys.flatMap { tags[it].orEmpty() }.toSet(),
                 liked = unitKeys.any { reactions[it] == 1 },
+                allLiked = unitKeys.isNotEmpty() && unitKeys.all { reactions[it] == 1 },
                 disliked = unitKeys.isNotEmpty() && unitKeys.all { reactions[it] == -1 },
                 views = stats.maxOfOrNull { it.count } ?: 0,
                 skips = stats.minOfOrNull { it.skips } ?: 0,

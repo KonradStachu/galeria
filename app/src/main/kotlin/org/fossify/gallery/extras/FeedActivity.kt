@@ -92,7 +92,7 @@ class FeedActivity : ExtrasListActivity() {
         load({
             val picks = generateSequence { source.next() }.take(10).toList()
             val tags = Extras.tagsOf(this, picks.flatMap { it.unit.paths })
-            picks.map { Post(it, ratioOf(it.unit.paths.first()), it.liked, it.unit.paths.associateWith { path -> tags[path].orEmpty() }) }
+            picks.map { Post(it, ratioOf(it.unit.paths.first()), it.allLiked, it.unit.paths.associateWith { path -> tags[path].orEmpty() }) }
         }) { added ->
             isLoading = false
             if (added.isEmpty()) {
@@ -167,11 +167,12 @@ class FeedActivity : ExtrasListActivity() {
         if (unit.isStory) RandomActivity.startStory(this, unit.id.removePrefix("s:")) else RandomActivity.startList(this, unit.paths, 0)
     }
 
+    /** The heart of a story is the heart of all its photos, so the whole of it is in the favorites. */
     private fun setLiked(post: Post, holder: Holder) {
         post.liked = !post.liked
         holder.showLiked(post.liked)
-        val path = post.item.unit.paths[post.page]
-        load({ Extras.setReaction(this, path, if (post.liked) 1 else 0) }) {}
+        val value = if (post.liked) 1 else 0
+        load({ post.item.unit.paths.forEach { Extras.setReaction(this, it, value) } }) {}
     }
 
     private fun hide(post: Post) {

@@ -29,6 +29,7 @@ import org.fossify.gallery.activities.MediaActivity
 import org.fossify.gallery.databases.GalleryDatabase
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extensions.directoryDB
+import org.fossify.commons.helpers.FAVORITES
 import org.fossify.gallery.extensions.favoritesDB
 import org.fossify.gallery.extensions.mediaDB
 import org.fossify.gallery.extensions.updateFavorite
@@ -2410,6 +2411,38 @@ class ScreensTest {
     }
 
     @Test
+    fun aHeartForAStoryIsForAllItsPhotos() {
+        val pages = listOf("Ninja/cien.png", "Samuraje/zbroja 1.png", "Ninja/dach.png").map(::path)
+        background { Extras.saveStory(app, null, "", Extras.index(app, pages).let { index -> pages.map(index::getValue) }) }
+        // one of them has had a heart before
+        background { Extras.setReaction(app, pages[1], 1) }
+        fun favorites() = background { app.favoritesDB.getValidFavoritePaths() }.toSet()
+        val feed = open(FeedActivity::class.java)
+        settle(1000)
+        val posts = feed.findViewById<RecyclerView>(R.id.extras_list)
+        fun story() = (0 until posts.childCount).map(posts::getChildAt).firstOrNull { (it.findViewById<RecyclerView>(R.id.feed_pages).adapter?.itemCount ?: 0) > 1 }
+        waitFor { story() ?: null.also { posts.scrollBy(0, 900) } }
+        story()!!.findViewById<View>(R.id.feed_like).performClick()
+        settle(800)
+        assertEquals("all of them, not only the one on the screen", pages.toSet(), favorites())
+        background { Extras.refresh(app) }
+        assertEquals("the copy of the first one stays out", pages.toSet(), favorites())
+
+        // together in the favorites, whatever the usual order is
+        val media = background { ArrayList(Extras.visibleMedia(app, FAVORITES).sortedBy { it.name }) }
+        background { Folders.arrange(app, FAVORITES, media) }
+        assertEquals(pages, media.map { it.path })
+
+        story()!!.findViewById<View>(R.id.feed_like).performClick()
+        settle(800)
+        assertTrue(favorites().isEmpty())
+        background {
+            Extras.refresh(app)
+            assertTrue(Extras.dao(app).allReactions().isEmpty())
+        }
+    }
+
+    @Test
     fun feedShowsPhotosStoriesAndRemembersHearts() {
         makeStoryAndTags()
         val screen = open(FeedActivity::class.java)
@@ -2427,10 +2460,12 @@ class ScreensTest {
         assertTrue("the bar is not dark", Color.luminance(colorBefore) < .05f)
         list.scrollBy(0, -900)
         settle(300)
+        // the order is random: a story gets as many hearts as it has photos
+        val photos = find(list, RecyclerView::class.java) { it.id == R.id.feed_pages }!!.adapter!!.itemCount
         find(list, View::class.java) { it.id == R.id.feed_like }!!.performClick()
-        settle()
-        assertEquals(1, background { Extras.dao(app).allReactions().size })
-        assertEquals(1, background { app.mediaDB.getFavorites().size })
+        settle(800)
+        assertEquals(photos, background { Extras.dao(app).allReactions().size })
+        assertEquals(photos, background { app.mediaDB.getFavorites().size })
         find(list, View::class.java) { it.id == R.id.feed_less }!!.performClick()
         settle()
         assertEquals(5, list.adapter!!.itemCount)

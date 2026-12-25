@@ -12,7 +12,8 @@ data class FeedItem(
     val disliked: Boolean = false,
     val views: Int = 0,
     val skips: Int = 0,
-    val lastSeen: Long = 0
+    val lastSeen: Long = 0,
+    val allLiked: Boolean = false
 )
 
 /**

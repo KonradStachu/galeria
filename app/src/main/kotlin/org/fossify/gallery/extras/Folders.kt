@@ -131,9 +131,9 @@ object Folders {
 
     /** Page order in a comic, the chosen shuffle elsewhere, and photos of one story next to each other. */
     fun arrange(context: Context, folder: String, media: ArrayList<Medium>) {
-        if (folder.isEmpty() || folder == FAVORITES || folder == RECYCLE_BIN || media.size < 2) return
+        if (folder.isEmpty() || folder == RECYCLE_BIN || media.size < 2) return
         try {
-            if (isComic(context, folder)) {
+            if (folder != FAVORITES && isComic(context, folder)) {
                 val names = AlphanumericComparator()
                 media.sortWith { a, b -> names.compare(a.name.lowercase(), b.name.lowercase()) }
                 return
