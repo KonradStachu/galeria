@@ -13,6 +13,10 @@
     <item name="agent_check_tags" type="id" />
     <item name="agent_check_folder" type="id" />
     <item name="agent_recipes" type="id" />
+    <item name="agent_expand" type="id" />
+    <item name="expand_search" type="id" />
+    <item name="expand_picked" type="id" />
+    <item name="expand_others" type="id" />
     <item name="agent_stories" type="id" />
     <item name="story_yes" type="id" />
     <item name="story_change" type="id" />

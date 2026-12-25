@@ -19,7 +19,7 @@ object Agent {
     enum class Phase { IDLE, LOOKING, TAGGING, DONE, FAILED }
 
     enum class Job {
-        TAGS, SORT, ANALYZE, CHECK_TAGS, CHECK_FOLDER, STORIES;
+        TAGS, SORT, ANALYZE, CHECK_TAGS, CHECK_FOLDER, STORIES, EXPAND;
 
         val isAboutFolders get() = this == SORT || this == CHECK_FOLDER
     }
@@ -30,9 +30,12 @@ object Agent {
         val seenKeys: Set<String> = emptySet(), val taggedKeys: Set<String> = emptySet()
     )
 
+    /** New photos to go through for each chosen tag, and [strangers]: tags the agent cannot look for yet. */
+    class Expansion(val found: List<TagCount>, val strangers: List<String>)
+
     class State(
         val phase: Phase = Phase.IDLE, val done: Int = 0, val total: Int = 0, val secondsLeft: Long = -1,
-        val report: Report? = null, val sorted: Matching? = null, val checkedTags: TagCheck? = null, val stories: StoryFinding? = null, val error: String? = null
+        val report: Report? = null, val sorted: Matching? = null, val checkedTags: TagCheck? = null, val stories: StoryFinding? = null, val expanded: Expansion? = null, val error: String? = null
     ) {
         val isBusy get() = phase == Phase.LOOKING || phase == Phase.TAGGING
     }
@@ -116,6 +119,14 @@ object Agent {
                 look(context, Extras.index(context, paths).entries.associate { it.value to listOf(it.key) }, emptySet(), open)
                 state = State(Phase.TAGGING)
                 return State(Phase.DONE, stories = StoryFinder.find(context, targets))
+            }
+            if (job == Job.EXPAND) {
+                val everything = subjects(context, null)
+                look(context, everything.mapValues { it.value.files }, emptySet(), open)
+                state = State(Phase.TAGGING, state.done, state.total)
+                // what the message leads to
+                tagged = only.orEmpty()
+                return State(Phase.DONE, expanded = expand(context, everything.keys, only.orEmpty()))
             }
             lookAgainAtGifs(context)
             val everything = subjects(context, only)
@@ -229,8 +240,8 @@ object Agent {
         val refused: Map<String, Set<String>>, val main: List<String>, val rules: List<Rule>, val learned: List<String>, val waiting: List<TagCount>
     )
 
-    /** Learns from everything in [present]. */
-    private fun learn(context: Context, present: Set<String>): Knowledge? {
+    /** Learns from everything in [present], all tags or [only] some. */
+    private fun learn(context: Context, present: Set<String>, only: Set<String>? = null): Knowledge? {
         val dao = Extras.dao(context)
         val vocabulary = knownTags(context)
         val concepts = Concepts(vocabulary, dao.recipes())
@@ -250,7 +261,7 @@ object Agent {
         val mean = FloatArray(photos[0].packed.size)
         photos.forEach { photo -> unpackFeatures(photo.packed).forEachIndexed { i, x -> mean[i] += x / photos.size } }
 
-        val main = (dao.mainTags() + concepts.names).distinct().filter { it !in FILE_TAGS && "*" !in refused[it].orEmpty() }
+        val main = (dao.mainTags() + concepts.names).distinct().filter { it !in FILE_TAGS && "*" !in refused[it].orEmpty() && (only == null || it in only) }
 
         // accepting one guess on a photo does not mean that the owner has thought about all its other tags
         val accepted = dao.accepted().groupBy({ it.ckey }, { it.tag }).mapValues { it.value.toSet() }
@@ -341,6 +352,30 @@ object Agent {
         return Report(taggedKeys.size, found.size, counts, known.learned, known.waiting.sortedByDescending { it.cnt }, seen, taggedKeys)
     }
 
+    /**
+     * Looks through the whole gallery for a few chosen tags only. The owner goes through everything it finds, so it may be bolder
+     * than usual. All other tags stay as they are.
+     */
+    private fun expand(context: Context, present: Set<String>, tags: List<String>): Expansion {
+        val dao = Extras.dao(context)
+        // choosing a word from the library makes it an own one
+        val main = dao.mainTags().toSet()
+        tags.filter { it !in main }.forEach { dao.acceptTag(it, false) }
+        val known = learn(context, present, tags.toSet()) ?: return Expansion(emptyList(), tags)
+        val found = known.rules.flatMap { rule ->
+            known.photos.filter { isFree(it.key, rule.tag, known.own, known.refused) }
+                .map { rule.rule.score(unpackFeatures(it.packed, known.mean), priorOf(it, rule.meaning)) to it.key }
+                .filter { it.first > rule.rule.threshold - BOLDER }
+                .sortedByDescending { it.first }.take(rule.most)
+                .map { TagRow(it.second, rule.tag, TAG_FROM_AGENT) }
+        }
+        val before = known.rows.filter { it.source == TAG_FROM_AGENT }.mapTo(HashSet()) { it.ckey to it.tag }
+        val able = known.rules.map { it.tag }
+        dao.replaceAgentTagsOf(able, present, found)
+        val fresh = found.filter { (it.ckey to it.tag) !in before }.groupingBy { it.tag }.eachCount()
+        return Expansion(able.map { TagCount(it, fresh[it] ?: 0) }.sortedByDescending { it.cnt }, tags - able.toSet())
+    }
+
     private fun isFree(key: String, tag: String, own: Map<String, Set<String>>, refused: Map<String, Set<String>>) =
         tag !in own[key].orEmpty() && refused[tag].orEmpty().let { key !in it && "*" !in it }
 
@@ -399,6 +434,9 @@ object Agent {
     private const val PAGES = 6
     private const val PAGE = 300
     private const val PROPOSALS = 10
+
+    // about 20% sure instead of 35%
+    private const val BOLDER = 0.75f
     private const val MOST_MISSING = 6
     private const val MOST_PROPOSED = 500
 }

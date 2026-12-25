@@ -1051,6 +1051,89 @@ class ScreensTest {
     }
 
     @Test
+    fun chosenTagsAreLookedForInTheWholeGallery() {
+        val names = background { knownTags(app) }.map { it.name }
+        val eyes = object : Eyes {
+            override fun look(path: String): Sight {
+                val random = kotlin.random.Random(path.substringAfterLast('/').hashCode())
+                val scores = FloatArray(names.size)
+                // too unsure for the usual tagging
+                if (path.endsWith("zbroja 1.png")) scores[names.indexOf("katana")] = 0.25f
+                if (path.endsWith("zbroja 2.png")) scores[names.indexOf("katana")] = 0.9f
+                if (path.endsWith("dach.png")) scores[names.indexOf("mask")] = 0.9f
+                return Sight(FloatArray(768) { random.nextFloat() - 0.5f }, scores)
+            }
+
+            override fun close() = Unit
+        }
+        val dach = path("Ninja/dach.png")
+        background {
+            Extras.dao(app).putTags(listOf(TagRow(Extras.index(app, listOf(dach)).getValue(dach), "roof", TAG_FROM_AGENT)))
+            Extras.changeTags(app, listOf(dach), setOf("moje slowo"), emptySet())
+            Agent.work(app, listOf("katana", "moje slowo"), Agent.Job.EXPAND) { eyes }
+        }
+        assertEquals(Agent.state.error, Agent.Phase.DONE, Agent.state.phase)
+        val tags = background { Extras.tagsOf(app, Extras.visibleMedia(app).map { it.path }) }.mapKeys { it.key.substringAfterLast('/') }
+        assertEquals(setOf("zbroja 1.png", "zbroja 2.png"), tags.filterValues { rows -> rows.any { it.tag == "katana" && it.source == TAG_FROM_AGENT } }.keys)
+        assertEquals("other tags stay and none are proposed", setOf("roof", "moje slowo"), tags.getValue("dach.png").map { it.tag }.toSet())
+        assertTrue("katana" in background { Extras.dao(app).mainTags() })
+        val note = background { AgentNotes.all(app) }.first()
+        assertEquals("Nowe zdjęcia do sprawdzenia: katana (2)\nAI ich jeszcze nie zna, daj je najpierw co najmniej 5 zdjęciom: moje slowo", note.text)
+        val screen = open(TagManagerActivity::class.java, note.screen(app)!!)
+        settle(800)
+        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
+        assertEquals("katana", list.getChildAt(0).findViewById<TextView>(R.id.tag_name).text.toString())
+        background { Agent.work(app, listOf("katana"), Agent.Job.EXPAND) { eyes } }
+        assertEquals("nothing new the second time", "Nowe zdjęcia do sprawdzenia: katana (0)", background { AgentNotes.all(app) }.first().text)
+        assertEquals(TagPhotosActivity::class.java.name, background { AgentNotes.all(app) }.first().screen(app)!!.component!!.className)
+
+        val picker = open(ExpandTagsActivity::class.java)
+        settle(1000)
+        fun chips(id: Int) = picker.findViewById<ViewGroup>(id).let { group -> (0 until group.childCount).map { group.getChildAt(it) as TextView } }
+        assertEquals(setOf("katana", "moje slowo"), chips(R.id.expand_others).map { it.text.toString() }.toSet())
+        chips(R.id.expand_others).first { it.text == "katana" }.performClick()
+        settle(200)
+        picker.findViewById<TextView>(R.id.expand_search).text = "naginata"
+        settle(300)
+        chips(R.id.expand_others).first { it.text == "naginata" }.performClick()
+        settle(300)
+        assertEquals(listOf("katana", "naginata"), chips(R.id.expand_picked).map { it.text.toString() })
+        assertEquals("Szukaj zdjęć (2)", picker.findViewById<TextView>(R.id.extras_button).text.toString())
+        shoot(picker, "expand_tags")
+        app.config.wasGalleryAnalyzed = true
+        shoot(open(AgentActivity::class.java).also { settle(500) }, "ai_cards2")
+    }
+
+    @Test
+    fun everyGuessCanBeFoundToAccept() {
+        picture("DCIM/Komiks/1.png", 81, 40, 60)
+        picture("DCIM/Komiks/2.png", 82, 40, 60)
+        picture("DCIM/Sejf/a.png", 83, 40, 60)
+        val pages = listOf("Komiks/2.png", "Sejf/a.png", "Ninja/dach.png").map(::path)
+        background {
+            fillGalleryCache()
+            val dao = Extras.dao(app)
+            val keys = Extras.index(app, pages)
+            Folders.setType(app, path("Komiks"), Folders.COMIC)
+            app.config.addFolderProtection(path("Sejf"), "hash", 1)
+            dao.acceptTag("elf", false)
+            dao.putTags(keys.values.map { TagRow(it, "elf", TAG_FROM_AGENT) })
+            val tagged = Extras.tagged(app)
+            assertTrue("a page of a comic", pages[0] in tagged.paths)
+            assertTrue("a locked folder stays closed", pages[1] !in tagged.paths)
+            assertEquals("but it is said that something waits there", 1, tagged.closed)
+        }
+        val screen = open(TagManagerActivity::class.java)
+        settle(800)
+        screen.findViewById<com.google.android.material.tabs.TabLayout>(R.id.tag_tabs).getTabAt(1)!!.select()
+        settle(500)
+        val row = screen.findViewById<RecyclerView>(R.id.extras_list).getChildAt(0)
+        assertEquals("elf" to "2", row.findViewById<TextView>(R.id.tag_name).text.toString() to row.findViewById<TextView>(R.id.tag_count).text.toString())
+        assertTrue(screen.findViewById<View>(R.id.tag_closed_note).isShown)
+        shoot(screen, "tags_closed")
+    }
+
+    @Test
     fun goingThroughPhotosOfATagIsContinuedWhereItStopped() {
         (100 until 190).forEach { picture("DCIM/Ninja/p$it.png", it, 40, 40) }
         background {
@@ -1066,16 +1149,31 @@ class ScreensTest {
         list.scrollBy(0, 1500)
         settle(300)
         val from = grid(list).findFirstCompletelyVisibleItemPosition()
-        val names = (from until from + 8).map { name(list, it) }
-        // six in a row do not fit, the next one is where to go on
-        (from until from + 6).forEach { grid(list).findViewByPosition(it)!!.performClick() }
+        val names = (from until from + 6).map { name(list, it) }
+        // four in a row do not fit, the next one is where to go on
+        (from until from + 4).forEach { grid(list).findViewByPosition(it)!!.performClick() }
         settle(300)
         screen.findViewById<View>(R.id.extras_button).performClick()
         settle(1000)
         waitFor { grid(list).findViewByPosition(from) }
-        assertEquals(84, list.adapter!!.itemCount)
-        assertEquals("the photos that moved up start at the top", from / 3 * 3, grid(list).findFirstVisibleItemPosition())
-        assertEquals(names[6], name(list, from))
+        assertEquals(86, list.adapter!!.itemCount)
+        assertEquals("the photos that moved up start at the top", from / 2 * 2, grid(list).findFirstVisibleItemPosition())
+        assertEquals(names[4], name(list, from))
+
+        shoot(screen, "tag_photos_large")
+        fun columns(count: Int) {
+            screen.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.extras_toolbar).menu.performIdentifierAction(R.id.tag_photo_size, 0)
+            settle(500)
+            val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+            find(dialog.window!!.decorView, android.widget.RadioButton::class.java) { it.text.startsWith("$count ") }!!.performClick()
+            settle(500)
+        }
+        columns(1)
+        assertEquals(1, grid(list).spanCount)
+        shoot(screen, "tag_photos_one")
+        columns(2)
+        grid(list).scrollToPositionWithOffset(from, 0)
+        waitFor { grid(list).findViewByPosition(from + 1) }
 
         // marked but not taken off, and then the phone goes to sleep and closes the app
         grid(list).findViewByPosition(from + 1)!!.performClick()
@@ -1086,10 +1184,10 @@ class ScreensTest {
         val list2 = again.findViewById<RecyclerView>(R.id.extras_list)
         waitFor { grid(list2).findViewByPosition(from) }
         assertEquals("Zdejmij tag (1)", again.findViewById<TextView>(R.id.extras_button).text.toString())
-        assertEquals(from / 3 * 3, grid(list2).findFirstVisibleItemPosition())
+        assertEquals(from / 2 * 2, grid(list2).findFirstVisibleItemPosition())
         again.findViewById<View>(R.id.extras_button).performClick()
         settle(1000)
-        assertTrue(names[7] !in background { Extras.dao(app).rowsWithTag("ninja").flatMap { Extras.dao(app).pathsOf(it.ckey) } }.map { it.substringAfterLast('/') })
+        assertTrue(names[5] !in background { Extras.dao(app).rowsWithTag("ninja").flatMap { Extras.dao(app).pathsOf(it.ckey) } }.map { it.substringAfterLast('/') })
     }
 
     @Test

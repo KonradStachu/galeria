@@ -32,7 +32,9 @@ import org.fossify.commons.extensions.setupDialogStuff
 import org.fossify.commons.extensions.toast
 import org.fossify.commons.models.RadioItem
 import org.fossify.commons.views.MyEditText
+import org.fossify.commons.views.MyTextView
 import org.fossify.gallery.R
+import org.fossify.gallery.extensions.config
 import org.fossify.gallery.databinding.ItemTagBinding
 
 /** Every tag with its number of photos, own ones before those of the agent. A liked tag comes first when shuffling and shows up more often in the feed. */
@@ -55,10 +57,17 @@ class TagManagerActivity : ExtrasListActivity() {
     private var waiting = emptyList<Row>()
     private var proposed = emptyList<Row>()
     private lateinit var parts: ChipGroup
+
+    // photos to accept in folders that are not shown here
+    private var closed = 0
+    private lateinit var closedNote: MyTextView
     private val isAcceptance get() = isAgentTab && isAccepting == true
     private var rows = emptyList<Row>()
     private var isLoaded = false
     private var tabAt = 0
+
+    // tags the agent has just looked for, these go first
+    private val searched by lazy { intent.getStringArrayExtra(SEARCHED).orEmpty().toSet() }
     private val isAgentTab get() = tabAt == 1
     private val isLibrary get() = tabAt == 2
     private lateinit var tabs: TabLayout
@@ -77,6 +86,10 @@ class TagManagerActivity : ExtrasListActivity() {
         setupSearch()
         setupTabs()
         setupKinds()
+        if (searched.isNotEmpty()) {
+            isAccepting = true
+            tabs.getTabAt(1)?.select()
+        }
         binding.extrasToolbar.menu.add(0, R.id.tag_new, 0, R.string.recipe_new_tag).apply {
             icon = androidx.appcompat.content.res.AppCompatResources.getDrawable(this@TagManagerActivity, org.fossify.commons.R.drawable.ic_plus_vector)!!.mutate().apply { setTint(getProperTextColor()) }
             setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
@@ -132,6 +145,13 @@ class TagManagerActivity : ExtrasListActivity() {
             setPadding(margin / 2, margin / 2, 0, 0)
         }
         binding.extrasHeader.addView(parts)
+        closedNote = MyTextView(this).apply {
+            id = R.id.tag_closed_note
+            setTextColor(getProperTextColor())
+            alpha = 0.7f
+            setPadding(margin, 0, margin, margin / 2)
+        }
+        binding.extrasHeader.addView(closedNote)
     }
 
     /** Own tags the agent has put on photos, and words of its own that it proposes. */
@@ -268,11 +288,13 @@ class TagManagerActivity : ExtrasListActivity() {
         val (official, guessed) = all.partition { it.isMain }
         // the agent's tags on photos deleted since are of no use
         proposed = guessed.filter { it.count > 0 }
-        waiting = official.filter { it.waiting > 0 }.sortedByDescending { it.waiting }
+        waiting = official.filter { it.waiting > 0 }.sortedWith(compareByDescending<Row> { it.tag in searched }.thenByDescending { it.waiting })
         tabs.getTabAt(0)?.text = getString(R.string.tags_official_count, official.size)
         tabs.getTabAt(1)?.text = getString(R.string.tags_of_agent_count, waiting.size + proposed.size)
         kinds.beVisibleIf(isLibrary)
         parts.beVisibleIf(isAgentTab)
+        closedNote.beVisibleIf(isAcceptance && closed > 0)
+        closedNote.text = getString(R.string.tags_closed, closed)
         if (isAgentTab) drawParts()
         if (isLibrary) {
             showLibrary(typed)
@@ -298,8 +320,9 @@ class TagManagerActivity : ExtrasListActivity() {
         val liked = dao.likedTags().toSet()
         val main = dao.mainTags().toSet()
         // only what is on this phone, a tag may also belong to photos deleted long ago
-        val paths = Extras.visibleMedia(this, withVideos = true).map { it.path } + Extras.comics(this).map { it.path }
-        val given = Extras.tagsOf(this, paths).values.flatten()
+        val tagged = Extras.tagged(this)
+        closed = tagged.closed
+        val given = Extras.tagsOf(this, tagged.paths).values.flatten()
         val counts = given.groupingBy { it.tag }.eachCount()
         val undecided = given.filter { it.source == TAG_FROM_AGENT }.groupingBy { it.tag }.eachCount()
         val recipes = dao.recipes().groupBy { it.tag }.mapValues { recipeText(it.value) }
@@ -327,11 +350,13 @@ class TagManagerActivity : ExtrasListActivity() {
             menu.add(0, 6, 0, R.string.tag_photos)
             menu.add(0, 1, 1, org.fossify.commons.R.string.rename)
             menu.add(0, 5, 1, R.string.recipe_option)
+            if (config.wasGalleryAnalyzed && row.tag !in FILE_TAGS) menu.add(0, 7, 1, R.string.agent_expand)
             menu.add(0, 4, 3, R.string.tag_history)
             menu.add(0, 2, 2, org.fossify.commons.R.string.delete)
             setOnMenuItemClickListener {
                 when (it.itemId) {
                     1 -> rename(row)
+                    7 -> Agent.startFor(this@TagManagerActivity, listOf(row.tag), Agent.Job.EXPAND) { toast(R.string.agent_expand_started) }
                     5 -> RecipeDialog(this@TagManagerActivity, row.tag) { reload() }
                     4 -> TagHistoryActivity.start(this@TagManagerActivity, row.tag)
                     6 -> TagPhotosActivity.start(this@TagManagerActivity, row.tag)
@@ -476,7 +501,12 @@ class TagManagerActivity : ExtrasListActivity() {
         }
     }
 
-    private companion object {
+    companion object {
+        private const val SEARCHED = "searched"
+
+        fun toAccept(context: android.content.Context, tags: List<String>) =
+            android.content.Intent(context, TagManagerActivity::class.java).putExtra(SEARCHED, tags.toTypedArray())
+
         const val ACCEPT_COLOR = 0xFF66BB6A.toInt()
         const val BAN_COLOR = 0xFFE57373.toInt()
     }

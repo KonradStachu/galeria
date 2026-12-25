@@ -643,6 +643,20 @@ abstract class ExtrasDao {
         noteAgent(before, agentTags(), CHANGED_BY_AGENT)
     }
 
+    @Query("DELETE FROM tags WHERE source = 1 AND tag = :tag AND ckey IN (:keys)")
+    abstract fun clearGuesses(tag: String, keys: List<String>)
+
+    /** The same for some tags only. */
+    @Transaction
+    open fun replaceAgentTagsOf(tags: List<String>, keys: Collection<String>, rows: List<TagRow>) {
+        val before = agentTags()
+        clearAgentBefore()
+        putAgentBefore(before.map { AgentBefore(it.ckey, it.tag) } + AgentBefore("*", "*"))
+        tags.forEach { tag -> keys.chunked(500).forEach { clearGuesses(tag, it) } }
+        rows.chunked(5000).forEach(::addTags)
+        noteAgent(before, agentTags(), CHANGED_BY_AGENT)
+    }
+
     @Transaction
     open fun undoAgent() {
         // what was taken off by hand since then stays off

@@ -227,7 +227,7 @@
     <string name="recipe_needs_one">Wybierz choć jeden tag, który musi być na zdjęciu</string>
     <string name="recipe_saved">Zapisane. AI użyje tego przy następnym uruchomieniu.</string>
     <string name="recipe_new_tag">Nowy tag</string>
-    <string name="agent_recipes">Rozwiń tagi</string>
+    <string name="agent_recipes">Składniki tagów</string>
     <string name="agent_recipes_help">Wybierz tagi, a AI na podstawie Twoich zdjęć ułoży, z czego się składają. Każdy zatwierdzasz albo poprawiasz.</string>
     <string name="recipe_choose_tags">Wybierz tagi do rozwinięcia. Liczba to zdjęcia z tagiem od Ciebie, im więcej, tym lepiej.</string>
     <string name="recipe_work_out">Rozwiń (%d)</string>
@@ -320,6 +320,15 @@
     <string name="tag_decision_undone">Cofnięte</string>
     <string name="tag_decision_undo_question">Cofnąć tę decyzję o „%s”? Zdjęcia będą jak przed nią.</string>
     <string name="tag_decision_undo_accepted">Cofnąć akceptację „%s”? Tag zostanie na zdjęciach, ale znowu będzie czekał na akceptację.</string>
+    <string name="tag_photo_size">Wielkość zdjęć</string>
+    <string name="tags_closed">W zablokowanych lub ukrytych folderach czeka jeszcze zdjęć: %d. Otwórz taki folder i stuknij pomarańczowe tagi na zdjęciach.</string>
+    <string name="agent_expand">Rozszerz tag</string>
+    <string name="agent_expand_help">Wybierz jeden lub kilka tagów, a AI poszuka pasujących zdjęć w całej galerii. Ty je akceptujesz albo wyrzucasz.</string>
+    <string name="agent_expand_choose">Stuknij tagi, których AI ma poszukać. Wpisz nazwę, żeby znaleźć więcej w Bibliotece.</string>
+    <string name="agent_expand_start">Szukaj zdjęć (%d)</string>
+    <string name="agent_expanded">Nowe zdjęcia do sprawdzenia: %s</string>
+    <string name="agent_expand_strangers">AI ich jeszcze nie zna, daj je najpierw co najmniej %1$d zdjęciom: %2$s</string>
+    <string name="agent_expand_started">Szukam. Wynik będzie czekał pod dzwonkiem.</string>
     <plurals name="story_photos">
         <item quantity="one">%d zdjęcie</item>
         <item quantity="few">%d zdjęcia</item>

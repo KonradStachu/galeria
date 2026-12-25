@@ -15,6 +15,9 @@ class AgentNote(val id: Long, val job: Agent.Job, val isFailed: Boolean, val tex
         job.isAboutFolders -> Intent(context, FolderMatchActivity::class.java)
         job == Agent.Job.CHECK_TAGS -> Intent(context, TagCheckActivity::class.java)
         job == Agent.Job.STORIES -> Intent(context, StoryProposalsActivity::class.java)
+        job == Agent.Job.EXPAND -> AgentNotes.lines(context, id).let { tags ->
+            if (tags.size == 1) TagPhotosActivity.waiting(context, tags[0]) else TagManagerActivity.toAccept(context, tags)
+        }
         else -> Intent(context, AgentReviewActivity::class.java).putExtra(AgentReviewActivity.NOTE, id)
     }
 }
@@ -77,10 +80,12 @@ object AgentNotes {
     fun clear(context: Context) = save(context, emptyList())
 
     /** The latest message about tags, the only one whose tagging can still be undone. */
-    fun lastTagging(context: Context) = all(context).firstOrNull { (it.job == Agent.Job.TAGS || it.job == Agent.Job.ANALYZE) && !it.isFailed }?.id
+    fun lastTagging(context: Context) = all(context).firstOrNull { (it.job == Agent.Job.TAGS || it.job == Agent.Job.ANALYZE || it.job == Agent.Job.EXPAND) && !it.isFailed }?.id
 
-    fun photos(context: Context, id: Long): List<String> =
-        photosFile(context, id).takeIf { it.exists() }?.readLines().orEmpty().filter { it.isNotEmpty() && File(it).exists() }
+    fun photos(context: Context, id: Long): List<String> = lines(context, id).filter { File(it).exists() }
+
+    /** Paths of photos, or the tags of [Agent.Job.EXPAND]. */
+    fun lines(context: Context, id: Long): List<String> = photosFile(context, id).takeIf { it.exists() }?.readLines().orEmpty().filter { it.isNotEmpty() }
 
     fun forgetForTests() {
         loaded = null

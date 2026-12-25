@@ -155,6 +155,29 @@ object Extras {
         return paths.filter { it in keys }.associateWith { byKey[keys[it]].orEmpty() }
     }
 
+    /**
+     * Files and comics whose tags can be gone through. The agent also tags what it is shown one by one, like pages of a comic, and
+     * those have to be found too. [closed] counts the photos with guesses in locked, hidden or excluded folders.
+     */
+    class Tagged(val paths: List<String>, val closed: Int)
+
+    fun tagged(context: Context): Tagged {
+        val config = context.config
+        val dao = dao(context)
+        val usual = visibleMedia(context, withVideos = true).map { it.path } + comics(context).map { it.path }
+        val shown = usual.toHashSet()
+        val main = dao.mainTags().toHashSet()
+        val guessed = dao.agentTags()
+        val others = guessed.mapTo(HashSet()) { it.ckey }.let { keys -> dao.allKeys().filter { it.ckey in keys && it.path !in shown && File(it.path).exists() } }
+        val (closed, open) = others.partition { row ->
+            config.isFolderProtected(row.path.getParentPath()) || (!config.shouldShowHidden && row.path.contains("/.")) ||
+                (!config.temporarilyShowExcluded && config.excludedFolders.any { row.path.isInside(it) })
+        }
+        val waiting = guessed.filter { it.tag in main }.mapTo(HashSet()) { it.ckey }
+        val reachable = index(context, usual + open.map { it.path }).values.toHashSet()
+        return Tagged(usual + open.map { it.path }, closed.map { it.ckey }.distinct().count { it in waiting && it !in reachable })
+    }
+
     /** All photos or none, and nobody reads the tags in the middle of it. */
     @Synchronized
     fun changeTags(context: Context, paths: List<String>, add: Set<String>, remove: Set<String>) =

@@ -227,7 +227,7 @@
     <string name="recipe_needs_one">Choose at least one tag that must be on the photo</string>
     <string name="recipe_saved">Saved. The AI will use it the next time you start it.</string>
     <string name="recipe_new_tag">New tag</string>
-    <string name="agent_recipes">Expand tags</string>
+    <string name="agent_recipes">Parts of tags</string>
     <string name="agent_recipes_help">Choose tags, and the AI will work out from your photos what they are made of. You approve or change each one.</string>
     <string name="recipe_choose_tags">Choose tags to expand. The number is how many photos have the tag from you, the more the better.</string>
     <string name="recipe_work_out">Expand (%d)</string>
@@ -320,6 +320,15 @@
     <string name="tag_decision_undone">Undone</string>
     <string name="tag_decision_undo_question">Undo this decision about \"%s\"? The photos will be as before it.</string>
     <string name="tag_decision_undo_accepted">Undo accepting \"%s\"? The photos keep it, but it will wait to be accepted again.</string>
+    <string name="tag_photo_size">Photo size</string>
+    <string name="tags_closed">More photos are waiting in locked or hidden folders: %d. Open the folder and tap the orange tags of the photos.</string>
+    <string name="agent_expand">Expand a tag</string>
+    <string name="agent_expand_help">Choose one or more tags and the AI looks for more photos of them in the whole gallery. You accept them or throw them out.</string>
+    <string name="agent_expand_choose">Tap the tags to look for. Type to find more in the library.</string>
+    <string name="agent_expand_start">Look for photos (%d)</string>
+    <string name="agent_expanded">New photos to check: %s</string>
+    <string name="agent_expand_strangers">Give these to at least %1$d photos first: %2$s</string>
+    <string name="agent_expand_started">Looking. The result will wait under the bell.</string>
     <plurals name="story_photos">
         <item quantity="one">%d photo</item>
         <item quantity="other">%d photos</item>

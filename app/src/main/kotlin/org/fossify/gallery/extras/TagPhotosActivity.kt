@@ -16,6 +16,7 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.button.MaterialButton
 import org.fossify.commons.dialogs.ConfirmationDialog
+import org.fossify.commons.dialogs.RadioGroupDialog
 import org.fossify.commons.extensions.adjustAlpha
 import org.fossify.commons.extensions.beGone
 import org.fossify.commons.extensions.beVisible
@@ -23,6 +24,8 @@ import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.getFilenameFromPath
 import org.fossify.commons.extensions.getProperTextColor
 import org.fossify.commons.extensions.toast
+import org.fossify.commons.models.RadioItem
+import org.fossify.commons.views.MyRecyclerView
 import org.fossify.commons.views.MyTextView
 import org.fossify.gallery.R
 import org.json.JSONArray
@@ -55,6 +58,7 @@ class TagPhotosActivity : ExtrasListActivity() {
     // marks from the last time are only brought back once
     private var isRestored = false
     private val drafts by lazy { getSharedPreferences("tag_photos", MODE_PRIVATE) }
+    private val look by lazy { getSharedPreferences("tag_photos_look", MODE_PRIVATE) }
     private val grid get() = binding.extrasList.layoutManager as GridLayoutManager
     private val changed get() = items.filter { (it.path in wrong) != (it.path in without) }
     private lateinit var acceptRest: MaterialButton
@@ -87,8 +91,14 @@ class TagPhotosActivity : ExtrasListActivity() {
                 true
             }
         }
-        binding.extrasList.layoutManager = GridLayoutManager(this, 3)
+        action(R.id.tag_photo_size, R.string.tag_photo_size, org.fossify.commons.R.drawable.ic_column_count_vector) { askForColumns() }
+        binding.extrasList.layoutManager = GridLayoutManager(this, look.getInt(COLUMNS, 2))
         binding.extrasList.adapter = Adapter()
+        binding.extrasList.setupZoomListener(object : MyRecyclerView.MyZoomListener {
+            override fun zoomIn() = setColumns(grid.spanCount - 1)
+
+            override fun zoomOut() = setColumns(grid.spanCount + 1)
+        })
         binding.extrasButton.setOnClickListener { if (decision != 0L) askToUndo() else takeOff() }
         acceptRest = MaterialButton(this).apply {
             id = R.id.tag_accept_rest
@@ -109,7 +119,7 @@ class TagPhotosActivity : ExtrasListActivity() {
             val dao = Extras.dao(this)
             val sources = dao.rowsWithTag(tag).filter { !isAccepting || it.source == TAG_FROM_AGENT }.associate { it.ckey to it.source }
             val comics = Extras.comics(this).associate { it.path to it.pages.first().path }
-            val paths = Extras.visibleMedia(this, withVideos = true).map { it.path } + comics.keys
+            val paths = Extras.tagged(this).paths
             val index = Extras.index(this, paths)
             val decided = if (decision != 0L) dao.decisionPhotos(decision).mapTo(HashSet()) { it.ckey } else null
             val found = paths.filter { if (decided != null) index[it] in decided else index[it] in sources }
@@ -172,6 +182,21 @@ class TagPhotosActivity : ExtrasListActivity() {
         accept.icon = AppCompatResources.getDrawable(this, org.fossify.commons.R.drawable.ic_check_vector)!!.mutate().apply { setTint(GREEN) }
         accept.setTitle(R.string.library_is_official)
         accept.isEnabled = false
+    }
+
+    private fun askForColumns() {
+        val sizes = (1..MOST_COLUMNS).map { RadioItem(it, resources.getQuantityString(org.fossify.commons.R.plurals.column_counts, it, it)) }
+        RadioGroupDialog(this, ArrayList(sizes), grid.spanCount) { setColumns(it as Int) }
+    }
+
+    /** Fewer columns make larger photos. The first photo on the screen stays there. */
+    private fun setColumns(count: Int) {
+        if (count !in 1..MOST_COLUMNS || count == grid.spanCount) return
+        val at = grid.findFirstVisibleItemPosition()
+        look.edit().putInt(COLUMNS, count).apply()
+        grid.spanCount = count
+        binding.extrasList.adapter?.notifyDataSetChanged()
+        if (at > 0) grid.scrollToPositionWithOffset(at, 0)
     }
 
     private fun action(itemId: Int, name: Int, picture: Int, work: () -> Unit) = binding.extrasToolbar.menu.add(0, itemId, 0, name).apply {
@@ -314,7 +339,12 @@ class TagPhotosActivity : ExtrasListActivity() {
 
         override fun onBindViewHolder(holder: Holder, position: Int) {
             val item = items[position]
-            holder.image.showPhoto(item.cover, 400)
+            val columns = grid.spanCount
+            val width = resources.displayMetrics.widthPixels / columns
+            // most photos are upright, so large ones are too, and alone in a row nothing is cut off
+            holder.itemView.layoutParams.height = if (columns < 3) width * 4 / 3 else width
+            holder.image.scaleType = if (columns == 1) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
+            holder.image.showPhoto(item.cover, (width * 4 / 3).coerceIn(400, 1200))
             holder.itemView.contentDescription = item.path.getFilenameFromPath()
             holder.itemView.setOnClickListener { toggle(item.path) }
             holder.itemView.setOnLongClickListener {
@@ -340,6 +370,8 @@ class TagPhotosActivity : ExtrasListActivity() {
     companion object {
         private const val TAG = "tag"
         private const val ONLY_WAITING = "only_waiting"
+        private const val COLUMNS = "columns"
+        private const val MOST_COLUMNS = 5
         private const val DECISION = "decision"
         private const val WAS_ACCEPTED = "was_accepted"
         private const val DARK_GREEN = 0xFF2E7D32.toInt()
@@ -350,6 +382,8 @@ class TagPhotosActivity : ExtrasListActivity() {
             Intent(context, TagPhotosActivity::class.java).putExtra(TAG, row.tag).putExtra(DECISION, row.id)
                 .putExtra(WAS_ACCEPTED, row.reason == ACCEPTED || row.reason == ACCEPTED_BEFORE)
         )
+
+        fun waiting(context: Context, tag: String) = Intent(context, TagPhotosActivity::class.java).putExtra(TAG, tag).putExtra(ONLY_WAITING, true)
 
         fun start(context: Context, tag: String, onlyWaiting: Boolean = false) =
             context.startActivity(Intent(context, TagPhotosActivity::class.java).putExtra(TAG, tag).putExtra(ONLY_WAITING, onlyWaiting))
