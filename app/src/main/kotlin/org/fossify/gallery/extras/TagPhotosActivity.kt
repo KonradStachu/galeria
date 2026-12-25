@@ -51,6 +51,7 @@ class TagPhotosActivity : ExtrasListActivity() {
     private val wrong = LinkedHashSet<String>()
     private val isAccepting by lazy { intent.getBooleanExtra(ONLY_WAITING, false) }
     private var isOfficial = false
+    private var seenCount = 0
     private val decision by lazy { intent.getLongExtra(DECISION, 0) }
 
     // photos of the decision that have no tag now
@@ -145,6 +146,7 @@ class TagPhotosActivity : ExtrasListActivity() {
             }.also { list -> if (decision != 0L) without = list.filter { it.key !in sources }.mapTo(HashSet()) { it.path } } to (tag in dao.mainTags())
         }) { (found, isMain) ->
             items = ArrayList(found)
+            seenCount = 0
             accept.isVisible = decision == 0L
             if (decision != 0L) {
                 wrong.clear()
@@ -248,8 +250,17 @@ class TagPhotosActivity : ExtrasListActivity() {
         showAccept()
     }
 
-    /** Down to the last row on the screen. Before the first layout nothing has been seen yet. */
-    private fun seen() = items.take(grid.findLastCompletelyVisibleItemPosition() + 1)
+    /** Down to the lowest row that was on the screen, also after going back up or when a button has just covered it. */
+    private fun seen(): List<Item> {
+        // before the list is laid out again it still tells the old places
+        if (!binding.extrasList.hasPendingAdapterUpdates()) seenCount = maxOf(seenCount, grid.findLastCompletelyVisibleItemPosition() + 1)
+        return items.take(seenCount)
+    }
+
+    private fun takeAway(gone: Set<Item>) {
+        seenCount = items.take(seenCount).count { it !in gone }
+        items.removeAll(gone)
+    }
 
     /** Going through many photos takes several sittings, so what has been seen can be accepted without the rest. */
     private fun showAccept() {
@@ -280,7 +291,7 @@ class TagPhotosActivity : ExtrasListActivity() {
             if (isShort && next == null) return@load leave()
             wrong.removeAll(refused.mapTo(HashSet()) { it.path })
             // on the screens for accepting only what still waits is left
-            items.removeAll((if (isShort) gone else refused).toHashSet())
+            takeAway((if (isShort) gone else refused).toHashSet())
             right.forEach { it.isWaiting = false }
             binding.extrasList.adapter?.notifyDataSetChanged()
             val at = items.indexOfFirst { it.path == next }
@@ -337,7 +348,7 @@ class TagPhotosActivity : ExtrasListActivity() {
         val last = maxOf(items.indexOfLast { it.path in wrong }, grid.findFirstVisibleItemPosition() - 1)
         val next = items.drop(last + 1).firstOrNull()?.path
         load({ Extras.changeTags(this, paths, emptySet(), setOf(tag)) }) {
-            items.removeAll { it.path in paths }
+            takeAway(items.filterTo(HashSet()) { it.path in paths })
             wrong.clear()
             binding.extrasList.adapter?.notifyDataSetChanged()
             val at = if (next == null) items.lastIndex else items.indexOfFirst { it.path == next }
@@ -377,10 +388,10 @@ class TagPhotosActivity : ExtrasListActivity() {
             val item = items[position]
             val columns = grid.spanCount
             val width = resources.displayMetrics.widthPixels / columns
-            // most photos are upright, so large ones are too, and alone in a row nothing is cut off
-            holder.itemView.layoutParams.height = if (columns < 3) width * 4 / 3 else width
+            // most photos are upright, so little of their top and bottom is cut off, and alone in a row nothing is
+            holder.itemView.layoutParams.height = if (columns == 2) width * 8 / 5 else width * 4 / 3
             holder.image.scaleType = if (columns == 1) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
-            holder.image.showPhoto(item.cover, (width * 4 / 3).coerceIn(400, 1200))
+            holder.image.showPhoto(item.cover, (width * 8 / 5).coerceIn(400, 1200))
             holder.itemView.contentDescription = item.path.getFilenameFromPath()
             holder.itemView.setOnClickListener { toggle(item.path) }
             holder.itemView.setOnLongClickListener {

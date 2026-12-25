@@ -1149,7 +1149,9 @@ class ScreensTest {
         picture("DCIM/Komiks/1.png", 81, 40, 60)
         picture("DCIM/Komiks/2.png", 82, 40, 60)
         picture("DCIM/Sejf/a.png", 83, 40, 60)
-        val pages = listOf("Komiks/2.png", "Sejf/a.png", "Ninja/dach.png").map(::path)
+        picture("DCIM/Ukryty/w/b.png", 84, 40, 60)
+        File(path("Ukryty/.nomedia")).createNewFile()
+        val pages = listOf("Komiks/2.png", "Sejf/a.png", "Ninja/dach.png", "Ukryty/w/b.png").map(::path)
         background {
             fillGalleryCache()
             val dao = Extras.dao(app)
@@ -1161,7 +1163,8 @@ class ScreensTest {
             val tagged = Extras.tagged(app)
             assertTrue("a page of a comic", pages[0] in tagged.paths)
             assertTrue("a locked folder stays closed", pages[1] !in tagged.paths)
-            assertEquals("but it is said that something waits there", 1, tagged.closed)
+            assertTrue("and so does a hidden one", pages[3] !in tagged.paths)
+            assertEquals("but it is said that something waits there", 2, tagged.closed)
         }
         val screen = open(TagManagerActivity::class.java)
         settle(800)
@@ -1186,7 +1189,7 @@ class ScreensTest {
         val list = screen.findViewById<RecyclerView>(R.id.extras_list)
         fun grid(of: RecyclerView) = of.layoutManager as androidx.recyclerview.widget.GridLayoutManager
         fun name(of: RecyclerView, at: Int) = grid(of).findViewByPosition(at)!!.contentDescription.toString()
-        list.scrollBy(0, 1500)
+        list.scrollBy(0, 1850)
         settle(300)
         val from = grid(list).findFirstCompletelyVisibleItemPosition()
         val names = (from until from + 6).map { name(list, it) }

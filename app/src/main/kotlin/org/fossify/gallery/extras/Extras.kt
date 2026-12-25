@@ -14,6 +14,7 @@ import org.fossify.gallery.extras.FolderTree.isInside
 import org.fossify.commons.helpers.AlphanumericComparator
 import org.fossify.commons.helpers.FAVORITES
 import org.fossify.gallery.helpers.MediaFetcher
+import org.fossify.commons.helpers.NOMEDIA
 import org.fossify.gallery.helpers.TYPE_GIFS
 import org.fossify.gallery.helpers.TYPE_IMAGES
 import org.fossify.gallery.helpers.TYPE_VIDEOS
@@ -169,8 +170,11 @@ object Extras {
         val main = dao.mainTags().toHashSet()
         val guessed = dao.agentTags()
         val others = guessed.mapTo(HashSet()) { it.ckey }.let { keys -> dao.allKeys().filter { it.ckey in keys && it.path !in shown && File(it.path).exists() } }
+        val hidden = HashMap<String, Boolean>()
+        // a .nomedia file hides its folder and everything inside
+        fun isHidden(folder: String): Boolean = folder.isNotEmpty() && hidden.getOrPut(folder) { File(folder, NOMEDIA).exists() || isHidden(folder.substringBeforeLast('/', "")) }
         val (closed, open) = others.partition { row ->
-            config.isFolderProtected(row.path.getParentPath()) || (!config.shouldShowHidden && row.path.contains("/.")) ||
+            config.isFolderProtected(row.path.getParentPath()) || (!config.shouldShowHidden && (row.path.contains("/.") || isHidden(row.path.getParentPath()))) ||
                 (!config.temporarilyShowExcluded && config.excludedFolders.any { row.path.isInside(it) })
         }
         val waiting = guessed.filter { it.tag in main }.mapTo(HashSet()) { it.ckey }
