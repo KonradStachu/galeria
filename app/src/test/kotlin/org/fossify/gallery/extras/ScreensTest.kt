@@ -1051,6 +1051,48 @@ class ScreensTest {
     }
 
     @Test
+    fun goingThroughPhotosOfATagIsContinuedWhereItStopped() {
+        (100 until 190).forEach { picture("DCIM/Ninja/p$it.png", it, 40, 40) }
+        background {
+            fillGalleryCache()
+            Extras.changeTags(app, (100 until 190).map { path("Ninja/p$it.png") }, setOf("ninja"), emptySet())
+        }
+        val intent = Intent(app, TagPhotosActivity::class.java).putExtra("tag", "ninja")
+        val screen = open(TagPhotosActivity::class.java, intent)
+        settle(1000)
+        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
+        fun grid(of: RecyclerView) = of.layoutManager as androidx.recyclerview.widget.GridLayoutManager
+        fun name(of: RecyclerView, at: Int) = grid(of).findViewByPosition(at)!!.contentDescription.toString()
+        list.scrollBy(0, 1500)
+        settle(300)
+        val from = grid(list).findFirstCompletelyVisibleItemPosition()
+        val names = (from until from + 8).map { name(list, it) }
+        // six in a row do not fit, the next one is where to go on
+        (from until from + 6).forEach { grid(list).findViewByPosition(it)!!.performClick() }
+        settle(300)
+        screen.findViewById<View>(R.id.extras_button).performClick()
+        settle(1000)
+        waitFor { grid(list).findViewByPosition(from) }
+        assertEquals(84, list.adapter!!.itemCount)
+        assertEquals("the photos that moved up start at the top", from / 3 * 3, grid(list).findFirstVisibleItemPosition())
+        assertEquals(names[6], name(list, from))
+
+        // marked but not taken off, and then the phone goes to sleep and closes the app
+        grid(list).findViewByPosition(from + 1)!!.performClick()
+        settle(300)
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().callActivityOnPause(screen)
+        val again = open(TagPhotosActivity::class.java, intent)
+        settle(1000)
+        val list2 = again.findViewById<RecyclerView>(R.id.extras_list)
+        waitFor { grid(list2).findViewByPosition(from) }
+        assertEquals("Zdejmij tag (1)", again.findViewById<TextView>(R.id.extras_button).text.toString())
+        assertEquals(from / 3 * 3, grid(list2).findFirstVisibleItemPosition())
+        again.findViewById<View>(R.id.extras_button).performClick()
+        settle(1000)
+        assertTrue(names[7] !in background { Extras.dao(app).rowsWithTag("ninja").flatMap { Extras.dao(app).pathsOf(it.ckey) } }.map { it.substringAfterLast('/') })
+    }
+
+    @Test
     fun aDecisionAboutATagCanBeChanged() {
         val photos = listOf("Ninja/dach.png", "Samuraje/zbroja 1.png", "Samuraje/zbroja 2.png").map(::path)
         val keys = background { Extras.index(app, photos) }.let { index -> photos.map(index::getValue) }

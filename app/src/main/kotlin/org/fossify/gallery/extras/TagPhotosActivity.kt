@@ -25,11 +25,16 @@ import org.fossify.commons.extensions.getProperTextColor
 import org.fossify.commons.extensions.toast
 import org.fossify.commons.views.MyTextView
 import org.fossify.gallery.R
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
 import java.io.File
 
 /**
  * Every photo with one tag, or only those where the agent gave it and nobody has decided yet. Photos where it does not fit are
  * tapped, then the rest can be accepted at once. Both answers teach the agent.
+ *
+ * What is marked and the place in the list are kept for the next time, since going through many photos takes more than one sitting.
  *
  * Opened from the history it shows the photos of one decision. There the red ones are without the tag, and tapping changes that.
  */
@@ -47,6 +52,10 @@ class TagPhotosActivity : ExtrasListActivity() {
 
     // photos of the decision that have no tag now
     private var without = emptySet<String>()
+    // marks from the last time are only brought back once
+    private var isRestored = false
+    private val drafts by lazy { getSharedPreferences("tag_photos", MODE_PRIVATE) }
+    private val grid get() = binding.extrasList.layoutManager as GridLayoutManager
     private val changed get() = items.filter { (it.path in wrong) != (it.path in without) }
     private lateinit var acceptRest: MaterialButton
     private lateinit var accept: MenuItem
@@ -68,7 +77,7 @@ class TagPhotosActivity : ExtrasListActivity() {
             }
         }
         accept.isVisible = false
-        action(R.id.tag_ban, R.string.tag_ban, org.fossify.commons.R.drawable.ic_minus_vector) { banTag(tag, items.size) { finish() } }.isVisible = decision == 0L
+        action(R.id.tag_ban, R.string.tag_ban, org.fossify.commons.R.drawable.ic_minus_vector) { banTag(tag, items.size) { leave() } }.isVisible = decision == 0L
         if (decision != 0L) listOf(R.string.tag_decision_none to true, R.string.tag_decision_all to false).forEach { (name, isRed) ->
             binding.extrasToolbar.menu.add(name).setOnMenuItemClickListener {
                 wrong.clear()
@@ -120,8 +129,42 @@ class TagPhotosActivity : ExtrasListActivity() {
             isOfficial = isMain
             if (isMain) showDecided()
             binding.extrasList.adapter?.notifyDataSetChanged()
+            if (!isRestored) restoreDraft()
             showState()
         }
+    }
+
+    private fun restoreDraft() {
+        isRestored = true
+        if (decision != 0L) return
+        val places = items.withIndex().associate { it.value.path to it.index }
+        try {
+            val draft = JSONObject(drafts.getString(tag, null) ?: return)
+            val marked = draft.getJSONArray("marked")
+            (0 until marked.length()).map(marked::getString).filterTo(wrong) { it in places }
+            places[draft.getString("place")]?.let { grid.scrollToPositionWithOffset(it, 0) }
+        } catch (_: JSONException) {
+            // starting from the beginning is good enough
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (!isRestored || decision != 0L) return
+        val at = grid.findFirstVisibleItemPosition()
+        if (wrong.isEmpty() && at <= 0) {
+            drafts.edit().remove(tag).apply()
+        } else {
+            val place = items.getOrNull(at)?.path.orEmpty()
+            drafts.edit().putString(tag, JSONObject().put("marked", JSONArray(wrong.toList())).put("place", place).toString()).apply()
+        }
+    }
+
+    /** Everything here is decided, so there is nothing to come back to. */
+    private fun leave() {
+        isRestored = false
+        drafts.edit().remove(tag).apply()
+        finish()
     }
 
     /** The plus turns into a green tick, so that the minus next to it is not taken for adding. */
@@ -179,7 +222,7 @@ class TagPhotosActivity : ExtrasListActivity() {
         }) {
             acceptRest.isEnabled = true
             toast(getString(R.string.tag_accepted_on, tag, right.size))
-            if (isAccepting || !isOfficial) return@load finish()
+            if (isAccepting || !isOfficial) return@load leave()
             wrong.clear()
             reload()
         }
@@ -228,11 +271,16 @@ class TagPhotosActivity : ExtrasListActivity() {
 
     private fun takeOff() {
         val paths = wrong.toList()
+        // the photos behind move up, so the list goes on with the first one after those just taken off
+        val last = maxOf(items.indexOfLast { it.path in wrong }, grid.findFirstVisibleItemPosition() - 1)
+        val next = items.drop(last + 1).firstOrNull()?.path
         load({ Extras.changeTags(this, paths, emptySet(), setOf(tag)) }) {
             // the same photo in another folder lost it too, but is only gone from here after opening the screen again
             items.removeAll { it.path in paths }
             wrong.clear()
             binding.extrasList.adapter?.notifyDataSetChanged()
+            val at = if (next == null) items.lastIndex else items.indexOfFirst { it.path == next }
+            if (at >= 0) grid.scrollToPositionWithOffset(at, 0)
             showState()
             toast(getString(R.string.tag_taken_off, paths.size))
         }
