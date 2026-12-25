@@ -63,6 +63,7 @@ class TagPhotosActivity : ExtrasListActivity() {
     private val changed get() = items.filter { (it.path in wrong) != (it.path in without) }
     private lateinit var acceptRest: MaterialButton
     private lateinit var accept: MenuItem
+    private lateinit var acceptAll: MenuItem
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -92,6 +93,15 @@ class TagPhotosActivity : ExtrasListActivity() {
             }
         }
         action(R.id.tag_photo_size, R.string.tag_photo_size, org.fossify.commons.R.drawable.ic_column_count_vector) { askForColumns() }
+        acceptAll = binding.extrasToolbar.menu.add(R.string.tag_accept_all_of_them).setOnMenuItemClickListener {
+            val count = items.count { it.isWaiting && it.path !in wrong }
+            ConfirmationDialog(this, getString(R.string.tag_accept_everywhere, tag, count), positive = R.string.tag_accept) { acceptTheRest(items.toList()) }
+            true
+        }.setVisible(false)
+        binding.extrasList.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            // also called after every layout
+            override fun onScrolled(list: RecyclerView, dx: Int, dy: Int) = showAccept()
+        })
         binding.extrasList.layoutManager = GridLayoutManager(this, look.getInt(COLUMNS, 2))
         binding.extrasList.adapter = Adapter()
         binding.extrasList.setupZoomListener(object : MyRecyclerView.MyZoomListener {
@@ -106,7 +116,7 @@ class TagPhotosActivity : ExtrasListActivity() {
             setTextColor(0xFFFFFFFF.toInt())
             minHeight = margin * 3
             beGone()
-            setOnClickListener { if (decision != 0L) saveChanges() else acceptTheRest() }
+            setOnClickListener { if (decision != 0L) saveChanges() else acceptTheRest(seen()) }
         }
         binding.extrasHolder.addView(acceptRest, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             setMargins(margin, 0, margin, margin / 2)
@@ -125,7 +135,11 @@ class TagPhotosActivity : ExtrasListActivity() {
             val found = paths.filter { if (decided != null) index[it] in decided else index[it] in sources }
             // photos of a story next to each other
             val here = found.toHashSet()
-            Folders.gather(found, Folders.storyGroups(this).map { it.within(here) }).map { path ->
+            val stories = Folders.storyGroups(this).map { it.within(here) }
+            val inStories = stories.flatMapTo(HashSet()) { it }
+            // copies of a photo share their tags, so one of them is enough, or it would have to be gone through again and again
+            val shown = found.groupBy(index::getValue).values.mapTo(HashSet()) { copies -> copies.firstOrNull { it in inStories } ?: copies[0] }
+            Folders.gather(found, stories).filter { it in shown }.map { path ->
                 val key = index.getValue(path)
                 Item(path, comics[path] ?: path, key, decision == 0L && sources[key] == TAG_FROM_AGENT)
             }.also { list -> if (decision != 0L) without = list.filter { it.key !in sources }.mapTo(HashSet()) { it.path } } to (tag in dao.mainTags())
@@ -141,6 +155,7 @@ class TagPhotosActivity : ExtrasListActivity() {
             binding.extrasList.adapter?.notifyDataSetChanged()
             if (!isRestored) restoreDraft()
             showState()
+            binding.extrasList.post(::showAccept)
         }
     }
 
@@ -229,15 +244,27 @@ class TagPhotosActivity : ExtrasListActivity() {
         binding.extrasButton.beVisibleIf(wrong.isNotEmpty())
         binding.extrasButton.text = getString(R.string.tag_take_off, wrong.size)
         val left = items.count { it.isWaiting && it.path !in wrong }
-        acceptRest.beVisibleIf(left > 0)
-        acceptRest.text = getString(if (wrong.isEmpty()) R.string.tag_accept_all else R.string.tag_accept_rest, left)
+        acceptAll.isVisible = left > 0
+        showAccept()
     }
 
-    /** What is marked loses the tag, everything else the agent gave it to is right. */
-    private fun acceptTheRest() {
-        val refused = items.filter { it.path in wrong }
-        val refusedKeys = refused.mapTo(HashSet()) { it.key }
-        val right = items.filter { it.isWaiting && it.key !in refusedKeys }
+    /** Down to the last row on the screen. Before the first layout nothing has been seen yet. */
+    private fun seen() = items.take(grid.findLastCompletelyVisibleItemPosition() + 1)
+
+    /** Going through many photos takes several sittings, so what has been seen can be accepted without the rest. */
+    private fun showAccept() {
+        if (decision != 0L) return
+        val seen = seen()
+        val count = seen.count { it.isWaiting && it.path !in wrong }
+        acceptRest.beVisibleIf(count > 0)
+        acceptRest.text = getString(if (seen.size < items.size) R.string.tag_accept_seen else if (wrong.isEmpty()) R.string.tag_accept_all else R.string.tag_accept_rest, count)
+    }
+
+    /** What is marked among [gone] loses the tag, everything else the agent gave it to is right. */
+    private fun acceptTheRest(gone: List<Item>) {
+        val (refused, others) = gone.partition { it.path in wrong }
+        val right = others.filter { it.isWaiting }
+        val next = items.getOrNull(gone.size)?.path
         acceptRest.isEnabled = false
         load({
             if (refused.isNotEmpty()) Extras.changeTags(this, refused.map { it.path }, emptySet(), setOf(tag))
@@ -247,9 +274,19 @@ class TagPhotosActivity : ExtrasListActivity() {
         }) {
             acceptRest.isEnabled = true
             toast(getString(R.string.tag_accepted_on, tag, right.size))
-            if (isAccepting || !isOfficial) return@load leave()
-            wrong.clear()
-            reload()
+            val isShort = isAccepting || !isOfficial
+            isOfficial = true
+            showDecided()
+            if (isShort && next == null) return@load leave()
+            wrong.removeAll(refused.mapTo(HashSet()) { it.path })
+            // on the screens for accepting only what still waits is left
+            items.removeAll((if (isShort) gone else refused).toHashSet())
+            right.forEach { it.isWaiting = false }
+            binding.extrasList.adapter?.notifyDataSetChanged()
+            val at = items.indexOfFirst { it.path == next }
+            if (at >= 0) grid.scrollToPositionWithOffset(at, 0)
+            showState()
+            binding.extrasList.post(::showAccept)
         }
     }
 
@@ -300,7 +337,6 @@ class TagPhotosActivity : ExtrasListActivity() {
         val last = maxOf(items.indexOfLast { it.path in wrong }, grid.findFirstVisibleItemPosition() - 1)
         val next = items.drop(last + 1).firstOrNull()?.path
         load({ Extras.changeTags(this, paths, emptySet(), setOf(tag)) }) {
-            // the same photo in another folder lost it too, but is only gone from here after opening the screen again
             items.removeAll { it.path in paths }
             wrong.clear()
             binding.extrasList.adapter?.notifyDataSetChanged()

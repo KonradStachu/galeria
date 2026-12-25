@@ -329,6 +329,8 @@
     <string name="agent_expanded">Nowe zdjęcia do sprawdzenia: %s</string>
     <string name="agent_expand_strangers">AI ich jeszcze nie zna, daj je najpierw co najmniej %1$d zdjęciom: %2$s</string>
     <string name="agent_expand_started">Szukam. Wynik będzie czekał pod dzwonkiem.</string>
+    <string name="tag_accept_seen">Zaakceptuj przejrzane (%d)</string>
+    <string name="tag_accept_all_of_them">Zaakceptuj wszystkie, też nieprzejrzane</string>
     <plurals name="story_photos">
         <item quantity="one">%d zdjęcie</item>
         <item quantity="few">%d zdjęcia</item>

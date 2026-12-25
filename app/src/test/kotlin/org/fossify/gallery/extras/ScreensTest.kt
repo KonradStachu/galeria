@@ -1105,6 +1105,46 @@ class ScreensTest {
     }
 
     @Test
+    fun photosAlreadyGoneThroughDoNotComeBack() {
+        (100 until 140).forEach { picture("DCIM/Ninja/p$it.png", it, 40, 40) }
+        // the same photo in two folders
+        File(path("Ninja/p100.png")).copyTo(File(path("Samuraje/p100.png")))
+        val all = (100 until 140).map { path("Ninja/p$it.png") }
+        background {
+            fillGalleryCache()
+            val keys = Extras.index(app, all)
+            Extras.dao(app).putTags(all.map { TagRow(keys.getValue(it), "elf", TAG_FROM_AGENT) })
+        }
+        fun sources() = background { Extras.dao(app).rowsWithTag("elf") }.groupingBy { it.source }.eachCount()
+        val intent = Intent(app, TagPhotosActivity::class.java).putExtra("tag", "elf")
+        val screen = open(TagPhotosActivity::class.java, intent)
+        settle(1000)
+        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
+        val grid = list.layoutManager as androidx.recyclerview.widget.GridLayoutManager
+        assertEquals("one copy is enough", 40, list.adapter!!.itemCount)
+        val accept = screen.findViewById<TextView>(R.id.tag_accept_rest)
+        waitFor { accept.takeIf { it.text.startsWith("Zaakceptuj przejrzane") } }
+        val seen = grid.findLastCompletelyVisibleItemPosition() + 1
+        assertEquals("Zaakceptuj przejrzane ($seen)", accept.text.toString())
+        shoot(screen, "tag_accept_seen")
+        val next = grid.findViewByPosition(seen)?.contentDescription?.toString()
+        list.getChildAt(1).performClick()
+        settle(300)
+        assertEquals("Zaakceptuj przejrzane (${seen - 1})", accept.text.toString())
+        accept.performClick()
+        settle(1000)
+        assertTrue(!screen.isFinishing)
+        assertEquals(40 - seen, list.adapter!!.itemCount)
+        assertEquals(mapOf(TAG_FROM_USER to seen - 1, TAG_FROM_AGENT to 40 - seen), sources())
+        // another time only the others are left
+        val again = open(TagPhotosActivity::class.java, TagPhotosActivity.waiting(app, "elf"))
+        settle(1000)
+        val list2 = again.findViewById<RecyclerView>(R.id.extras_list)
+        assertEquals(40 - seen, list2.adapter!!.itemCount)
+        if (next != null) assertEquals(next, waitFor { list2.getChildAt(0) }!!.contentDescription.toString())
+    }
+
+    @Test
     fun everyGuessCanBeFoundToAccept() {
         picture("DCIM/Komiks/1.png", 81, 40, 60)
         picture("DCIM/Komiks/2.png", 82, 40, 60)

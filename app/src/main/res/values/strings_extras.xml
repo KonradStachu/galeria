@@ -329,6 +329,8 @@
     <string name="agent_expanded">New photos to check: %s</string>
     <string name="agent_expand_strangers">Give these to at least %1$d photos first: %2$s</string>
     <string name="agent_expand_started">Looking. The result will wait under the bell.</string>
+    <string name="tag_accept_seen">Accept those seen so far (%d)</string>
+    <string name="tag_accept_all_of_them">Accept all, also those not seen</string>
     <plurals name="story_photos">
         <item quantity="one">%d photo</item>
         <item quantity="other">%d photos</item>

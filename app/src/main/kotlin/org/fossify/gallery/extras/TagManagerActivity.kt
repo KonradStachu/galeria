@@ -322,7 +322,7 @@ class TagManagerActivity : ExtrasListActivity() {
         // only what is on this phone, a tag may also belong to photos deleted long ago
         val tagged = Extras.tagged(this)
         closed = tagged.closed
-        val given = Extras.tagsOf(this, tagged.paths).values.flatten()
+        val given = Extras.tagsOf(this, tagged.paths).values.flatten().distinct()
         val counts = given.groupingBy { it.tag }.eachCount()
         val undecided = given.filter { it.source == TAG_FROM_AGENT }.groupingBy { it.tag }.eachCount()
         val recipes = dao.recipes().groupBy { it.tag }.mapValues { recipeText(it.value) }
