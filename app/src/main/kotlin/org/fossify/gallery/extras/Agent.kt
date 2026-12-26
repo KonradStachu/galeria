@@ -35,7 +35,7 @@ object Agent {
 
     class State(
         val phase: Phase = Phase.IDLE, val done: Int = 0, val total: Int = 0, val secondsLeft: Long = -1,
-        val report: Report? = null, val sorted: Matching? = null, val checkedTags: TagCheck? = null, val stories: StoryFinding? = null, val expanded: Expansion? = null, val error: String? = null
+        val report: Report? = null, val sorted: Matching? = null, val checkedTags: TagCheck? = null, val stories: StoryFinding? = null, val expanded: Expansion? = null, val copies: Int = 0, val error: String? = null
     ) {
         val isBusy get() = phase == Phase.LOOKING || phase == Phase.TAGGING
     }
@@ -118,7 +118,8 @@ object Agent {
                 val paths = (targets + StoryFinder.lessons(context)).distinct()
                 look(context, Extras.index(context, paths).entries.associate { it.value to listOf(it.key) }, emptySet(), open)
                 state = State(Phase.TAGGING)
-                return State(Phase.DONE, stories = StoryFinder.find(context, targets))
+                val found = StoryFinder.find(context, targets)
+                return State(Phase.DONE, stories = found, copies = StoryFinder.lookAlikes(context).sumOf { it.size - 1 })
             }
             if (job == Job.EXPAND) {
                 val everything = subjects(context, null)

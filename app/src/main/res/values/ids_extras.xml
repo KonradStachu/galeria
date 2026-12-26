@@ -28,4 +28,6 @@
     <item name="recipe_ban" type="id" />
     <item name="agent_pick" type="id" />
     <item name="agent_pick_cancel" type="id" />
+    <item name="story_copies" type="id" />
+    <item name="story_all_copies" type="id" />
 </resources>

@@ -332,6 +332,14 @@
     <string name="agent_expand_started">Looking. The result will wait under the bell.</string>
     <string name="tag_accept_seen">Accept those seen so far (%d)</string>
     <string name="tag_accept_all_of_them">Accept all, also those not seen</string>
+    <string name="agent_stories_copies">Photos that look like duplicates: %d</string>
+    <string name="story_copies">Duplicates: %d</string>
+    <string name="story_copies_all">Duplicates in all stories: %d</string>
+    <string name="look_alikes">They look the same</string>
+    <string name="look_alikes_hint">The same picture saved in another size or quality. The best one stays, with the tags and the heart of the others. Tap a photo to compare them large before deleting.</string>
+    <string name="look_alikes_group">Look the same: %d</string>
+    <string name="look_alikes_confirm_bin">Move the marked photos (%1$d) to the recycle bin? One of each group stays.</string>
+    <string name="look_alikes_confirm_forever">Delete the marked photos (%1$d) forever? The recycle bin is off, so this cannot be undone. One of each group stays.</string>
     <plurals name="story_photos">
         <item quantity="one">%d photo</item>
         <item quantity="other">%d photos</item>

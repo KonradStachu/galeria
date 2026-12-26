@@ -59,6 +59,7 @@ object AgentNotes {
         val report = state.report
         val text = listOfNotNull(
             describe(context, state),
+            state.copies.takeIf { it > 0 }?.let { context.getString(R.string.agent_stories_copies, it) },
             report?.learned?.takeIf { it.isNotEmpty() }?.let { context.getString(R.string.agent_learned, it.joinToString(", ")) },
             report?.waiting?.takeIf { it.isNotEmpty() }?.let { list ->
                 context.getString(R.string.agent_waiting, TagRule.MIN_EXAMPLES, list.take(10).joinToString(", ") { "${it.tag} (${it.cnt})" })

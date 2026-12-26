@@ -1130,6 +1130,78 @@ class ScreensTest {
     }
 
     @Test
+    fun duplicatesInsideProposedStoriesCanBeRemovedAtOnce() {
+        // two different drawings, and pages that differ from the first one only in a detail
+        fun page(name: String, seed: Int, detail: Boolean = false) = Bitmap.createBitmap(900, 1300, Bitmap.Config.ARGB_8888).also { bitmap ->
+            val random = kotlin.random.Random(seed)
+            Canvas(bitmap).apply {
+                drawColor(Color.rgb(240, 235, 230))
+                repeat(60) {
+                    drawCircle(random.nextInt(900).toFloat(), random.nextInt(1300).toFloat(), 10f + random.nextInt(90), Paint().apply { color = Color.rgb(random.nextInt(256), random.nextInt(256), random.nextInt(256)) })
+                }
+                drawCircle(450f, 400f, 60f, Paint().apply { color = Color.rgb(230, 200, 180) })
+                if (detail) drawCircle(450f, 400f, 25f, Paint().apply { color = Color.BLACK })
+            }
+            File(path("Pobrane")).mkdirs()
+            File(path("Pobrane/$name.png")).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        val first = page("a", 1)
+        page("b", 1, detail = true)
+        page("c", 2)
+        val second = page("d", 3)
+        fun copy(of: Bitmap, name: String, width: Int, quality: Int) = File(path("Pobrane/$name.jpg")).outputStream().use {
+            Bitmap.createScaledBitmap(of, width, width * 1300 / 900, true).compress(Bitmap.CompressFormat.JPEG, quality, it)
+        }
+        copy(first, "a mniejsze", 450, 60)
+        copy(second, "d gorsze", 900, 50)
+        copy(second, "d male", 600, 80)
+        fun here(vararg names: String) = names.map { path("Pobrane/$it") }
+        val one = here("a.png", "a mniejsze.jpg", "b.png")
+        val two = here("c.png", "d gorsze.jpg", "d.png", "d male.jpg")
+        background {
+            fillGalleryCache()
+            app.config.useRecycleBin = false
+            Extras.changeTags(app, here("a mniejsze.jpg"), setOf("moj"), emptySet())
+            Extras.setReaction(app, here("a mniejsze.jpg")[0], 1)
+            StoryFinder.save(app, StoryFinding(listOf(two, one), 7))
+            assertEquals("a changed face is another page", setOf(here("d.png", "d gorsze.jpg", "d male.jpg"), here("a.png", "a mniejsze.jpg")), StoryFinder.lookAlikes(app).toSet())
+        }
+        val screen = open(StoryProposalsActivity::class.java)
+        settle(1000)
+        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
+        fun copies(at: Int) = list.getChildAt(at).findViewById<TextView>(R.id.story_copies)
+        waitFor { copies(0).takeIf { it.isShown } }
+        shoot(screen, "ai_stories_copies")
+        assertEquals("Duplikaty: 2" to "Duplikaty: 1", copies(0).text.toString() to copies(1).text.toString())
+        val all = screen.findViewById<TextView>(R.id.story_all_copies)
+        assertEquals("Duplikaty we wszystkich historiach: 3", all.text.toString())
+        all.performClick()
+        val removing = open(DuplicatesActivity::class.java, shadowOf(screen).nextStartedActivity)
+        settle(1000)
+        val button = removing.findViewById<TextView>(R.id.extras_button)
+        waitFor { button.takeIf { it.isShown } }
+        shoot(removing, "look_alikes")
+        assertTrue(button.text.toString(), button.text.startsWith("Usuń kopie: 3"))
+        button.performClick()
+        settle(300)
+        (org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog).getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+        settle(1500)
+        // the simulated phone has no system window that asks about deleting, so the files go away by hand
+        val gone = here("a mniejsze.jpg", "d gorsze.jpg", "d male.jpg")
+        gone.forEach { assertTrue(File(it).delete()) }
+        background {
+            assertEquals("with the tags", setOf("moj"), Extras.tagsOf(app, here("a.png")).values.flatten().map { it.tag }.toSet())
+            assertEquals("and the heart", 1, Extras.reactionOf(app, here("a.png")[0]))
+            assertEquals(listOf(here("c.png", "d.png"), here("a.png", "b.png")), StoryFinder.last(app)!!.stories)
+            assertTrue(StoryFinder.lookAlikes(app).isEmpty())
+        }
+        val after = open(StoryProposalsActivity::class.java)
+        settle(1500)
+        assertTrue(!after.findViewById<View>(R.id.story_all_copies).isShown)
+        assertTrue(!after.findViewById<RecyclerView>(R.id.extras_list).getChildAt(0).findViewById<View>(R.id.story_copies).isShown)
+    }
+
+    @Test
     fun chosenTagsAreLookedForInTheWholeGallery() {
         val names = background { knownTags(app) }.map { it.name }
         val eyes = object : Eyes {

@@ -19,6 +19,10 @@ import org.fossify.gallery.databinding.ItemStoryBinding
 /** Stories put together by the agent. None exists before the owner says so, and both answers teach the agent. */
 class StoryProposalsActivity : ExtrasListActivity() {
     private var stories = emptyList<List<String>>()
+
+    // groups of photos in one story that look the same
+    private var copies = emptyList<List<String>>()
+    private lateinit var allCopies: MaterialButton
     private val photoPool = RecyclerView.RecycledViewPool()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -31,6 +35,8 @@ class StoryProposalsActivity : ExtrasListActivity() {
             alpha = 0.7f
             setPadding(margin, 0, margin, margin / 2)
         })
+        allCopies = copiesButton(R.id.story_all_copies)
+        binding.extrasHeader.addView(allCopies, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = margin })
         binding.extrasPlaceholder.setText(R.string.agent_stories_empty)
         binding.extrasList.layoutManager = LinearLayoutManager(this)
         binding.extrasList.adapter = Adapter()
@@ -53,6 +59,34 @@ class StoryProposalsActivity : ExtrasListActivity() {
         binding.extrasButton.isEnabled = true
         binding.extrasButton.beVisibleIf(it.size > 1)
         binding.extrasButton.text = getString(R.string.agent_stories_create_all, it.size)
+        showCopies()
+        // stories found by an older version were not compared yet, so this can take a moment
+        if (it.isNotEmpty()) load({ StoryFinder.lookAlikes(this) }) { found ->
+            copies = found
+            binding.extrasList.adapter?.notifyDataSetChanged()
+            showCopies()
+        }
+    }
+
+    private fun copiesIn(story: List<String>) = copies.map { group -> group.filter(story::contains) }.filter { it.size > 1 }
+
+    private fun showCopies() {
+        val here = stories.map(::copiesIn).filter { it.isNotEmpty() }
+        // with one such story its own button is enough
+        showOn(allCopies, if (here.size > 1) here.flatten() else emptyList())
+    }
+
+    private fun showOn(button: MaterialButton, groups: List<List<String>>) {
+        button.beVisibleIf(groups.isNotEmpty())
+        button.text = getString(if (button === allCopies) R.string.story_copies_all else R.string.story_copies, groups.sumOf { it.size - 1 })
+        button.setOnClickListener { DuplicatesActivity.startLookAlikes(this, groups.flatten()) }
+    }
+
+    private fun copiesButton(buttonId: Int) = MaterialButton(this).apply {
+        id = buttonId
+        backgroundTintList = ColorStateList.valueOf(DARK_ORANGE)
+        setTextColor(0xFFFFFFFF.toInt())
+        beGone()
     }
 
     private fun create(chosen: List<List<String>>) {
@@ -65,7 +99,7 @@ class StoryProposalsActivity : ExtrasListActivity() {
 
     private fun refuse(story: List<String>) = load({ StoryFinder.refuse(this, story) }) { reload() }
 
-    private class Holder(val views: ItemStoryBinding, val yes: MaterialButton, val change: MaterialButton, val no: MaterialButton) : RecyclerView.ViewHolder(views.root)
+    private class Holder(val views: ItemStoryBinding, val yes: MaterialButton, val change: MaterialButton, val no: MaterialButton, val same: MaterialButton) : RecyclerView.ViewHolder(views.root)
 
     private inner class Adapter : RecyclerView.Adapter<Holder>() {
         override fun getItemCount() = stories.size
@@ -85,7 +119,8 @@ class StoryProposalsActivity : ExtrasListActivity() {
                 setPadding(0, 0, 0, 0)
                 row.addView(this, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = margin / 2 })
             }
-            val holder = Holder(views, button(R.id.story_yes, R.string.agent_story_yes, GREEN), button(R.id.story_change, R.string.agent_story_change, GREY), button(R.id.story_no, R.string.agent_story_no, RED))
+            val holder = Holder(views, button(R.id.story_yes, R.string.agent_story_yes, GREEN), button(R.id.story_change, R.string.agent_story_change, GREY), button(R.id.story_no, R.string.agent_story_no, RED), copiesButton(R.id.story_copies))
+            views.storyHolder.addView(holder.same, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             views.storyHolder.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             return holder
         }
@@ -95,6 +130,7 @@ class StoryProposalsActivity : ExtrasListActivity() {
             holder.views.storyCount.text = resources.getQuantityString(R.plurals.story_photos, story.size, story.size)
             holder.views.storyCount.setTextColor(getProperTextColor())
             holder.views.storyPhotos.adapter = Photos(story)
+            showOn(holder.same, copiesIn(story))
             holder.yes.setOnClickListener { create(listOf(story)) }
             holder.change.setOnClickListener { StoryEditActivity.startWithPhotos(this@StoryProposalsActivity, story) }
             holder.no.setOnClickListener { refuse(story) }

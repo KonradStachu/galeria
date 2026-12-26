@@ -332,6 +332,14 @@
     <string name="agent_expand_started">Szukam. Wynik będzie czekał pod dzwonkiem.</string>
     <string name="tag_accept_seen">Zaakceptuj przejrzane (%d)</string>
     <string name="tag_accept_all_of_them">Zaakceptuj wszystkie, też nieprzejrzane</string>
+    <string name="agent_stories_copies">Zdjęcia, które wyglądają na duplikaty: %d</string>
+    <string name="story_copies">Duplikaty: %d</string>
+    <string name="story_copies_all">Duplikaty we wszystkich historiach: %d</string>
+    <string name="look_alikes">Wyglądają tak samo</string>
+    <string name="look_alikes_hint">Ten sam obraz zapisany w innym rozmiarze albo jakości. Najlepszy zostaje i dostaje tagi oraz serduszko pozostałych. Stuknij miniaturę, żeby porównać je w dużym rozmiarze przed usunięciem.</string>
+    <string name="look_alikes_group">Wyglądają tak samo: %d</string>
+    <string name="look_alikes_confirm_bin">Przenieść zaznaczone zdjęcia (%1$d) do kosza? Z każdej grupy jedno zostaje.</string>
+    <string name="look_alikes_confirm_forever">Usunąć zaznaczone zdjęcia (%1$d) na stałe? Kosz jest wyłączony, więc nie da się tego cofnąć. Z każdej grupy jedno zostaje.</string>
     <plurals name="story_photos">
         <item quantity="one">%d zdjęcie</item>
         <item quantity="few">%d zdjęcia</item>

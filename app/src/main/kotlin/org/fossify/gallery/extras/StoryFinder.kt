@@ -266,6 +266,27 @@ object StoryFinder {
     fun save(context: Context, finding: StoryFinding) =
         file(context).writeText(JSONObject().put("seen", finding.seen).put("stories", write(finding.stories)).toString())
 
+    /**
+     * Photos inside the waiting stories that look the same, although their files differ. The best one of each group is first.
+     * Comparing takes a while, so it is done once and remembered with the stories.
+     */
+    fun lookAlikes(context: Context): List<List<String>> {
+        fun saved() = try {
+            JSONObject(file(context).readText())
+        } catch (_: Exception) {
+            null
+        }
+
+        val now = saved() ?: return emptyList()
+        val found = now.optJSONArray("same")?.let(::read) ?: read(now.getJSONArray("stories")).flatMap { story -> findLookAlikes(story).map { group -> group.map { it.path } } }.also { same ->
+            synchronized(this) {
+                // unless other stories were found in the meantime
+                saved()?.takeIf { it.getJSONArray("stories").toString() == now.getJSONArray("stories").toString() }?.let { file(context).writeText(it.put("same", write(same)).toString()) }
+            }
+        }
+        return found.map { group -> group.filter { File(it).exists() } }.filter { it.size > 1 }
+    }
+
     /** Without photos that are gone, and without those that have found their story since. */
     fun last(context: Context): StoryFinding? {
         val saved = try {
@@ -288,7 +309,9 @@ object StoryFinder {
     fun refuse(context: Context, story: List<String>) {
         val keys = Extras.index(context, story)
         refusedFile(context).writeText(write((listOf(story.mapNotNull(keys::get)) + refused(context)).take(200)).toString())
+        val same = lookAlikes(context)
         last(context)?.let { now -> save(context, StoryFinding(now.stories.filter { it.none(story::contains) }, now.seen)) }
+        file(context).takeIf { it.exists() }?.let { it.writeText(JSONObject(it.readText()).put("same", write(same)).toString()) }
     }
 
     fun refused(context: Context): List<List<String>> = try {
