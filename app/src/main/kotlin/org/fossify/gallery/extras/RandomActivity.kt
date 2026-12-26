@@ -37,7 +37,7 @@ import org.fossify.gallery.databinding.ActivityRandomBinding
 import org.fossify.gallery.extensions.config
 import java.io.File
 
-/** Full screen viewer. Draws photos without repeats and plays a drawn story from its first photo to the last. */
+/** Full screen viewer. Draws photos without repeats and plays a drawn story from its first photo to the last. Pages of a comic go up and down. */
 class RandomActivity : SimpleActivity() {
     private class Page(val path: String, val unit: PlayUnit, val index: Int, val round: Int)
 
@@ -53,6 +53,10 @@ class RandomActivity : SimpleActivity() {
     private var liked = false
     private var isStarted = false
     private var areBarsShown = true
+    private val comic by lazy { intent.getStringExtra(COMIC) }
+    private var seconds
+        get() = if (comic == null) config.slideshowSeconds else config.comicSeconds
+        set(value) = if (comic == null) config.slideshowSeconds = value else config.comicSeconds = value
     private val barsTimer = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -68,6 +72,8 @@ class RandomActivity : SimpleActivity() {
         listOf(binding.randomBack, binding.randomAuto, binding.randomLike, binding.randomTags)
             .forEach { it.applyColorFilter(Color.WHITE) }
 
+        binding.randomPager.isVertical = comic != null
+        binding.randomStory.beVisibleIf(comic == null)
         binding.randomPager.adapter = pagesAdapter
         binding.randomPager.addOnPageChangeListener(object : ViewPager.SimpleOnPageChangeListener() {
             override fun onPageSelected(position: Int) = pageShown(position)
@@ -77,14 +83,21 @@ class RandomActivity : SimpleActivity() {
         binding.randomAuto.setOnClickListener { setPlaying(!isPlaying) }
         binding.randomAuto.setOnLongClickListener { chooseSeconds(); true }
         binding.randomLike.setOnClickListener { toggleLike() }
-        binding.randomTags.setOnClickListener { current()?.let { page -> pause(); TagsDialog(this, listOf(page.path)) {} } }
+        binding.randomTags.setOnClickListener { current()?.let { page -> pause(); TagsDialog(this, listOf(comic ?: page.path)) {} } }
         binding.randomStory.setOnClickListener { current()?.let { page -> pause(); StoryEditActivity.startWithPhotos(this, listOf(page.path)) } }
 
         val folder = intent.getStringExtra(SCOPE_FOLDER)
         val storyId = intent.getStringExtra(STORY_ID)
         val paths = intent.getStringArrayListExtra(PATHS)
         load({
+            val folderOfPages = comic
             when {
+                folderOfPages != null -> {
+                    val inOrder = ComicOrder.pages(this, folderOfPages).map { it.path }
+                    Extras.index(this, inOrder)
+                    listOf(PlayUnit("c:$folderOfPages", File(folderOfPages).name, inOrder))
+                }
+
                 storyId != null -> {
                     val media = Extras.visibleMedia(this)
                     val keys = Extras.index(this, media.map { it.path })
@@ -99,7 +112,7 @@ class RandomActivity : SimpleActivity() {
 
                 else -> Extras.playUnits(this, folder.orEmpty())
             }
-        }) { units -> begin(units.filter { it.paths.isNotEmpty() }, isRandom = storyId == null && (paths == null || intent.getBooleanExtra(SHUFFLE, false))) }
+        }) { units -> begin(units.filter { it.paths.isNotEmpty() }, isRandom = comic == null && storyId == null && (paths == null || intent.getBooleanExtra(SHUFFLE, false))) }
     }
 
     private fun begin(units: List<PlayUnit>, isRandom: Boolean) {
@@ -117,10 +130,16 @@ class RandomActivity : SimpleActivity() {
         }
         isStarted = true
         pagesAdapter.notifyDataSetChanged()
-        val start = intent.getIntExtra(START_AT, 0).coerceIn(0, pages.lastIndex)
+        val first = intent.getStringExtra(FIRST_PAGE)?.let { path -> pages.indexOfFirst { it.path == path } }
+        val start = (first ?: intent.getIntExtra(START_AT, 0)).coerceIn(0, pages.lastIndex)
         binding.randomPager.setCurrentItem(start, false)
         pageShown(start)
         showBars(true)
+        if (intent.getBooleanExtra(PLAY, false)) {
+            // not again when the screen is turned
+            intent.removeExtra(PLAY)
+            setPlaying(true)
+        }
     }
 
     private fun append(unit: PlayUnit) {
@@ -196,7 +215,7 @@ class RandomActivity : SimpleActivity() {
         binding.randomAuto.setImageResource(if (value) R.drawable.ic_pause_plain_vector else R.drawable.ic_play_vector)
         if (value) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            toast(getString(R.string.auto_play_seconds, config.slideshowSeconds))
+            toast(getString(R.string.auto_play_seconds, seconds))
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
@@ -208,16 +227,16 @@ class RandomActivity : SimpleActivity() {
     }
 
     private fun chooseSeconds() {
-        val items = ArrayList(listOf(2, 3, 5, 8, 15, 30).map { RadioItem(it, getString(R.string.auto_play_seconds, it)) })
-        RadioGroupDialog(this, items, config.slideshowSeconds) {
-            config.slideshowSeconds = it as Int
+        val items = ArrayList(listOf(2, 3, 5, 8, 10, 15, 20, 30).map { RadioItem(it, getString(R.string.auto_play_seconds, it)) })
+        RadioGroupDialog(this, items, seconds) {
+            seconds = it as Int
             setPlaying(true)
         }
     }
 
     private fun schedule() {
         timer.removeCallbacksAndMessages(null)
-        if (isPlaying) timer.postDelayed(::next, config.slideshowSeconds * 1000L)
+        if (isPlaying) timer.postDelayed(::next, seconds * 1000L)
     }
 
     private fun showBars(show: Boolean) {
@@ -244,6 +263,9 @@ class RandomActivity : SimpleActivity() {
         val position = binding.randomPager.currentItem + 1
         if (position < pages.size) {
             binding.randomPager.setCurrentItem(position, true)
+        } else if (isStarted && comic != null) {
+            pause()
+            toast(R.string.comic_end)
         } else if (isStarted && bag == null) {
             finish()
         }
@@ -332,6 +354,9 @@ class RandomActivity : SimpleActivity() {
         private const val PATHS = "paths"
         private const val START_AT = "start_at"
         private const val SHUFFLE = "shuffle"
+        private const val COMIC = "comic"
+        private const val FIRST_PAGE = "first_page"
+        private const val PLAY = "play"
         private const val MAX_SIDE = 2560
         private const val BARS_TIME = 3000L
         const val LIKED_COLOR = 0xFFFF4D5E.toInt()
@@ -342,8 +367,12 @@ class RandomActivity : SimpleActivity() {
         fun startStory(context: Context, id: String) =
             context.startActivity(Intent(context, RandomActivity::class.java).putExtra(STORY_ID, id))
 
+        /** From [page], or from the beginning. */
+        fun startComic(context: Context, folder: String, page: String? = null, play: Boolean = false) =
+            context.startActivity(Intent(context, RandomActivity::class.java).putExtra(COMIC, folder).putExtra(FIRST_PAGE, page).putExtra(PLAY, play))
+
         /** Android limits how much an intent can carry, so only a window around the tapped photo is passed. */
-        fun startList(context: Context, paths: List<String>, at: Int, shuffle: Boolean = false) {
+        fun startList(context: Context, paths: List<String>, at: Int, shuffle: Boolean = false, play: Boolean = false) {
             val list = if (shuffle) paths.shuffled().take(LIMIT) else paths.drop((at - LIMIT / 2).coerceAtLeast(0)).take(LIMIT)
             val start = if (shuffle) 0 else at - (at - LIMIT / 2).coerceAtLeast(0)
             context.startActivity(
@@ -351,6 +380,7 @@ class RandomActivity : SimpleActivity() {
                     .putStringArrayListExtra(PATHS, ArrayList(list))
                     .putExtra(START_AT, start)
                     .putExtra(SHUFFLE, shuffle)
+                    .putExtra(PLAY, play)
             )
         }
 

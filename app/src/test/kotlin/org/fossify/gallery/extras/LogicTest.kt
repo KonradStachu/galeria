@@ -353,6 +353,40 @@ class LogicTest {
     }
 
     @Test
+    fun mixedChaptersAreReadOneAfterAnother() {
+        val folder = java.nio.file.Files.createTempDirectory("komiks").toFile()
+        fun make(vararg names: String, time: Long) = names.forEachIndexed { i, name -> File(folder, name).also { it.writeText("x"); it.setLastModified(1_700_000_000_000 + (time + i) * 1000) } }
+        fun read(order: Int = ComicOrder.AUTO) = ComicOrder.sort(folder.listFiles()!!.toList().shuffled(), order) { it }.map { it.name }
+        fun clear() = folder.listFiles()!!.forEach { it.delete() }
+
+        val first = (1..11).map { "$it.jpg" }.toTypedArray()
+        val second = (1..12).map { "$it (1).jpg" }.toTypedArray()
+        make(*first, time = 0)
+        make(*second, time = 100)
+        assertEquals(first.toList() + second, read())
+        assertEquals("1 (1).jpg", read(ComicOrder.NAMES).first { it.startsWith("1") })
+        assertEquals((first.toList() + second).reversed(), read(ComicOrder.NEWEST))
+        clear()
+        make(*second, time = 0)
+        make(*first, time = 100)
+        assertEquals("the one saved first", second.toList() + first, read())
+        clear()
+        // one chapter in two kinds of files
+        make("1.jpg", "2.png", "3.jpg", "4.png", "5.jpg", "6.png", time = 0)
+        assertEquals((1..6).toList(), read().map { it[0].digitToInt() })
+        clear()
+        make("page 3.jpg", "page 1.jpg", "page 2.jpg", "x4.jpg", "x5.jpg", "x6.jpg", time = 0)
+        assertEquals("nothing repeats, so names decide", listOf("page 1.jpg", "page 2.jpg", "page 3.jpg", "x4.jpg", "x5.jpg", "x6.jpg"), read())
+        clear()
+        // names that already say which chapter it is
+        make("ch2_1.jpg", "ch2_2.jpg", "ch2_3.jpg", time = 0)
+        make("ch1_1.jpg", "ch1_2.jpg", "ch1_3.jpg", time = 50)
+        assertEquals(listOf("ch1_1.jpg", "ch1_2.jpg", "ch1_3.jpg", "ch2_1.jpg", "ch2_2.jpg", "ch2_3.jpg"), read())
+        assertEquals("ch2_1.jpg", read(ComicOrder.OLDEST)[0])
+        folder.deleteRecursively()
+    }
+
+    @Test
     fun aTagCanOnlyExcludeOthers() {
         val vocabulary = listOf("knight", "samurai", "old man", "fighter").mapIndexed { i, name -> KnownTag(i, name, false, 1000, true) }
         fun ban(tag: String, part: String) = RecipePart(tag, part, PART_BANNED)

@@ -48,7 +48,7 @@ class TagCheckActivity : ExtrasListActivity() {
             val doubts = TagCheck.last(this).doubts
             val tags = Extras.tagsOf(this, doubts.map { it.path })
             doubts.map { doubt ->
-                val cover = if (File(doubt.path).isDirectory) Extras.pagesOf(File(doubt.path)).firstOrNull()?.path else doubt.path
+                val cover = if (File(doubt.path).isDirectory) ComicOrder.pages(this, doubt.path).firstOrNull()?.path else doubt.path
                 Row(doubt, cover, tags[doubt.path].orEmpty().mapTo(LinkedHashSet()) { it.tag })
             }
         }) {

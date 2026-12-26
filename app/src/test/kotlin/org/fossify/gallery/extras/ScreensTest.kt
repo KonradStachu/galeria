@@ -340,6 +340,7 @@ class ScreensTest {
                 else -> emptySet<String>()
             }, photoOnly.filter { it in shown }.toSet())
             assertEquals("$shown", name == "Samuraje" || name == "Anime", "Przejrzyj nowe tagi AI" in shown)
+            assertEquals("$shown", name.startsWith("komiksy"), "Tagi komiks\u00f3w w tym folderze" in shown)
             assertEquals("$shown", name == "Samuraje", "Nadaj tagi zdjęciom" in shown)
             val check = find(screen.window.decorView, View::class.java) { it.id == R.id.dir_check && it.isShown }!!
             val held = generateSequence(check.parent as View) { it.parent as? View }.firstNotNullOf { it.findViewById<TextView>(R.id.dir_name) }
@@ -2469,6 +2470,143 @@ class ScreensTest {
             Folders.setType(app, path("komiksy"), Folders.COMIC_SET)
             fillGalleryCache()
         }
+    }
+
+    @Test
+    fun aComicIsReadUpAndDownAndCanTurnItsPages() {
+        makeComics()
+        val folder = path("komiksy/akcja/akcja1")
+        listOf(1, 2, 10).forEach { picture("DCIM/komiksy/akcja/akcja1/$it (1).png", 70 + it, 400, 600) }
+        background { fillGalleryCache() }
+        val inOrder = listOf("1.png", "2.png", "10.png", "1 (1).png", "2 (1).png", "10 (1).png")
+        assertEquals(inOrder, background { Extras.comics(app).first { it.path == folder }.pages.map { it.name } })
+
+        val screen = open(org.fossify.gallery.activities.MediaActivity::class.java, Intent(app, org.fossify.gallery.activities.MediaActivity::class.java).putExtra(org.fossify.gallery.helpers.DIRECTORY, folder))
+        settle(2500)
+        val menu = screen.findViewById<org.fossify.commons.views.MySearchMenu>(R.id.media_menu).requireToolbar().menu
+        assertTrue(menu.findItem(R.id.comic_play).isVisible && menu.findItem(R.id.comic_order).isVisible)
+        shoot(screen, "comic_folder")
+        menu.performIdentifierAction(R.id.comic_play, 0)
+        val reader = open(RandomActivity::class.java, shadowOf(screen).nextStartedActivity)
+        settle(800)
+        val pager = reader.findViewById<PagesPager>(R.id.random_pager)
+        fun title() = reader.findViewById<TextView>(R.id.random_title).text.toString()
+        assertEquals("1/6", title())
+        assertTrue(!reader.findViewById<View>(R.id.random_story).isShown)
+        shoot(reader, "comic_reader")
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(6))
+        assertEquals("not after five seconds", "1/6", title())
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(5))
+        settle(300)
+        assertEquals("2/6", title())
+        reader.findViewById<View>(R.id.random_auto).performClick()
+
+        // nothing is drawn in a test, and an animation goes on only when it is
+        fun land() {
+            repeat(50) {
+                shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(20))
+                pager.computeScroll()
+            }
+            settle(300)
+        }
+        fun swipe(fromX: Float, fromY: Float, toX: Float, toY: Float) {
+            val start = android.os.SystemClock.uptimeMillis()
+            (0..10).forEach { i ->
+                val action = if (i == 0) android.view.MotionEvent.ACTION_DOWN else if (i == 10) android.view.MotionEvent.ACTION_UP else android.view.MotionEvent.ACTION_MOVE
+                val event = android.view.MotionEvent.obtain(start, start + i * 15, action, fromX + (toX - fromX) * i / 10, fromY + (toY - fromY) * i / 10, 0)
+                pager.dispatchTouchEvent(event)
+                event.recycle()
+                shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(15))
+            }
+            land()
+        }
+        land()
+        swipe(500f, 1500f, 500f, 500f)
+        assertEquals("up is forward", "3/6", title())
+        swipe(500f, 500f, 500f, 1500f)
+        assertEquals("down is back", "2/6", title())
+        swipe(900f, 1000f, 200f, 1000f)
+        assertEquals("sideways nothing happens", "2/6", title())
+        val places = (0 until pager.childCount).map(pager::getChildAt).filter { kotlin.math.abs(it.left + it.translationX - pager.scrollX) < 2 }.map { Math.round(it.translationY / pager.height) }
+        assertTrue("pages lie one under another: $places", 0 in places && places.size > 1 && places.toSet().size == places.size)
+
+        // another order, chosen by hand, and the tags stay
+        background {
+            Extras.changeTags(app, listOf(folder), setOf("sword"), emptySet())
+            ComicOrder.set(app, folder, ComicOrder.NEWEST)
+            assertEquals("10 (1).png", Extras.comics(app).first { it.path == folder }.pages[0].name)
+            assertEquals(listOf("sword"), Extras.tagsOf(app, listOf(folder)).getValue(folder).map { it.tag })
+        }
+    }
+
+    @Test
+    fun comicsAndTheirFoldersCanBeTaggedByHand() {
+        makeComics()
+        background {
+            Extras.changeTags(app, listOf(path("komiksy/akcja")), setOf("zemsta"), emptySet())
+            Extras.changeTags(app, listOf(path("komiksy/akcja/akcja2")), setOf("zdrada"), emptySet())
+        }
+        val media = org.fossify.gallery.activities.MediaActivity::class.java
+        val set = open(media, Intent(app, media).putExtra(org.fossify.gallery.helpers.DIRECTORY, path("komiksy/akcja")))
+        settle(2500)
+        val menu = set.findViewById<org.fossify.commons.views.MySearchMenu>(R.id.media_menu).requireToolbar().menu
+        assertTrue(menu.findItem(R.id.comic_tags).isVisible && !menu.findItem(R.id.comic_play).isVisible)
+        menu.performIdentifierAction(R.id.comic_tags, 0)
+        settle(1000)
+        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog()
+        assertTrue("${texts(dialog.window!!.decorView)}", texts(dialog.window!!.decorView).containsAll(listOf("Tagi komiks\u00f3w w tym folderze", "zemsta")))
+        dialog.dismiss()
+
+        val screen = open(TagsActivity::class.java)
+        settle(800)
+        fun search(tag: String): List<String> {
+            screen.findViewById<TextView>(R.id.tags_field).text = tag
+            settle(500)
+            find(screen.window.decorView, com.google.android.material.chip.Chip::class.java) { it.text.startsWith(tag) }!!.performClick()
+            settle(500)
+            val shown = texts(screen.findViewById(R.id.tags_grid))
+            screen.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.extras_toolbar).menu.performIdentifierAction(R.id.clear_tags, 0)
+            settle(300)
+            return shown.filter { it.startsWith("akcja") }.sorted()
+        }
+        assertEquals("a tag of the folder is on all its comics", listOf("akcja1", "akcja2"), search("zemsta"))
+        assertEquals(listOf("akcja2"), search("zdrada"))
+    }
+
+    @Test
+    fun aSearchByTagIsShuffledAndCanPlay() {
+        (100 until 130).forEach { picture("DCIM/Ninja/p$it.png", it, 40, 40) }
+        background {
+            fillGalleryCache()
+            Extras.changeTags(app, (100 until 130).map { path("Ninja/p$it.png") }, setOf("elf"), emptySet())
+        }
+        val screen = open(TagsActivity::class.java)
+        settle(800)
+        val toolbar = screen.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.extras_toolbar)
+        val orders = (1..2).map {
+            screen.findViewById<TextView>(R.id.tags_field).text = "elf"
+            settle(500)
+            find(screen.window.decorView, com.google.android.material.chip.Chip::class.java) { it.text.startsWith("elf") }!!.performClick()
+            settle(500)
+            toolbar.menu.performIdentifierAction(R.id.play_results, 0)
+            val next = shadowOf(screen).nextStartedActivity
+            assertTrue(next.getBooleanExtra("play", false))
+            if (it == 1) {
+                shoot(screen, "tags_play")
+                val player = open(RandomActivity::class.java, Intent(next))
+                settle(500)
+                val pager = player.findViewById<PagesPager>(R.id.random_pager)
+                shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(6))
+                settle(300)
+                assertEquals("the next one after five seconds", 1, pager.currentItem)
+            }
+            toolbar.menu.performIdentifierAction(R.id.clear_tags, 0)
+            settle(300)
+            next.getStringArrayListExtra("paths")!!.toList()
+        }
+        assertEquals(30, orders[0].size)
+        assertTrue("another order every time", orders[0] != orders[1] && orders[0].toSet() == orders[1].toSet())
+        assertTrue(!toolbar.menu.findItem(R.id.order_newest).isVisible)
     }
 
     @Test

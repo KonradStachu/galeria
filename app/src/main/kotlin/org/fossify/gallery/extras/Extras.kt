@@ -77,8 +77,9 @@ object Extras {
         for (path in paths) {
             val file = File(path)
             if (file.isDirectory) {
-                val key = if (Folders.isComic(context, path)) comicKey(file) else Folders.FOLDER_KEY + path
-                key?.let { result[path] = it }
+                val key = if (Folders.isComic(context, path)) comicKey(file) else null
+                // a folder of comics has no pages, so its tags belong to its path
+                result[path] = key ?: (Folders.FOLDER_KEY + path)
                 continue
             }
             val size = file.length()
@@ -104,6 +105,7 @@ object Extras {
     /** A comic is recognised by its first page, so its tags survive renaming the folder. */
     private fun comicKey(folder: File) = pagesOf(folder).firstOrNull()?.let { contentKey(it) }?.let { "comic:$it" }
 
+    /** By names, whatever order they are read in: the first one identifies the comic, so it must not change. */
     fun pagesOf(folder: File): List<File> {
         val names = AlphanumericComparator()
         return folder.listFiles().orEmpty().filter { it.path.isImageFast() && it.isFile && !it.name.startsWith(".") }
@@ -112,8 +114,19 @@ object Extras {
 
     fun comics(context: Context): List<Comic> = MediaFetcher(context).getFoldersToScan()
         .filter { Folders.isComic(context, it) && !context.config.isFolderProtected(it) }
-        .map { Comic(it, pagesOf(File(it))) }
+        .map { Comic(it, ComicOrder.pages(context, it)) }
         .filter { it.pages.isNotEmpty() }
+
+    /** Tags of the folders each comic lies in, given to all the comics there at once. */
+    fun tagsOfComicSets(context: Context, comics: List<Comic>): Map<String, Set<String>> {
+        val types = Folders.types(context)
+        val given = dao(context).allTags().filter { it.ckey.startsWith(Folders.FOLDER_KEY) }.groupBy({ it.ckey.removePrefix(Folders.FOLDER_KEY).lowercase() }, { it.tag })
+        if (given.isEmpty()) return emptyMap()
+        return comics.associate { comic ->
+            comic.path to generateSequence(comic.path.lowercase().substringBeforeLast('/', "")) { it.substringBeforeLast('/', "") }.takeWhile { it.isNotEmpty() }
+                .filter { Folders.isAboutComics(it, types) }.flatMapTo(HashSet()) { given[it].orEmpty() }
+        }
+    }
 
     /** Runs after the gallery has loaded: notices moved files and brings their hearts back. */
     fun refresh(context: Context) {

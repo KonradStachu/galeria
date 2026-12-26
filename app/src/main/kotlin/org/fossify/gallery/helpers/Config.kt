@@ -613,6 +613,11 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getInt("resting_background", 0)
         set(restingBackground) = prefs.edit().putInt("resting_background", restingBackground).apply()
 
+    // a page of a comic takes longer than a photo
+    var comicSeconds: Int
+        get() = prefs.getInt("comic_seconds", 10)
+        set(comicSeconds) = prefs.edit().putInt("comic_seconds", comicSeconds).apply()
+
     var slideshowSeconds: Int
         get() = prefs.getInt("random_slideshow_seconds", 5)
         set(slideshowSeconds) = prefs.edit().putInt("random_slideshow_seconds", slideshowSeconds).apply()

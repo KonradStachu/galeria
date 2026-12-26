@@ -95,6 +95,11 @@ object Folders {
     /** For drawing: never touches the disk, knows nothing until the types were loaded once. */
     fun isComicLoaded(path: String) = kindOf(path, types.orEmpty()) == COMIC
 
+    fun isAboutComics(path: String, types: Map<String, Int>) = kindOf(path, types).let { it == COMIC || it == COMIC_SET }
+
+    /** A comic, or a folder of comics. */
+    fun isAboutComicsLoaded(path: String) = isAboutComics(path, types.orEmpty())
+
     /** Folders new comics can be put into: marked ones, and those between them and their comics. */
     fun comicSets(context: Context, folders: List<String>): List<String> {
         val types = types(context)
@@ -134,8 +139,9 @@ object Folders {
         if (folder.isEmpty() || folder == RECYCLE_BIN || media.size < 2) return
         try {
             if (folder != FAVORITES && isComic(context, folder)) {
-                val names = AlphanumericComparator()
-                media.sortWith { a, b -> names.compare(a.name.lowercase(), b.name.lowercase()) }
+                val pages = ComicOrder.sort(media, ComicOrder.of(context, folder)) { File(it.path) }
+                media.clear()
+                media.addAll(pages)
                 return
             }
 

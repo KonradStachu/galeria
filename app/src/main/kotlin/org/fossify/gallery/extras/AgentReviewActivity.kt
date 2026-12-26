@@ -64,7 +64,7 @@ class AgentReviewActivity : ExtrasListActivity() {
             val paths = AgentNotes.photos(this, noteId)
             val tags = Extras.tagsOf(this, paths)
             paths.map { path ->
-                Row(path, if (File(path).isDirectory) Extras.pagesOf(File(path)).firstOrNull()?.path else path, tags[path].orEmpty())
+                Row(path, if (File(path).isDirectory) ComicOrder.pages(this, path).firstOrNull()?.path else path, tags[path].orEmpty())
             }
         }) {
             rows = it

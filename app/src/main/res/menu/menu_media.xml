@@ -4,6 +4,15 @@
     xmlns:tools="http://schemas.android.com/tools"
     tools:ignore="AppCompatResource">
     <item
+        android:id="@+id/comic_play"
+        android:icon="@drawable/ic_play_plain_vector"
+        android:title="@string/auto_play"
+        app:showAsAction="always" />
+    <item
+        android:id="@+id/comic_order"
+        android:title="@string/comic_order"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/comic_tags"
         android:title="@string/comic_tags"
         app:showAsAction="never" />

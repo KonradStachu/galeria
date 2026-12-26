@@ -340,6 +340,13 @@
     <string name="look_alikes_group">Wyglądają tak samo: %d</string>
     <string name="look_alikes_confirm_bin">Przenieść zaznaczone zdjęcia (%1$d) do kosza? Z każdej grupy jedno zostaje.</string>
     <string name="look_alikes_confirm_forever">Usunąć zaznaczone zdjęcia (%1$d) na stałe? Kosz jest wyłączony, więc nie da się tego cofnąć. Z każdej grupy jedno zostaje.</string>
+    <string name="comic_order">Kolejność stron</string>
+    <string name="comic_order_auto">Automatycznie</string>
+    <string name="comic_order_names">Po nazwach</string>
+    <string name="comic_order_oldest">Po dacie, od najstarszych</string>
+    <string name="comic_order_newest">Po dacie, od najnowszych</string>
+    <string name="comic_end">To ostatnia strona</string>
+    <string name="comic_set_tags">Tagi komiksów w tym folderze</string>
     <plurals name="story_photos">
         <item quantity="one">%d zdjęcie</item>
         <item quantity="few">%d zdjęcia</item>

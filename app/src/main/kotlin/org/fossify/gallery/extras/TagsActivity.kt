@@ -83,19 +83,22 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
         super.onCreate(savedInstanceState)
         isFromFeed = intent.getStringExtra(TAG) != null
         intent.getStringExtra(TAG)?.takeIf { savedInstanceState == null }?.let(include::add)
+        if (include.isNotEmpty()) seed = newSeed()
         savedInstanceState?.getStringArrayList(INCLUDE)?.let(include::addAll)
         savedInstanceState?.getStringArrayList(EXCLUDE)?.let(exclude::addAll)
-        seed = savedInstanceState?.getLong(SEED) ?: 0L
+        savedInstanceState?.getLong(SEED)?.let { seed = it }
 
         binding.extrasToolbar.inflateMenu(R.menu.menu_tag_results)
         bellMenu = binding.extrasToolbar.menu
         binding.extrasToolbar.setOnMenuItemClickListener {
             when (it.itemId) {
-                R.id.shuffle -> reorder(System.nanoTime() or 1L)
+                R.id.play_results -> play()
+                R.id.shuffle -> reorder(newSeed())
                 R.id.order_newest -> reorder(0L)
                 else -> {
                     include.clear()
                     exclude.clear()
+                    seed = 0L
                     show()
                 }
             }
@@ -209,6 +212,8 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
                 val withComics = Extras.comics(this)
                 val own = Extras.tagsOf(this, found.map { it.path } + withComics.map { it.path })
                     .mapValues { entry -> entry.value.mapTo(HashSet()) { it.tag } as Set<String> }
+                    .toMutableMap()
+                Extras.tagsOfComicSets(this, withComics).forEach { (path, tags) -> own[path] = own[path].orEmpty() + tags }
                 val stories = Folders.storyGroups(this)
                 Loaded(withComics, stories, withStories(own, found, stories), Extras.dao(this).mainTags().toSet())
             }) {
@@ -240,6 +245,8 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
         return tags
     }
 
+    private fun newSeed() = System.nanoTime() or 1L
+
     private fun reorder(newSeed: Long) {
         seed = newSeed
         show()
@@ -254,6 +261,7 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
         frames.update(results.map { it.path }, groups)
         count.text = results.size.toString()
         binding.extrasToolbar.menu.findItem(R.id.order_newest).isVisible = seed != 0L
+        binding.extrasToolbar.menu.findItem(R.id.play_results).isVisible = results.any { !it.isVideo() }
         binding.extrasToolbar.menu.findItem(R.id.clear_tags).isVisible = include.isNotEmpty() || exclude.isNotEmpty()
         binding.extrasPlaceholder.setText(R.string.tags_no_results)
         binding.extrasPlaceholder.beVisibleIf(isLoaded && results.isEmpty() && foundComics().isEmpty())
@@ -298,6 +306,8 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
                     in exclude -> exclude.remove(tag)
                     else -> include.add(tag)
                 }
+                // every search shows its photos in another order
+                seed = if (include.isEmpty() && exclude.isEmpty()) 0L else newSeed()
                 show()
                 grid.scrollToPosition(0)
             }
@@ -307,6 +317,8 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
     private fun countTags(): Map<String, Int> {
         val counts = HashMap<String, Int>()
         media.forEach { photo -> tagsByPath[photo.path].orEmpty().forEach { counts[it] = (counts[it] ?: 0) + 1 } }
+        // a tag that only comics have must be on the list too. Without tags they are not shown here
+        comics.forEach { comic -> tagsByPath[comic.path].orEmpty().filter { it != NO_TAGS && it != HEARTS }.forEach { counts[it] = (counts[it] ?: 0) + 1 } }
         return counts
     }
 
@@ -405,6 +417,9 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
         }
         grid.adapter = adapter
     }
+
+    /** One after another in the order on the screen, films left out. */
+    private fun play() = RandomActivity.startList(this, results.filter { !it.isVideo() }.map { it.path }, 0, play = true)
 
     private fun openItem(item: Medium) {
         if (item.isVideo()) {

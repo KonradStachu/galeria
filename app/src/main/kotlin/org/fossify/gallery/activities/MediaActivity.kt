@@ -361,8 +361,11 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
             val isNormal = mPath != RECYCLE_BIN && !mIsGetImageIntent && !mIsGetVideoIntent && !mIsGetAnyIntent && !isSetWallpaperIntent()
             val isComic = Folders.isComicLoaded(mPath)
-            findItem(R.id.comic_tags).isVisible = isNormal && isComic
-            // pages always go by their numbers
+            findItem(R.id.comic_tags).isVisible = isNormal && !mShowAll && Folders.isAboutComicsLoaded(mPath)
+            findItem(R.id.comic_tags).setTitle(if (mMedia.any { it is Medium }) R.string.comic_tags else R.string.comic_set_tags)
+            findItem(R.id.comic_play).isVisible = isNormal && isComic && mMedia.any { it is Medium }
+            findItem(R.id.comic_order).isVisible = isNormal && isComic
+            // pages have their own order
             findItem(R.id.sort).isVisible = !isComic
             findItem(R.id.stories).isVisible = isNormal && !isComic
             findItem(R.id.shuffle_order).isVisible = isNormal && !mShowAll && mPath != FAVORITES && Folders.effectiveKind(mPath, hasPhotos = true) == Folders.PHOTOS
@@ -403,6 +406,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 R.id.group -> showGroupByDialog()
                 R.id.create_new_folder -> createNewFolder()
                 R.id.column_count -> changeColumnCount()
+                R.id.comic_play -> RandomActivity.startComic(this, mPath, play = true)
+                R.id.comic_order -> chooseComicOrder()
                 R.id.comic_tags -> TagsDialog(this, listOf(mPath)) {}
                 R.id.stories -> StoriesActivity.start(this, if (mShowAll || mPath == FAVORITES) "" else mPath)
                 R.id.shuffle_order -> shuffleOrder()
@@ -421,6 +426,22 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         mLoadedInitialPhotos = false
         binding.mediaGrid.adapter = null
         getMedia()
+    }
+
+    private fun chooseComicOrder() = load({ ComicOrder.of(this, mPath) }) { now ->
+        val items = arrayListOf(
+            RadioItem(ComicOrder.AUTO, getString(R.string.comic_order_auto)),
+            RadioItem(ComicOrder.NAMES, getString(R.string.comic_order_names)),
+            RadioItem(ComicOrder.OLDEST, getString(R.string.comic_order_oldest)),
+            RadioItem(ComicOrder.NEWEST, getString(R.string.comic_order_newest))
+        )
+        RadioGroupDialog(this, items, now, R.string.comic_order) { order ->
+            load({ ComicOrder.set(this, mPath, order as Int) }) {
+                mLoadedInitialPhotos = false
+                binding.mediaGrid.adapter = null
+                getMedia()
+            }
+        }
     }
 
     private fun updateMenuColors() {
@@ -1044,6 +1065,10 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         } else {
             mWasFullscreenViewOpen = true
             if (!path.isVideoFast()) {
+                if (Folders.isComicLoaded(mPath) && !mShowAll) {
+                    RandomActivity.startComic(this, mPath, path)
+                    return
+                }
                 openInViewPager(path)
                 return
             }

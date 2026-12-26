@@ -203,7 +203,7 @@ class DirectoryAdapter(
             findItem(R.id.cab_empty_disable_recycle_bin).isVisible = isOneItemSelected && selectedPaths.first() == RECYCLE_BIN
 
             val isPlainFolder = selectedPaths.none { it == FAVORITES || it == RECYCLE_BIN }
-            val isComic = isPlainFolder && isOneItemSelected && getSelectedItems().all { Folders.effectiveKind(it) == Folders.COMIC }
+            val isComic = isPlainFolder && isOneItemSelected && getSelectedItems().all { Folders.effectiveKind(it).let { kind -> kind == Folders.COMIC || kind == Folders.COMIC_SET } }
             // a folder of folders or comics has no photos of its own to shuffle
             val arePhotos = getSelectedItems().all { Folders.effectiveKind(it) == Folders.PHOTOS }
             findItem(R.id.cab_shuffle).isVisible = isOneItemSelected && (selectedPaths.first() == FAVORITES || (isPlainFolder && arePhotos))
@@ -215,6 +215,7 @@ class DirectoryAdapter(
             findItem(R.id.cab_folder_type).isVisible = isPlainFolder
             findItem(R.id.cab_clear_tags).isVisible = isPlainFolder
             findItem(R.id.cab_comic_tags).isVisible = isComic
+            findItem(R.id.cab_comic_tags).setTitle(if (kind == Folders.COMIC_SET) R.string.comic_set_tags else R.string.comic_tags)
 
             checkHideBtnVisibility(this, selectedPaths)
         }

@@ -23,7 +23,7 @@ class TagsDialog(private val activity: BaseSimpleActivity, private val paths: Li
     private fun show() {
         val title = if (paths.size == 1) activity.getString(when {
             !java.io.File(paths[0]).isDirectory -> R.string.tags
-            Folders.isComicLoaded(paths[0]) -> R.string.comic_tags
+            Folders.isAboutComicsLoaded(paths[0]) -> if (Extras.pagesOf(java.io.File(paths[0])).isEmpty()) R.string.comic_set_tags else R.string.comic_tags
             else -> R.string.folder_tags
         }) else activity.getString(R.string.tags_for_many, paths.size)
         activity.getAlertDialogBuilder()
@@ -93,7 +93,7 @@ class TagsEditor(
     private enum class State { ALL, BANNED, SOME, NONE }
 
     /** Tags of a folder say what belongs there, and also what does not. */
-    private val isFolder = paths.size == 1 && java.io.File(paths[0]).isDirectory && !Folders.isComicLoaded(paths[0])
+    private val isFolder = paths.size == 1 && java.io.File(paths[0]).isDirectory && !Folders.isAboutComicsLoaded(paths[0])
 
     private val before = LinkedHashMap<String, State>()
     private val now = LinkedHashMap<String, State>()
