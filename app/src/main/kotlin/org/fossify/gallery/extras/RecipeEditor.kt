@@ -26,7 +26,7 @@ class RecipeEditor(
     private val activity: BaseSimpleActivity, private val binding: DialogTagsBinding, private val tag: String,
     private val start: List<RecipePart>? = null, private val ready: () -> Unit
 ) {
-    private class Words(val saved: List<RecipePart>, val own: List<String>, val all: List<String>, val concepts: Concepts)
+    private class Words(val saved: List<RecipePart>, val own: List<String>, val all: List<String>, val concepts: Concepts, val examples: Int, val closed: Set<String>)
 
     private val rules = ArrayList<RecipeRule>()
     private lateinit var words: Words
@@ -38,11 +38,12 @@ class RecipeEditor(
             val recipes = dao.recipes()
             val vocabulary = knownTags(activity)
             val concepts = Concepts(vocabulary)
-            val closed = madeOf(tag, recipes)
-            val own = (dao.mainTags() + concepts.names).distinct().filter { it !in closed && it !in FILE_TAGS }.sorted()
+            // these can still be forbidden, like "old ronin" for a "ronin"
+            val closed = madeOf(tag, recipes.filter { it.kind != PART_BANNED })
+            val own = (dao.mainTags() + concepts.names).distinct().filter { it != tag && it !in FILE_TAGS }.sorted()
             // also plain words which make poor tags alone but good parts, such as "weapon" or "white hair"
-            val known = vocabulary.drop(RATINGS).filter { it.name !in closed }.sortedByDescending { it.count }.map { it.name }
-            Words(recipes.filter { it.tag == tag }, own, (own + known).distinct(), concepts)
+            val known = vocabulary.drop(RATINGS).filter { it.name != tag }.sortedByDescending { it.count }.map { it.name }
+            Words(recipes.filter { it.tag == tag }, own, (own + known).distinct(), concepts, dao.rowsWithTag(tag).count { it.source == TAG_FROM_USER }, closed)
         }) {
             words = it
             rules.addAll(rulesOf(start ?: it.saved))
@@ -118,6 +119,12 @@ class RecipeEditor(
             write(typed.text)
             return false
         }
+        val loop = if (isBanned || typed.isBanned) null else typed.words.firstOrNull { it in words.closed }
+        if (loop != null) {
+            activity.toast(activity.getString(R.string.recipe_loop, loop, tag), android.widget.Toast.LENGTH_LONG)
+            write(typed.text)
+            return false
+        }
         // a word has one place only, the newest one
         val others = rules.map { it.copy(words = it.words - typed.words.toSet()) }.filter { it.words.isNotEmpty() }
         rules.clear()
@@ -179,11 +186,13 @@ class RecipeEditor(
     /** Null when something has to be corrected first. */
     fun parts(): List<RecipePart>? {
         if (!commit(false)) return null
-        if (rules.isNotEmpty() && rules.all { it.isBanned } && words.concepts.meaningOf(tag) == null) {
-            activity.toast(R.string.recipe_needs_one)
-            return null
-        }
         return partsOf(tag, rules)
+    }
+
+    /** What must not be there is enough, but the AI also has to know what to look for. */
+    fun savedText(): String {
+        val isBlind = rules.isNotEmpty() && rules.all { it.isBanned } && words.concepts.meaningOf(tag) == null && words.examples < TagRule.MIN_EXAMPLES
+        return if (isBlind) activity.getString(R.string.recipe_saved_blind, tag, words.examples, TagRule.MIN_EXAMPLES) else activity.getString(R.string.recipe_saved)
     }
 
     companion object {
@@ -225,7 +234,7 @@ class RecipeDialog(private val activity: BaseSimpleActivity, private val tag: St
     }
 
     private fun save(parts: List<RecipePart>) = activity.load({ Extras.dao(activity).saveRecipe(tag, parts) }) {
-        activity.toast(R.string.recipe_saved, android.widget.Toast.LENGTH_LONG)
+        activity.toast(editor.savedText(), android.widget.Toast.LENGTH_LONG)
         callback()
     }
 }

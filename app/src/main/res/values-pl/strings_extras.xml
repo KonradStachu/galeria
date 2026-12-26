@@ -224,7 +224,8 @@
     <string name="recipe_choose">Tagi do wyboru</string>
     <string name="recipe_unknown">AI nie zna „%s”. Wybierz podobny tag z listy.</string>
     <string name="recipe_help">Wpisz tag i spację. „female/male”: wystarczy jeden. „-knight”: nie może go być. To samo robią przyciski.</string>
-    <string name="recipe_needs_one">Wybierz choć jeden tag, który musi być na zdjęciu</string>
+    <string name="recipe_saved_blind">Zapisane. AI nie zna jeszcze „%1$s”: zacznie go nadawać, gdy otagujesz %3$d zdjęć (teraz %2$d) albo dodasz składnik bez minusa.</string>
+    <string name="recipe_loop">„%1$s” już składa się z „%2$s”, więc tutaj możesz go tylko wykluczyć: − bez</string>
     <string name="recipe_saved">Zapisane. AI użyje tego przy następnym uruchomieniu.</string>
     <string name="recipe_new_tag">Nowy tag</string>
     <string name="agent_recipes">Składniki tagów</string>

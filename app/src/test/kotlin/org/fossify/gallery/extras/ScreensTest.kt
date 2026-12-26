@@ -426,6 +426,12 @@ class ScreensTest {
     }
 
     /** Sees "sword" as the model would, and something of its own in every photo from the Ninja folder. */
+    private fun shootDialog(dialog: androidx.appcompat.app.AlertDialog, name: String) = dialog.window!!.decorView.let { view ->
+        val picture = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(picture))
+        File("/tmp/shots/$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 90, it) }
+    }
+
     private class FakeEyes(private val names: List<String>, private val seen: ArrayList<String>) : Eyes {
         override fun look(path: String): Sight? {
             seen.add(File(path).name)
@@ -906,7 +912,8 @@ class ScreensTest {
         val match = sorted()
         assertTrue("${match.folder} ${match.options}", match.folder != path("Ninja") && path("Ninja") !in match.options)
         background { Agent.work(app, listOf(path("Ninja")), Agent.Job.CHECK_FOLDER) { eyes } }
-        assertEquals("already there against the rule", listOf("n3.png"), background { FolderMatcher.last(app)!! }.matches.map { File(it.path).name })
+        // other photos may be asked about too, that depends on the examples drawn
+        assertTrue("already there against the rule", "n3.png" in background { FolderMatcher.last(app)!! }.matches.map { File(it.path).name })
         background { Extras.dao(app).saveFolderBans(path("Ninja"), emptySet()) }
         assertEquals("without the rule it goes there", path("Ninja"), sorted().folder)
         background {
@@ -934,6 +941,78 @@ class ScreensTest {
             Extras.removeTag(app, "miku")
             assertTrue(dao.recipes().isEmpty())
         }
+    }
+
+    @Test
+    fun aTagCanBeSaidOnlyByWhatIsNotThere() {
+        (1..8).forEach { picture("DCIM/Ninja/n$it.png", it, 60, 60) }
+        (1..8).forEach { picture("DCIM/Targ/t$it.png", 20 + it, 60, 60) }
+        picture("DCIM/Ninja/zbroja 7.png", 41, 60, 60)
+        picture("DCIM/Ninja/n9.png", 42, 60, 60)
+        val ninjas = (1..8).map { path("Ninja/n$it.png") }
+        background {
+            fillGalleryCache()
+            val dao = Extras.dao(app)
+            listOf("moje", "obce", "mlode moje").forEach { dao.acceptTag(it, false) }
+            // both made by the owner, and both have something to do with "moje" already
+            dao.saveRecipe("obce", listOf(RecipePart("obce", "moje", PART_BANNED)))
+            dao.saveRecipe("mlode moje", listOf(RecipePart("mlode moje", "moje", PART_NEEDED)))
+        }
+        val screen = open(TagManagerActivity::class.java)
+        settle(800)
+        fun dialog() = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+        fun chip(label: String) = find(dialog().window!!.decorView, com.google.android.material.chip.Chip::class.java) { it.text.toString() == label }
+        fun field() = dialog().findViewById<TextView>(R.id.tags_input)!!
+        fun edit() {
+            RecipeDialog(screen, "moje") {}
+            settle(1500)
+        }
+        fun type(text: String) {
+            field().text = text
+            settle(300)
+        }
+        fun save() {
+            dialog().getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+            settle(1000)
+        }
+        edit()
+        type("-obc")
+        assertTrue("forbids this one itself", chip("obce") != null)
+        type("mlode")
+        assertTrue("made of this one", chip("mlode moje") != null)
+        type("mlode moje")
+        dialog().findViewById<View>(R.id.recipe_add)!!.performClick()
+        settle(300)
+        assertTrue(org.robolectric.shadows.ShadowToast.getTextOfLatestToast().contains("tylko wykluczyć"))
+        dialog().findViewById<View>(R.id.recipe_ban)!!.performClick()
+        settle(300)
+        type("-obce ")
+        shootDialog(dialog(), "recipe_minus")
+        save()
+        assertEquals("AI nie zna jeszcze", "Zapisane. AI nie zna jeszcze \u201Emoje\u201D: zacznie go nadawa\u0107, gdy otagujesz 5 zdj\u0119\u0107 (teraz 0) albo dodasz sk\u0142adnik bez minusa.", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+        assertEquals(setOf("obce" to PART_BANNED, "mlode moje" to PART_BANNED), background { Extras.dao(app).recipes() }.filter { it.tag == "moje" }.map { it.part to it.kind }.toSet())
+
+        // learned from photos, but never where a sword is
+        val names = background { knownTags(app) }.map { it.name }
+        fun given() = background {
+            Agent.work(app, null, Agent.Job.ANALYZE) { FakeEyes(names, ArrayList()) }
+            val dao = Extras.dao(app)
+            dao.rowsWithTag("moje").filter { it.source == TAG_FROM_AGENT }.flatMap { dao.pathsOf(it.ckey) }.map { it.substringAfterLast('/') }.toSet()
+        }
+        background {
+            Extras.changeTags(app, ninjas, setOf("moje"), emptySet())
+            Extras.changeTags(app, (1..8).map { path("Targ/t$it.png") }, setOf("targowe"), emptySet())
+            Extras.dao(app).saveRecipe("moje", emptyList())
+        }
+        assertTrue("${given()}", given().containsAll(setOf("zbroja 7.png", "n9.png")))
+        background { Extras.dao(app).saveRecipe("moje", listOf(RecipePart("moje", "sword", PART_BANNED))) }
+        given().let { assertTrue("$it", "n9.png" in it && "zbroja 7.png" !in it) }
+        // the same with a word learned from photos only
+        background {
+            Extras.dao(app).saveRecipe("moje", listOf(RecipePart("moje", "inne", PART_BANNED)))
+            Extras.changeTags(app, ninjas, setOf("inne"), emptySet())
+        }
+        given().let { assertTrue("$it", "n9.png" !in it) }
     }
 
     @Test

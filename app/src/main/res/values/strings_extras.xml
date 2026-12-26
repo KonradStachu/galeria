@@ -224,7 +224,8 @@
     <string name="recipe_choose">Tags to choose from</string>
     <string name="recipe_unknown">The AI does not know \"%s\". Choose a similar tag from the list.</string>
     <string name="recipe_help">Type a tag and a space. \"female/male\": one is enough. \"-knight\": must not be there. The buttons do the same.</string>
-    <string name="recipe_needs_one">Choose at least one tag that must be on the photo</string>
+    <string name="recipe_saved_blind">Saved. The AI does not know \"%1$s\" yet: it will start giving it once you have tagged %3$d photos (now %2$d) or added a part without a minus.</string>
+    <string name="recipe_loop">\"%1$s\" is already made of \"%2$s\", so here it can only be excluded: − without</string>
     <string name="recipe_saved">Saved. The AI will use it the next time you start it.</string>
     <string name="recipe_new_tag">New tag</string>
     <string name="agent_recipes">Parts of tags</string>

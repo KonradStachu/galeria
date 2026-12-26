@@ -233,7 +233,12 @@ object Agent {
     private class Photo(val key: String, val packed: ByteArray, val guesses: Map<Int, Float>)
 
     /** [unseen] by photo: judged as if its tags were not known. */
-    private class Rule(val tag: String, val meaning: Meaning?, val rule: TagRule, val most: Int, val unseen: Map<String, Float>, val doubt: Float, val belongs: Float)
+    private class Rule(
+        val tag: String, val meaning: Meaning?, val rule: TagRule, val most: Int, val unseen: Map<String, Float>, val doubt: Float, val belongs: Float,
+        val veto: ((Map<Int, Float>) -> Boolean)?, val strangers: List<String>
+    ) {
+        fun allows(photo: Photo) = veto?.invoke(photo.guesses) != true
+    }
 
     private class Knowledge(
         val vocabulary: List<KnownTag>, val photos: List<Photo>, val mean: FloatArray, val rows: List<TagRow>, val own: Map<String, Set<String>>,
@@ -274,6 +279,8 @@ object Agent {
         val waiting = ArrayList<TagCount>()
         val rules = main.mapNotNull { tag ->
             val meaning = concepts.meaningOf(tag)
+            val veto = concepts.vetoOf(tag)
+            val strangers = concepts.strangersIn(tag)
             val yes = photos.count { tag in own[it.key].orEmpty() }
             when {
                 yes >= TagRule.MIN_EXAMPLES -> {
@@ -281,9 +288,9 @@ object Agent {
                     val lessons = lessons(photos, tag, meaning, own, refused[tag].orEmpty(), mean, gone, waitingFor[tag].orEmpty())
                     val study = studyTag(lessons, meaning != null)
                     val unseen = lessons.indices.associate { lessons[it].key to study.unseen[it] }
-                    Rule(tag, meaning, study.rule, if (meaning != null) Int.MAX_VALUE else maxOf(20, yes * 3), unseen, study.doubt, study.belongs)
+                    Rule(tag, meaning, study.rule, if (meaning != null) Int.MAX_VALUE else maxOf(20, yes * 3), unseen, study.doubt, study.belongs, veto, strangers)
                 }
-                meaning != null -> Rule(tag, meaning, TagRule.known(), Int.MAX_VALUE, emptyMap(), TagRule.KNOWN_DOUBT, 0f)
+                meaning != null -> Rule(tag, meaning, TagRule.known(), Int.MAX_VALUE, emptyMap(), TagRule.KNOWN_DOUBT, 0f, veto, strangers)
                 else -> null.also { if (yes > 0) waiting.add(TagCount(tag, yes)) }
             }
         }
@@ -306,7 +313,7 @@ object Agent {
                 val score = rule.unseen[photo.key] ?: rule.rule.score(x, priorOf(photo, rule.meaning))
                 if (rule.tag in here) {
                     if (score < rule.doubt && (photo.key to rule.tag) !in settled) wrong.add(rule.doubt - score to rule.tag)
-                } else if (score > rule.belongs && isFree(photo.key, rule.tag, known.own, known.refused)) {
+                } else if (score > rule.belongs && rule.allows(photo) && isFree(photo.key, rule.tag, known.own, known.refused)) {
                     missing.add(score - rule.belongs to rule.tag)
                 }
             }
@@ -335,12 +342,13 @@ object Agent {
             val x = unpackFeatures(photo.packed, mean)
             rules.forEachIndexed { i, rule ->
                 val score = rule.rule.score(x, priorOf(photo, rule.meaning))
-                if (score > rule.rule.threshold && isFree(photo.key, rule.tag, own, refused)) scored[i].add(score to photo.key)
+                if (score > rule.rule.threshold && rule.allows(photo) && isFree(photo.key, rule.tag, own, refused)) scored[i].add(score to photo.key)
             }
         }
         rules.forEachIndexed { i, rule ->
             scored[i].sortedByDescending { it.first }.take(rule.most).forEach { found.add(TagRow(it.second, rule.tag, TAG_FROM_AGENT)) }
         }
+        dropForbidden(found, rules, found)
         val inUse = rows.filter { it.source == TAG_FROM_AGENT && it.ckey !in targets }.mapTo(HashSet()) { it.tag }
         val parts = dao.recipes().mapTo(HashSet()) { it.part }
         found.addAll(proposals(chosen, known.vocabulary, known.main.toSet(), own, refused, inUse, parts))
@@ -363,17 +371,27 @@ object Agent {
         tags.filter { it !in main }.forEach { dao.acceptTag(it, false) }
         val known = learn(context, present, tags.toSet()) ?: return Expansion(emptyList(), tags)
         val found = known.rules.flatMap { rule ->
-            known.photos.filter { isFree(it.key, rule.tag, known.own, known.refused) }
+            known.photos.filter { rule.allows(it) && isFree(it.key, rule.tag, known.own, known.refused) }
                 .map { rule.rule.score(unpackFeatures(it.packed, known.mean), priorOf(it, rule.meaning)) to it.key }
                 .filter { it.first > rule.rule.threshold - BOLDER }
                 .sortedByDescending { it.first }.take(rule.most)
                 .map { TagRow(it.second, rule.tag, TAG_FROM_AGENT) }
-        }
+        }.toMutableList()
+        dropForbidden(found, known.rules, found + known.rows)
         val before = known.rows.filter { it.source == TAG_FROM_AGENT }.mapTo(HashSet()) { it.ckey to it.tag }
         val able = known.rules.map { it.tag }
         dao.replaceAgentTagsOf(able, present, found)
         val fresh = found.filter { (it.ckey to it.tag) !in before }.groupingBy { it.tag }.eachCount()
         return Expansion(able.map { TagCount(it, fresh[it] ?: 0) }.sortedByDescending { it.cnt }, tags - able.toSet())
+    }
+
+    /** A tag that must not stand next to a learned one is given up where that one has just been found, or was before. */
+    private fun dropForbidden(found: MutableList<TagRow>, rules: List<Rule>, given: List<TagRow>) {
+        val strangers = rules.filter { it.strangers.isNotEmpty() }.associate { it.tag to it.strangers }
+        if (strangers.isEmpty()) return
+        val names = strangers.values.flatten().toSet()
+        val there = given.filter { it.tag in names }.mapTo(HashSet()) { it.ckey to it.tag }
+        found.removeAll { row -> strangers[row.tag].orEmpty().any { (row.ckey to it) in there } }
     }
 
     private fun isFree(key: String, tag: String, own: Map<String, Set<String>>, refused: Map<String, Set<String>>) =

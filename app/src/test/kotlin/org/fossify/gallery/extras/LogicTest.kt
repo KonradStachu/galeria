@@ -353,6 +353,31 @@ class LogicTest {
     }
 
     @Test
+    fun aTagCanOnlyExcludeOthers() {
+        val vocabulary = listOf("knight", "samurai", "old man", "fighter").mapIndexed { i, name -> KnownTag(i, name, false, 1000, true) }
+        fun ban(tag: String, part: String) = RecipePart(tag, part, PART_BANNED)
+        val concepts = Concepts(vocabulary, listOf(
+            ban("moje", "knight"), ban("knight", "samurai"), ban("samurai", "knight"),
+            RecipePart("ronin", "fighter", PART_NEEDED), ban("ronin", "old ronin"), RecipePart("old ronin", "ronin", PART_NEEDED), RecipePart("old ronin", "old man", PART_NEEDED),
+            ban("fighter", "obce")
+        ))
+        val both = mapOf(0 to 0.9f, 1 to 0.9f)
+        assertEquals("still learned from examples only", null, concepts.meaningOf("moje"))
+        assertTrue(concepts.vetoOf("moje")!!(mapOf(0 to 0.9f)))
+        assertTrue("no knight either where a samurai forbids him", !concepts.vetoOf("moje")!!(both))
+        assertTrue(!concepts.vetoOf("moje")!!(mapOf(1 to 0.9f)))
+        assertEquals(null, concepts.vetoOf("old ronin"))
+        assertEquals("both forbid each other", 0.1f, concepts.meaningOf("knight")!!(both), 0.001f)
+        assertEquals(0.1f, concepts.meaningOf("samurai")!!(both), 0.001f)
+        assertEquals(0.9f, concepts.meaningOf("samurai")!!(mapOf(1 to 0.9f)), 0.001f)
+        val old = mapOf(3 to 0.9f, 2 to 0.8f)
+        assertEquals("without a special kind of itself", 0.2f, concepts.meaningOf("ronin")!!(old), 0.001f)
+        assertEquals(0.8f, concepts.meaningOf("old ronin")!!(old), 0.001f)
+        assertEquals(0.9f, concepts.meaningOf("ronin")!!(mapOf(3 to 0.9f)), 0.001f)
+        assertEquals(listOf("obce"), concepts.strangersIn("fighter"))
+    }
+
+    @Test
     fun rulesAreReadAsTyped() {
         assertEquals(RecipeRule(listOf("female", "male")), parseRule("Female / male "))
         assertEquals(RecipeRule(listOf("european armor"), true), parseRule("-european armour "))

@@ -75,14 +75,20 @@ class Concepts(vocabulary: List<KnownTag>, recipes: List<RecipePart> = emptyList
     /** Null for a word the model has never heard of, which it can only learn from examples. */
     fun meaningOf(tag: String): Meaning? = meaningOf(tag, emptySet())
 
-    private fun meaningOf(tag: String, asked: Set<String>): Meaning? {
+    /**
+     * Tags may forbid each other, or a special kind of themselves ("ronin" without "old ronin"). What was [asked] on the way is
+     * left out then: a forbidden tag is on the photo when everything else about it is.
+     */
+    private fun meaningOf(tag: String, asked: Set<String>, isForbidden: Boolean = false): Meaning? {
         val alone = plainMeaning(tag)
         val parts = recipeOf[tag]?.takeIf { tag !in asked } ?: return alone
-        fun of(kind: Int) = parts.filter { it.kind == kind }.map { partMeaning(it.part, asked + tag) }
-        val either: List<Meaning> = parts.filter { it.kind == PART_EITHER }.groupBy({ it.grp }, { partMeaning(it.part, asked + tag) }).values
+        val all = asked + tag
+        val either: List<Meaning> = parts.filter { it.kind == PART_EITHER }.groupBy({ it.grp }, { it.part }).values
+            .filter { group -> !isForbidden || group.none { it in all } }
+            .map { group -> group.map { partMeaning(it, all, isForbidden) } }
             .map { group -> { seen -> group.maxOf { it(seen) } } }
-        val needed = of(PART_NEEDED) + either
-        val banned = of(PART_BANNED)
+        val needed = parts.filter { it.kind == PART_NEEDED && !(isForbidden && it.part in all) }.map { partMeaning(it.part, all, isForbidden) } + either
+        val banned = parts.filter { it.kind == PART_BANNED && it.part !in all }.map { partMeaning(it.part, all, true) }
         if (needed.isEmpty() && alone == null) return null
         return { seen ->
             // what the model itself knows about the word still counts
@@ -91,10 +97,22 @@ class Concepts(vocabulary: List<KnownTag>, recipes: List<RecipePart> = emptyList
         }
     }
 
+    /**
+     * Whether something that must not be there is on the photo. It keeps the tag away also when the word itself was learned from
+     * examples only. Null when nothing is forbidden.
+     */
+    fun vetoOf(tag: String): ((Map<Int, Float>) -> Boolean)? {
+        val banned = recipeOf[tag].orEmpty().filter { it.kind == PART_BANNED }.map { partMeaning(it.part, setOf(tag), true) }
+        return if (banned.isEmpty()) null else { seen -> banned.any { it(seen) >= 0.5f } }
+    }
+
+    /** Forbidden words that can only be learned from examples, so nothing in a single photo tells whether they are there. */
+    fun strangersIn(tag: String) = recipeOf[tag].orEmpty().filter { it.kind == PART_BANNED && meaningOf(it.part) == null }.map { it.part }
+
     /** A part tagged by hand is certain, whatever the model sees. */
-    private fun partMeaning(part: String, asked: Set<String>): Meaning {
+    private fun partMeaning(part: String, asked: Set<String>, isForbidden: Boolean): Meaning {
         val number = partNumbers.getValue(part)
-        val meaning = meaningOf(part, asked)
+        val meaning = meaningOf(part, asked, isForbidden)
         return { seen -> seen[number] ?: meaning?.invoke(seen) ?: 0f }
     }
 
