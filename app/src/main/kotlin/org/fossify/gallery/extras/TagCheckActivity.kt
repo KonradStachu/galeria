@@ -98,7 +98,10 @@ class TagCheckActivity : ExtrasListActivity() {
     private fun open(row: Row) = when {
         row.isComic -> startActivity(Intent(this, MediaActivity::class.java).putExtra(DIRECTORY, row.path))
         row.path.isVideoFast() -> startActivity(Intent(this, ViewPagerActivity::class.java).putExtra(PATH, row.path))
-        else -> RandomActivity.startList(this, listOf(row.path), 0)
+        else -> PeekDialog(this, listOf(row.path), 0, canOpen = true, tagsTaken = { gone ->
+            row.tags.removeAll(gone[row.path].orEmpty())
+            binding.extrasList.adapter?.notifyItemChanged(rows.indexOf(row), Unit)
+        }).show()
     }
 
     private inner class Adapter : RecyclerView.Adapter<Holder>() {

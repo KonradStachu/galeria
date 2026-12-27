@@ -347,6 +347,8 @@
     <string name="comic_order_newest">Po dacie, od najnowszych</string>
     <string name="comic_end">To ostatnia strona</string>
     <string name="comic_set_tags">Tagi komiksów w tym folderze</string>
+    <string name="peek_tags_help">Stuknij tag, żeby zdjąć go z tego zdjęcia.</string>
+    <string name="peek_done">Gotowe</string>
     <plurals name="story_photos">
         <item quantity="one">%d zdjęcie</item>
         <item quantity="few">%d zdjęcia</item>

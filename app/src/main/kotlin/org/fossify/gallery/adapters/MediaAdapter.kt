@@ -161,7 +161,7 @@ class MediaAdapter(
             return
         }
         val paths = media.filterIsInstance<Medium>().map { it.path }
-        peek = PeekDialog(activity, paths, paths.indexOf(medium.path), { it.hashCode() in selectedKeys }, ::toggleFromPeek, ::closePeek).apply { show() }
+        peek = PeekDialog(activity, paths, paths.indexOf(medium.path), { it.hashCode() in selectedKeys }, ::toggleFromPeek, closed = ::closePeek).apply { show() }
         held = holder.itemView
         heldPosition = position
     }

@@ -259,7 +259,8 @@ class TagSessionActivity : SimpleActivity() {
         if (path.isVideoFast()) {
             startActivity(Intent(this, ViewPagerActivity::class.java).putExtra(PATH, path))
         } else {
-            RandomActivity.startList(this, listOf(path), 0)
+            // the tags can be changed right under the photo, where they are not written before the approval
+            PeekDialog(this, listOf(path), 0, canChangeTags = false, canOpen = true).show()
         }
     }
 

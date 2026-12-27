@@ -146,7 +146,7 @@ class FolderMatchActivity : ExtrasListActivity() {
             true
         }
         menu.add(0, 12, 12, R.string.sort_show).setOnMenuItemClickListener {
-            RandomActivity.startList(this@FolderMatchActivity, listOf(match.path), 0)
+            PeekDialog(this@FolderMatchActivity, listOf(match.path), 0, canOpen = true).show()
             true
         }
         show()

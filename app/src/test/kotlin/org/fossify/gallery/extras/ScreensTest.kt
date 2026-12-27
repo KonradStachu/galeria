@@ -1257,6 +1257,73 @@ class ScreensTest {
     }
 
     @Test
+    fun aWrongTagCanBeTakenOffTheEnlargedPhoto() {
+        val photos = (100 until 104).map { picture("DCIM/Ninja/p$it.png", it, 400, 600); path("Ninja/p$it.png") }
+        background {
+            fillGalleryCache()
+            val keys = Extras.index(app, photos)
+            Extras.dao(app).acceptTag("elf", false)
+            Extras.dao(app).putTags(photos.flatMap { photo -> listOf("elf", "knight", "night").map { TagRow(keys.getValue(photo), it, TAG_FROM_AGENT) } })
+        }
+        fun tagsOf(photo: String) = background { Extras.tagsOf(app, listOf(photo)).values.flatten().associate { it.tag to it.source } }
+        val screen = open(TagPhotosActivity::class.java, TagPhotosActivity.waiting(app, "elf"))
+        settle(1000)
+        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
+        fun peek() = org.robolectric.shadows.ShadowDialog.getLatestDialog() as PeekDialog
+        fun chip(label: String) = find(peek().findViewById(R.id.peek_tags), com.google.android.material.chip.Chip::class.java) { it.text.toString() == label }
+        fun enlarge(at: Int): String {
+            list.getChildAt(at).performLongClick()
+            settle(1000)
+            return path("Ninja/${list.getChildAt(at).contentDescription}")
+        }
+        fun cancel() = peek().findViewById<TextView>(R.id.peek_cancel)!!
+
+        val first = enlarge(0)
+        assertEquals("Anuluj", cancel().text.toString())
+        chip("knight")!!.performClick()
+        chip("night")!!.performClick()
+        chip("\u2715 night")!!.performClick()
+        assertTrue(chip("\u2715 knight") != null && chip("night") != null)
+        assertEquals("Gotowe", cancel().text.toString())
+        settle(500)
+        peek().window!!.decorView.let { view ->
+            val picture = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            screen.window.decorView.draw(Canvas(picture))
+            view.draw(Canvas(picture))
+            File("/tmp/shots/peek_tags.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 90, it) }
+        }
+        cancel().performClick()
+        settle(800)
+        assertTrue(!peek().isShowing)
+        assertEquals("the others still wait", mapOf("elf" to TAG_FROM_AGENT, "night" to TAG_FROM_AGENT), tagsOf(first))
+        assertTrue(!screen.isFinishing)
+
+        // the tag this screen is about is marked like on the list, and nothing is written yet
+        val second = enlarge(1)
+        chip("elf")!!.performClick()
+        assertEquals("Odznacz", peek().findViewById<TextView>(R.id.peek_select)!!.text.toString())
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
+        peek().findViewById<View>(R.id.peek_outside)!!.performClick()
+        assertTrue("a tap outside closes it", !peek().isShowing)
+        settle(500)
+        assertEquals(3, tagsOf(second).size)
+        assertEquals("Zdejmij tag (1)", screen.findViewById<TextView>(R.id.extras_button).text.toString())
+
+        // the same window where a mistake of the agent is looked at more closely
+        background { TagCheck.save(app, TagCheck(listOf(TagDoubt(second, listOf("night"), emptyList())), 4)) }
+        val check = open(TagCheckActivity::class.java)
+        settle(1000)
+        find(check.findViewById(R.id.extras_list), android.widget.ImageView::class.java) { it.contentDescription == File(second).name }!!.performClick()
+        settle(1000)
+        assertTrue(peek().isShowing && !peek().findViewById<View>(R.id.peek_select)!!.isShown)
+        chip("night")!!.performClick()
+        cancel().performClick()
+        settle(800)
+        assertEquals(setOf("elf", "knight"), tagsOf(second).keys)
+        assertTrue("${texts(check.findViewById(R.id.extras_list))}", "\u2715 night" in texts(check.findViewById(R.id.extras_list)))
+    }
+
+    @Test
     fun photosAlreadyGoneThroughDoNotComeBack() {
         (100 until 140).forEach { picture("DCIM/Ninja/p$it.png", it, 40, 40) }
         // the same photo in two folders

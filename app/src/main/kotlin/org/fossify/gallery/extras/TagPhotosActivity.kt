@@ -361,7 +361,7 @@ class TagPhotosActivity : ExtrasListActivity() {
     private fun enlarge(item: Item) {
         val photos = items.map { it.path }.filterNot { File(it).isDirectory }
         val at = photos.indexOf(item.path)
-        if (at != -1) PeekDialog(this, photos, at, { it in wrong }, ::toggle) { }.show()
+        if (at != -1) PeekDialog(this, photos, at, { it in wrong }, ::toggle, about = tag).show()
     }
 
     private inner class Adapter : RecyclerView.Adapter<Holder>() {

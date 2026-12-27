@@ -87,6 +87,13 @@ class AgentReviewActivity : ExtrasListActivity() {
         binding.extrasList.adapter?.notifyItemChanged(rows.indexOf(row), Unit)
     }
 
+    private fun taken(gone: Map<String, Set<String>>) = load({ Extras.tagsOf(this, gone.keys.toList()) }) { now ->
+        rows.filter { it.path in gone }.forEach { row ->
+            row.removed.addAll(gone.getValue(row.path))
+            update(row, now[row.path].orEmpty())
+        }
+    }
+
     private fun editAll(row: Row) = TagsDialog(this, listOf(row.path)) {
         load({ Extras.tagsOf(this, listOf(row.path))[row.path].orEmpty() }) { update(row, it) }
     }
@@ -137,7 +144,9 @@ class AgentReviewActivity : ExtrasListActivity() {
                     startActivity(Intent(this@AgentReviewActivity, ViewPagerActivity::class.java).putExtra(PATH, row.path))
                 } else {
                     val photos = rows.filter { !it.isComic && !it.path.isVideoFast() }.map { it.path }
-                    RandomActivity.startList(this@AgentReviewActivity, photos, photos.indexOf(row.path))
+                    PeekDialog(this@AgentReviewActivity, photos, photos.indexOf(row.path), canOpen = true, tagsTaken = ::taken) { last ->
+                        binding.extrasList.scrollToPosition(rows.indexOfFirst { it.path == last })
+                    }.show()
                 }
             }
             showTags(row, holder.chips)
