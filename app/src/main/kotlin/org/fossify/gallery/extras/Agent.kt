@@ -191,12 +191,14 @@ object Agent {
         }
         photos.sortedBy { keys[it] !in tagged }.forEach { add(it, listOf(it)) }
         comics.forEach { comic ->
-            val pages = comic.pages.map(File::getPath)
-            val some = (0 until PAGES).map { pages[it * (pages.size - 1) / (PAGES - 1)] }.distinct()
-            add(comic.path, some)
+            add(comic.path, pagesSeen(comic.pages))
         }
         return result
     }
+
+    /** The pages of a comic the agent judges it by, from all over it. */
+    fun pagesSeen(pages: List<File>): List<String> =
+        if (pages.isEmpty()) emptyList() else (0 until PAGES).map { pages[it * (pages.size - 1) / (PAGES - 1)].path }.distinct()
 
     private fun look(context: Context, subjects: Map<String, List<String>>, again: Set<String>, open: () -> Eyes) {
         val dao = Extras.dao(context)

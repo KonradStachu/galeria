@@ -42,6 +42,7 @@ import java.io.File
  * what is gone from which photo. Taking off the tag the screen is [about] is the same as choosing the photo there.
  *
  * Films are played there, and below them, like below a GIF, are the frames the agent looks at. A tap on one shows it large.
+ * A comic shows its cover and the pages the agent judges it by. A tap on the cover opens it for reading.
  *
  * With [moved] the photo can go to another folder. It stays on the screen then, and [moved] gets its old and new path.
  */
@@ -62,6 +63,7 @@ class PeekDialog(
     private val cancel = MaterialButton(activity)
     private val taken = HashMap<String, LinkedHashSet<String>>()
     private var isMoving = false
+    private val move = ImageView(activity)
     private val hint = MyTextView(activity).apply {
         setText(R.string.peek_tags_help)
         setTextColor(0xB3FFFFFF.toInt())
@@ -76,13 +78,13 @@ class PeekDialog(
         id = R.id.peek_frames
         gravity = Gravity.CENTER
     }
+    private val framesTitle = MyTextView(activity).apply {
+        setTextColor(0xB3FFFFFF.toInt())
+        gravity = Gravity.CENTER
+    }
     private val framesHolder = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
-        addView(MyTextView(activity).apply {
-            setText(R.string.peek_frames)
-            setTextColor(0xB3FFFFFF.toInt())
-            gravity = Gravity.CENTER
-        })
+        addView(framesTitle)
         addView(frames)
         beGone()
     }
@@ -141,7 +143,7 @@ class PeekDialog(
             setOnClickListener { dismiss() }
         }
         val side = (12 * dp).toInt()
-        val move = ImageView(activity).apply {
+        move.apply {
             id = R.id.peek_move
             setImageResource(R.drawable.ic_folder_move_vector)
             setColorFilter(0xFFFFFFFF.toInt())
@@ -152,7 +154,6 @@ class PeekDialog(
             setPadding(side, side, side, side)
             contentDescription = activity.getString(org.fossify.commons.R.string.move_to)
             TooltipCompat.setTooltipText(this, contentDescription)
-            beVisibleIf(moved != null)
             setOnClickListener { askWhereTo() }
         }
         val full = ViewGroup.LayoutParams.MATCH_PARENT
@@ -202,7 +203,14 @@ class PeekDialog(
         frames.removeAllViews()
         framesHolder.beGone()
         val shown = path
-        if (!isShowing || fileTagOf(shown) == null) return
+        if (!isShowing) return
+        if (File(shown).isDirectory) {
+            activity.load({ Agent.pagesSeen(ComicOrder.pages(activity, shown)) }) { pages ->
+                if (isShowing && shown == path) showFrames(R.string.peek_pages, pages.map { page -> { view: ImageView, size: Int -> view.showPhoto(page, size) } })
+            }
+            return
+        }
+        if (fileTagOf(shown) == null) return
         val page = pager.findViewWithTag<FrameLayout>(pager.currentItem) ?: return
         val photo = page.findViewById<ImageView>(R.id.peek_photo)
         if (shown.isVideoFast()) {
@@ -212,16 +220,20 @@ class PeekDialog(
         }
         // not for every film passed by while swiping
         pager.postDelayed({
-            if (isShowing && shown == path) activity.load({ framesOf(shown, FRAME_SIDE) }) { if (isShowing && shown == path) showFrames(it) }
+            if (isShowing && shown == path) activity.load({ framesOf(shown, FRAME_SIDE) }) { pictures ->
+                if (isShowing && shown == path) showFrames(R.string.peek_frames, pictures.map { picture -> { view: ImageView, _: Int -> view.setImageBitmap(picture) } })
+            }
         }, 300)
     }
 
-    private fun showFrames(pictures: List<Bitmap>) {
+    /** Each of [pictures] puts itself into a view of the given size. */
+    private fun showFrames(title: Int, pictures: List<(ImageView, Int) -> Unit>) {
+        framesTitle.setText(title)
         frames.removeAllViews()
         framesHolder.beVisibleIf(pictures.isNotEmpty())
         pictures.forEach { picture ->
             frames.addView(ImageView(activity).apply {
-                setImageBitmap(picture)
+                picture(this, 200)
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 setOnClickListener { showStill(picture) }
             }, LinearLayout.LayoutParams((52 * dp).toInt(), (52 * dp).toInt()).apply { setMargins((2 * dp).toInt(), 0, (2 * dp).toInt(), 0) })
@@ -229,21 +241,20 @@ class PeekDialog(
     }
 
     /** The film waits until the frame is tapped. */
-    private fun showStill(picture: Bitmap) {
+    private fun showStill(picture: (ImageView, Int) -> Unit) {
         val page = pager.findViewWithTag<FrameLayout>(pager.currentItem) ?: return
         hideStill()
         film?.play(false)
-        val scale = minOf(photoWidth.toFloat() / picture.width, photoHeight.toFloat() / picture.height)
         still = ImageView(activity).apply {
             id = R.id.peek_still
-            setImageBitmap(picture)
+            picture(this, maxOf(photoWidth, photoHeight))
             setBackgroundColor(0xFF000000.toInt())
             scaleType = ImageView.ScaleType.FIT_CENTER
             setOnClickListener {
                 hideStill()
                 film?.play(true)
             }
-            page.addView(this, FrameLayout.LayoutParams((picture.width * scale).toInt(), (picture.height * scale).toInt(), Gravity.CENTER))
+            page.addView(this, FrameLayout.LayoutParams(photoWidth, photoHeight, Gravity.CENTER))
         }
     }
 
@@ -311,6 +322,7 @@ class PeekDialog(
         // "cancel" would sound as if the tags came back
         cancel.setText(if (taken.values.any { it.isNotEmpty() }) R.string.peek_done else org.fossify.commons.R.string.cancel)
         val shown = path
+        move.beVisibleIf(moved != null && !File(shown).isDirectory)
         val isOn = isSelected(shown)
         select.setText(if (isOn) R.string.peek_unselect else R.string.peek_select)
         select.backgroundTintList = ColorStateList.valueOf(if (isOn) GREY else GREEN)
@@ -359,7 +371,16 @@ class PeekDialog(
                 // taps on the photo itself do not close it
                 isClickable = true
                 // all of the screen, where two fingers can zoom in
-                if (canOpen) setOnClickListener { RandomActivity.startList(activity, paths, position) }
+                val shown = paths[position]
+                if (File(shown).isDirectory) {
+                    setOnClickListener { RandomActivity.startComic(activity, shown) }
+                } else if (canOpen) {
+                    setOnClickListener {
+                        val photos = paths.filter { !it.isVideoFast() && !File(it).isDirectory }
+                        // the file may have been moved since
+                        photos.indexOf(paths[position]).let { if (it != -1) RandomActivity.startList(activity, photos, it) }
+                    }
+                }
             }
             val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
             val page = FrameLayout(activity).apply {
@@ -367,7 +388,13 @@ class PeekDialog(
                 addView(photo, FrameLayout.LayoutParams(wrap, wrap, Gravity.CENTER))
                 setOnClickListener { closeByTap() }
             }
-            Glide.with(activity).load(File(paths[position])).override(photoWidth, photoHeight).fitCenter().error(R.drawable.ic_vector_warning_colored).into(photo)
+            fun show(path: String) = Glide.with(activity).load(File(path)).override(photoWidth, photoHeight).fitCenter().error(R.drawable.ic_vector_warning_colored).into(photo)
+            val file = paths[position]
+            if (File(file).isDirectory) {
+                activity.load({ ComicOrder.pages(activity, file).firstOrNull()?.path }) { cover -> if (cover != null && isShowing) show(cover) }
+            } else {
+                show(file)
+            }
             container.addView(page)
             return page
         }

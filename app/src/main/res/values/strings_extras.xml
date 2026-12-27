@@ -354,6 +354,7 @@
     <string name="agent_expand_stopped">Stopped before the end, no new photos so far for: %s</string>
     <string name="agent_results">Results of the AI</string>
     <string name="peek_frames">What the AI looks at</string>
+    <string name="peek_pages">Pages the AI looks at</string>
     <plurals name="story_photos">
         <item quantity="one">%d photo</item>
         <item quantity="other">%d photos</item>

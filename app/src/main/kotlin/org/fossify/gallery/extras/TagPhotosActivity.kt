@@ -372,7 +372,7 @@ class TagPhotosActivity : ExtrasListActivity() {
     }
 
     private fun enlarge(item: Item) {
-        val photos = items.map { it.path }.filterNot { File(it).isDirectory }
+        val photos = items.map { it.path }
         val at = photos.indexOf(item.path)
         if (at != -1) PeekDialog(this, photos, at, { it in wrong }, ::toggle, about = tag, moved = ::moved).show()
     }

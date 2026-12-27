@@ -354,6 +354,7 @@
     <string name="agent_expand_stopped">Zatrzymane przed końcem, na razie bez nowych zdjęć dla: %s</string>
     <string name="agent_results">Wyniki AI</string>
     <string name="peek_frames">Klatki, które ogląda AI</string>
+    <string name="peek_pages">Strony, które ogląda AI</string>
     <plurals name="story_photos">
         <item quantity="one">%d zdjęcie</item>
         <item quantity="few">%d zdjęcia</item>

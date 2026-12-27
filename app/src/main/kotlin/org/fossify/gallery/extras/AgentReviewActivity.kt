@@ -1,6 +1,5 @@
 package org.fossify.gallery.extras
 
-import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity
 import android.view.ViewGroup
@@ -13,20 +12,14 @@ import org.fossify.commons.dialogs.ConfirmationDialog
 import org.fossify.commons.extensions.beVisible
 import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.getProperTextColor
-import org.fossify.commons.extensions.isVideoFast
 import org.fossify.commons.extensions.toast
 import org.fossify.commons.views.MyTextView
 import org.fossify.gallery.R
-import org.fossify.gallery.activities.MediaActivity
-import org.fossify.gallery.activities.ViewPagerActivity
-import org.fossify.gallery.helpers.DIRECTORY
-import org.fossify.gallery.helpers.PATH
 import java.io.File
 
 /** Photos from the last run of the agent with their tags. One tap takes a wrong tag off, and every change is a lesson. */
 class AgentReviewActivity : ExtrasListActivity() {
     private class Row(var path: String, var cover: String?, var tags: List<TagRow>, val sure: Map<String, Float>, val removed: LinkedHashSet<String> = LinkedHashSet()) {
-        val isComic get() = cover != path
     }
 
     private class Holder(val image: ImageView, val chips: ChipGroup, view: LinearLayout) : RecyclerView.ViewHolder(view)
@@ -140,21 +133,14 @@ class AgentReviewActivity : ExtrasListActivity() {
             holder.image.contentDescription = File(row.path).name
             holder.image.showPhoto(row.cover, 400)
             holder.image.setOnClickListener {
-                if (row.isComic) {
-                    startActivity(Intent(this@AgentReviewActivity, MediaActivity::class.java).putExtra(DIRECTORY, row.path))
-                } else if (row.path.isVideoFast()) {
-                    startActivity(Intent(this@AgentReviewActivity, ViewPagerActivity::class.java).putExtra(PATH, row.path))
-                } else {
-                    val photos = rows.filter { !it.isComic && !it.path.isVideoFast() }.map { it.path }
-                    PeekDialog(this@AgentReviewActivity, photos, photos.indexOf(row.path), canOpen = true, tagsTaken = ::taken, moved = { old, new ->
-                        rows.firstOrNull { it.path == old }?.let {
-                            it.path = new
-                            it.cover = new
-                        }
-                    }) { last ->
-                        binding.extrasList.scrollToPosition(rows.indexOfFirst { it.path == last })
-                    }.show()
-                }
+                PeekDialog(this@AgentReviewActivity, rows.map { it.path }, rows.indexOf(row), canOpen = true, tagsTaken = ::taken, moved = { old, new ->
+                    rows.firstOrNull { it.path == old }?.let {
+                        it.path = new
+                        it.cover = new
+                    }
+                }) { last ->
+                    binding.extrasList.scrollToPosition(rows.indexOfFirst { it.path == last })
+                }.show()
             }
             showTags(row, holder.chips)
         }

@@ -1,6 +1,5 @@
 package org.fossify.gallery.extras
 
-import android.content.Intent
 import android.os.Bundle
 import android.view.ViewGroup
 import android.widget.ImageView
@@ -11,20 +10,14 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.chip.ChipGroup
 import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.getProperTextColor
-import org.fossify.commons.extensions.isVideoFast
 import org.fossify.commons.views.MyTextView
 import org.fossify.gallery.R
-import org.fossify.gallery.activities.MediaActivity
-import org.fossify.gallery.activities.ViewPagerActivity
-import org.fossify.gallery.helpers.DIRECTORY
-import org.fossify.gallery.helpers.PATH
 import java.io.File
 
 /** Tags the agent has doubts about. Nothing changes without a tap, and every answer teaches it something. */
 class TagCheckActivity : ExtrasListActivity() {
     private class Row(var doubt: TagDoubt, var cover: String?, val tags: LinkedHashSet<String>) {
         val path get() = doubt.path
-        val isComic get() = cover != path
     }
 
     private class Holder(val image: ImageView, val chips: ChipGroup, val done: MaterialButton, view: LinearLayout) : RecyclerView.ViewHolder(view)
@@ -95,10 +88,8 @@ class TagCheckActivity : ExtrasListActivity() {
         row.tags.filter { it !in row.doubt.wrong && it !in row.doubt.missing }.sorted().forEach { add(it, ChipLook.OFF, null) }
     }
 
-    private fun open(row: Row) = when {
-        row.isComic -> startActivity(Intent(this, MediaActivity::class.java).putExtra(DIRECTORY, row.path))
-        row.path.isVideoFast() -> startActivity(Intent(this, ViewPagerActivity::class.java).putExtra(PATH, row.path))
-        else -> PeekDialog(this, listOf(row.path), 0, canOpen = true, tagsTaken = { gone ->
+    private fun open(row: Row) =
+        PeekDialog(this, listOf(row.path), 0, canOpen = true, tagsTaken = { gone ->
             row.tags.removeAll(gone[row.path].orEmpty())
             binding.extrasList.adapter?.notifyItemChanged(rows.indexOf(row), Unit)
         }, moved = { old, new ->
@@ -106,7 +97,6 @@ class TagCheckActivity : ExtrasListActivity() {
             row.cover = new
             load({ TagCheck.moved(this, old, new) }) {}
         }).show()
-    }
 
     private inner class Adapter : RecyclerView.Adapter<Holder>() {
         private val dp = resources.displayMetrics.density

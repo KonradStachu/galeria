@@ -1358,6 +1358,45 @@ class ScreensTest {
     }
 
     @Test
+    fun anEnlargedComicShowsThePagesItWasJudgedBy() {
+        makeComics()
+        val comic = path("komiksy/akcja/akcja1")
+        (11..30).forEach { picture("DCIM/komiksy/akcja/akcja1/$it.png", it, 400, 600) }
+        val dach = path("Ninja/dach.png")
+        background {
+            fillGalleryCache()
+            val keys = Extras.index(app, listOf(comic, dach))
+            Extras.dao(app).acceptTag("elf", false)
+            Extras.dao(app).putTags(listOf(TagRow(keys.getValue(comic), "elf", TAG_FROM_AGENT), TagRow(keys.getValue(dach), "elf", TAG_FROM_AGENT)))
+        }
+        val screen = open(TagPhotosActivity::class.java, TagPhotosActivity.waiting(app, "elf"))
+        settle(1000)
+        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
+        assertEquals(2, list.childCount)
+        (0 until 2).map(list::getChildAt).first { it.contentDescription != "dach.png" }.performLongClick()
+        settle(1500)
+        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as PeekDialog
+        val frames = dialog.findViewById<ViewGroup>(R.id.peek_frames)!!
+        assertTrue(frames.isShown && !dialog.findViewById<View>(R.id.peek_move)!!.isShown)
+        assertEquals("the same six the agent takes", 6, frames.childCount)
+        val pages = background { Agent.pagesSeen(ComicOrder.pages(app, comic)) }.map { File(it).name }
+        assertEquals("1.png" to "30.png", pages.first() to pages.last())
+        frames.getChildAt(3).performClick()
+        settle(1000)
+        dialog.window!!.decorView.let { view ->
+            val picture = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(picture))
+            File("/tmp/shots/peek_comic.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 90, it) }
+        }
+        dialog.findViewById<View>(R.id.peek_still)!!.performClick()
+        dialog.findViewById<View>(R.id.peek_photo)
+        val pager = dialog.findViewById<androidx.viewpager.widget.ViewPager>(R.id.peek_pager)!!
+        pager.findViewWithTag<View>(pager.currentItem).findViewById<View>(R.id.peek_photo).performClick()
+        assertEquals("the cover opens the comic", RandomActivity::class.java.name, shadowOf(screen).nextStartedActivity.component!!.className)
+        dialog.dismiss()
+    }
+
+    @Test
     fun filmsMoveInTheEnlargedPhotoAndShowTheirFrames() {
         val gif = path("Ninja/ruch.gif")
         javaClass.getResourceAsStream("/moving.gif")!!.use { from -> File(gif).outputStream().use { from.copyTo(it) } }
