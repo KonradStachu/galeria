@@ -1358,6 +1358,48 @@ class ScreensTest {
     }
 
     @Test
+    fun filmsMoveInTheEnlargedPhotoAndShowTheirFrames() {
+        val gif = path("Ninja/ruch.gif")
+        javaClass.getResourceAsStream("/moving.gif")!!.use { from -> File(gif).outputStream().use { from.copyTo(it) } }
+        val film = path("Ninja/film.mp4")
+        File(film).writeText("not a real film")
+        background { fillGalleryCache() }
+        val host = open(TagManagerActivity::class.java)
+        settle(500)
+        val dialog = PeekDialog(host, listOf(film, gif, path("Ninja/dach.png")), 0).apply { show() }
+        fun wait() {
+            settle(300)
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
+            settle(1000)
+        }
+        wait()
+        val frames = dialog.findViewById<ViewGroup>(R.id.peek_frames)!!
+        assertTrue("there is a player", dialog.findViewById<View>(R.id.peek_film) != null)
+        assertTrue("a broken film has only its cover", !frames.isShown && dialog.findViewById<View>(R.id.peek_photo)!!.isShown)
+
+        val pager = dialog.findViewById<androidx.viewpager.widget.ViewPager>(R.id.peek_pager)!!
+        pager.setCurrentItem(1, false)
+        wait()
+        assertEquals("nothing plays any more", null, dialog.findViewById<View>(R.id.peek_film))
+        assertEquals(framesOf(gif, 448).size, frames.childCount)
+        assertTrue(frames.childCount > 1 && frames.isShown)
+        frames.getChildAt(1).performClick()
+        settle(300)
+        dialog.window!!.decorView.let { view ->
+            val picture = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(picture))
+            File("/tmp/shots/peek_frames.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 90, it) }
+        }
+        dialog.findViewById<View>(R.id.peek_still)!!.performClick()
+        assertEquals(null, dialog.findViewById<View>(R.id.peek_still))
+
+        pager.setCurrentItem(2, false)
+        wait()
+        assertTrue("a photo has no frames", !frames.isShown)
+        dialog.dismiss()
+    }
+
+    @Test
     fun photosAlreadyGoneThroughDoNotComeBack() {
         (100 until 140).forEach { picture("DCIM/Ninja/p$it.png", it, 40, 40) }
         // the same photo in two folders

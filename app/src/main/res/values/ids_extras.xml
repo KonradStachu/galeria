@@ -31,4 +31,7 @@
     <item name="story_copies" type="id" />
     <item name="story_all_copies" type="id" />
     <item name="peek_move" type="id" />
+    <item name="peek_film" type="id" />
+    <item name="peek_frames" type="id" />
+    <item name="peek_still" type="id" />
 </resources>

@@ -2,6 +2,7 @@ package org.fossify.gallery.extras
 
 import android.app.Dialog
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
 import android.graphics.drawable.GradientDrawable
 import android.os.SystemClock
 import android.view.Gravity
@@ -24,6 +25,7 @@ import org.fossify.commons.extensions.beGone
 import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.handleDeletePasswordProtection
 import org.fossify.commons.extensions.isExternalStorageManager
+import org.fossify.commons.extensions.isVideoFast
 import org.fossify.commons.extensions.toast
 import org.fossify.commons.helpers.isRPlus
 import org.fossify.commons.views.MyTextView
@@ -38,6 +40,8 @@ import java.io.File
  *
  * A tap on a tag takes it off, and another one brings it back, since nothing is written before closing. Then [tagsTaken] gets
  * what is gone from which photo. Taking off the tag the screen is [about] is the same as choosing the photo there.
+ *
+ * Films are played there, and below them, like below a GIF, are the frames the agent looks at. A tap on one shows it large.
  *
  * With [moved] the photo can go to another folder. It stays on the screen then, and [moved] gets its old and new path.
  */
@@ -64,8 +68,34 @@ class PeekDialog(
         gravity = Gravity.CENTER
         beGone()
     }
+    private var film: PeekFilm? = null
+
+    // a frame shown large over the film
+    private var still: ImageView? = null
+    private val frames = LinearLayout(activity).apply {
+        id = R.id.peek_frames
+        gravity = Gravity.CENTER
+    }
+    private val framesHolder = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(MyTextView(activity).apply {
+            setText(R.string.peek_frames)
+            setTextColor(0xB3FFFFFF.toInt())
+            gravity = Gravity.CENTER
+        })
+        addView(frames)
+        beGone()
+    }
     private val closeWithScreen = object : DefaultLifecycleObserver {
         override fun onDestroy(owner: LifecycleOwner) = dismiss()
+
+        override fun onStop(owner: LifecycleOwner) {
+            film?.play(false)
+        }
+
+        override fun onStart(owner: LifecycleOwner) {
+            if (still == null) film?.play(true)
+        }
     }
 
     private var quietUntil = SystemClock.uptimeMillis() + QUIET
@@ -87,7 +117,10 @@ class PeekDialog(
         pager.adapter = Pages()
         pager.setCurrentItem(start, false)
         pager.addOnPageChangeListener(object : ViewPager.SimpleOnPageChangeListener() {
-            override fun onPageSelected(position: Int) = update()
+            override fun onPageSelected(position: Int) {
+                update()
+                showMoving()
+            }
         })
         select.apply {
             id = R.id.peek_select
@@ -144,6 +177,7 @@ class PeekDialog(
                 addView(cancel, LinearLayout.LayoutParams(wrap, wrap))
                 addView(move, LinearLayout.LayoutParams((48 * dp).toInt(), (48 * dp).toInt()).apply { marginStart = side })
             }, LinearLayout.LayoutParams(wrap, wrap).apply { setMargins(0, side, 0, side / 2) })
+            addView(framesHolder, LinearLayout.LayoutParams(full, wrap).apply { setMargins(side, 0, side, side / 2) })
             addView(hint, LinearLayout.LayoutParams(full, wrap).apply { setMargins(side, 0, side, side / 2) })
             addView(tags, LinearLayout.LayoutParams(full, 0, 3f))
             setOnClickListener { closeByTap() }
@@ -151,10 +185,71 @@ class PeekDialog(
         activity.lifecycle.addObserver(closeWithScreen)
         setOnDismissListener {
             activity.lifecycle.removeObserver(closeWithScreen)
+            film?.release()
+            film = null
             save()
             closed(path)
         }
         update()
+        // the pages are there only after the first layout
+        pager.post(::showMoving)
+    }
+
+    private fun showMoving() {
+        film?.release()
+        film = null
+        hideStill()
+        frames.removeAllViews()
+        framesHolder.beGone()
+        val shown = path
+        if (!isShowing || fileTagOf(shown) == null) return
+        val page = pager.findViewWithTag<FrameLayout>(pager.currentItem) ?: return
+        val photo = page.findViewById<ImageView>(R.id.peek_photo)
+        if (shown.isVideoFast()) {
+            film = PeekFilm(activity, page, photo, shown, photoWidth, photoHeight)
+            // a pause to look closer
+            page.findViewById<View>(R.id.peek_film).setOnClickListener { film?.let { it.play(!it.isPlaying) } }
+        }
+        // not for every film passed by while swiping
+        pager.postDelayed({
+            if (isShowing && shown == path) activity.load({ framesOf(shown, FRAME_SIDE) }) { if (isShowing && shown == path) showFrames(it) }
+        }, 300)
+    }
+
+    private fun showFrames(pictures: List<Bitmap>) {
+        frames.removeAllViews()
+        framesHolder.beVisibleIf(pictures.isNotEmpty())
+        pictures.forEach { picture ->
+            frames.addView(ImageView(activity).apply {
+                setImageBitmap(picture)
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                setOnClickListener { showStill(picture) }
+            }, LinearLayout.LayoutParams((52 * dp).toInt(), (52 * dp).toInt()).apply { setMargins((2 * dp).toInt(), 0, (2 * dp).toInt(), 0) })
+        }
+    }
+
+    /** The film waits until the frame is tapped. */
+    private fun showStill(picture: Bitmap) {
+        val page = pager.findViewWithTag<FrameLayout>(pager.currentItem) ?: return
+        hideStill()
+        film?.play(false)
+        val scale = minOf(photoWidth.toFloat() / picture.width, photoHeight.toFloat() / picture.height)
+        still = ImageView(activity).apply {
+            id = R.id.peek_still
+            setImageBitmap(picture)
+            setBackgroundColor(0xFF000000.toInt())
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setOnClickListener {
+                hideStill()
+                film?.play(true)
+            }
+            page.addView(this, FrameLayout.LayoutParams((picture.width * scale).toInt(), (picture.height * scale).toInt(), Gravity.CENTER))
+        }
+    }
+
+    private fun hideStill() {
+        still?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        still = null
     }
 
     private fun askWhereTo() {
@@ -183,7 +278,13 @@ class PeekDialog(
             tagsByPath.remove(old)?.let { tagsByPath[new] = it }
             activity.toast(activity.getString(R.string.peek_moved, File(folder).name))
             moved?.invoke(old, new)
-            if (isShowing) update() else if (new in taken) save()
+            if (isShowing) {
+                update()
+                // a film is read from its file all the time
+                if (new == path) showMoving()
+            } else if (new in taken) {
+                save()
+            }
         }
     }
 
@@ -273,13 +374,16 @@ class PeekDialog(
 
         override fun destroyItem(container: ViewGroup, position: Int, item: Any) {
             val page = item as FrameLayout
-            if (!activity.isDestroyed) Glide.with(activity).clear(page.getChildAt(0))
+            if (!activity.isDestroyed) Glide.with(activity).clear(page.findViewById<ImageView>(R.id.peek_photo))
             container.removeView(page)
         }
     }
 
     private companion object {
         const val QUIET = 500L
+
+        // as large as the agent sees them
+        const val FRAME_SIDE = 448
         const val GREY = 0xFF424242.toInt()
     }
 }
