@@ -1309,6 +1309,26 @@ class ScreensTest {
         assertEquals(3, tagsOf(second).size)
         assertEquals("Zdejmij tag (1)", screen.findViewById<TextView>(R.id.extras_button).text.toString())
 
+        // straight to another folder, with the tags and the mark
+        val third = enlarge(2)
+        val name = File(third).name
+        assertTrue(peek().findViewById<View>(R.id.peek_move)!!.isShown)
+        chip("night")!!.performClick()
+        peek().findViewById<View>(R.id.peek_select)!!.performClick()
+        peek().moveTo(path("Samuraje"))
+        settle(1000)
+        assertTrue("stays open", peek().isShowing)
+        assertTrue(!File(third).exists() && File(path("Samuraje/$name")).exists())
+        assertEquals("Odznacz", peek().findViewById<TextView>(R.id.peek_select)!!.text.toString())
+        cancel().performClick()
+        settle(800)
+        assertEquals(setOf("elf", "knight"), tagsOf(path("Samuraje/$name")).keys)
+        assertEquals("Zdejmij tag (2)", screen.findViewById<TextView>(R.id.extras_button).text.toString())
+        screen.findViewById<View>(R.id.extras_button).performClick()
+        settle(800)
+        assertEquals(setOf("knight"), tagsOf(path("Samuraje/$name")).keys)
+        background { Extras.changeTags(app, listOf(second), setOf("elf"), emptySet()) }
+
         // the same window where a mistake of the agent is looked at more closely
         background { TagCheck.save(app, TagCheck(listOf(TagDoubt(second, listOf("night"), emptyList())), 4)) }
         val check = open(TagCheckActivity::class.java)

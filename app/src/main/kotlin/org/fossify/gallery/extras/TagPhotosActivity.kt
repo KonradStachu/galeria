@@ -42,7 +42,7 @@ import java.io.File
  * Opened from the history it shows the photos of one decision. There the red ones are without the tag, and tapping changes that.
  */
 class TagPhotosActivity : ExtrasListActivity() {
-    private class Item(val path: String, val cover: String?, val key: String, var isWaiting: Boolean)
+    private class Item(var path: String, var cover: String?, val key: String, var isWaiting: Boolean)
 
     private class Holder(val image: ImageView, val shade: View, val mark: ImageView, view: View) : RecyclerView.ViewHolder(view)
 
@@ -358,10 +358,19 @@ class TagPhotosActivity : ExtrasListActivity() {
         }
     }
 
+    /** It keeps its tags and its mark. */
+    private fun moved(old: String, new: String) {
+        val item = items.firstOrNull { it.path == old } ?: return
+        item.path = new
+        item.cover = new
+        if (wrong.remove(old)) wrong.add(new)
+        if (old in without) without = without - old + new
+    }
+
     private fun enlarge(item: Item) {
         val photos = items.map { it.path }.filterNot { File(it).isDirectory }
         val at = photos.indexOf(item.path)
-        if (at != -1) PeekDialog(this, photos, at, { it in wrong }, ::toggle, about = tag).show()
+        if (at != -1) PeekDialog(this, photos, at, { it in wrong }, ::toggle, about = tag, moved = ::moved).show()
     }
 
     private inner class Adapter : RecyclerView.Adapter<Holder>() {

@@ -349,6 +349,7 @@
     <string name="comic_set_tags">Tags of the comics in this folder</string>
     <string name="peek_tags_help">Tap a tag to take it off this photo.</string>
     <string name="peek_done">Done</string>
+    <string name="peek_moved">Moved to \"%s\"</string>
     <plurals name="story_photos">
         <item quantity="one">%d photo</item>
         <item quantity="other">%d photos</item>

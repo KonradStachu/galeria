@@ -161,7 +161,8 @@ class MediaAdapter(
             return
         }
         val paths = media.filterIsInstance<Medium>().map { it.path }
-        peek = PeekDialog(activity, paths, paths.indexOf(medium.path), { it.hashCode() in selectedKeys }, ::toggleFromPeek, closed = ::closePeek).apply { show() }
+        peek = PeekDialog(activity, paths, paths.indexOf(medium.path), { it.hashCode() in selectedKeys }, ::toggleFromPeek, moved = if (medium.getIsInRecycleBin()) null else ::movedFromPeek, closed = ::closePeek)
+            .apply { show() }
         held = holder.itemView
         heldPosition = position
     }
@@ -216,6 +217,13 @@ class MediaAdapter(
         toggleItemSelection(path.hashCode() !in selectedKeys, at, true)
         // with nothing left the selecting is over
         if (selectedKeys.isEmpty()) peek?.dismiss()
+    }
+
+    /** The photo is not in this folder any more, so it is neither selected nor shown. */
+    private fun movedFromPeek(old: String, new: String) {
+        if (old.hashCode() in selectedKeys) toggleFromPeek(old)
+        peek?.dismiss()
+        listener?.refreshItems()
     }
 
     /** After swiping far the list follows, so that the place is not lost. */

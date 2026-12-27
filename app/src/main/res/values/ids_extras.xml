@@ -30,4 +30,5 @@
     <item name="agent_pick_cancel" type="id" />
     <item name="story_copies" type="id" />
     <item name="story_all_copies" type="id" />
+    <item name="peek_move" type="id" />
 </resources>

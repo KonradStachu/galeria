@@ -25,7 +25,7 @@ import java.io.File
 
 /** Photos from the last run of the agent with their tags. One tap takes a wrong tag off, and every change is a lesson. */
 class AgentReviewActivity : ExtrasListActivity() {
-    private class Row(val path: String, val cover: String?, var tags: List<TagRow>, val removed: LinkedHashSet<String> = LinkedHashSet()) {
+    private class Row(var path: String, var cover: String?, var tags: List<TagRow>, val removed: LinkedHashSet<String> = LinkedHashSet()) {
         val isComic get() = cover != path
     }
 
@@ -144,7 +144,12 @@ class AgentReviewActivity : ExtrasListActivity() {
                     startActivity(Intent(this@AgentReviewActivity, ViewPagerActivity::class.java).putExtra(PATH, row.path))
                 } else {
                     val photos = rows.filter { !it.isComic && !it.path.isVideoFast() }.map { it.path }
-                    PeekDialog(this@AgentReviewActivity, photos, photos.indexOf(row.path), canOpen = true, tagsTaken = ::taken) { last ->
+                    PeekDialog(this@AgentReviewActivity, photos, photos.indexOf(row.path), canOpen = true, tagsTaken = ::taken, moved = { old, new ->
+                        rows.firstOrNull { it.path == old }?.let {
+                            it.path = new
+                            it.cover = new
+                        }
+                    }) { last ->
                         binding.extrasList.scrollToPosition(rows.indexOfFirst { it.path == last })
                     }.show()
                 }

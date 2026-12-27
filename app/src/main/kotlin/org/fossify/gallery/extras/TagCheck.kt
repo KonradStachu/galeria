@@ -20,6 +20,14 @@ class TagCheck(val doubts: List<TagDoubt>, val seen: Int) {
         }
 
         /** Without what has been settled since. */
+        /** The doubts stay with a photo in its new folder. [last] would leave it out, its old path is gone. */
+        fun moved(context: Context, old: String, new: String) {
+            val saved = file(context).takeIf { it.exists() }?.let { JSONObject(it.readText()) } ?: return
+            val rows = saved.getJSONArray("rows")
+            (0 until rows.length()).map(rows::getJSONObject).filter { it.getString("path") == old }.forEach { it.put("path", new) }
+            file(context).writeText(saved.toString())
+        }
+
         fun last(context: Context): TagCheck {
             val json = file(context).takeIf { it.exists() }?.let { JSONObject(it.readText()) } ?: return TagCheck(emptyList(), 0)
             fun names(list: JSONArray) = (0 until list.length()).map(list::getString)

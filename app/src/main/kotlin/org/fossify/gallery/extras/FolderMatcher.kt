@@ -305,6 +305,14 @@ object FolderMatcher {
         return moved.map { it.first }
     }
 
+    /** One photo moved by hand, which also shows where such photos belong. Returns its new place. */
+    fun moveOne(context: Context, path: String, folder: String): String? {
+        val to = moveFile(File(path), File(folder))?.path ?: return null
+        settle(context, listOf(path to to))
+        Extras.dao(context).putPlaced(Extras.index(context, listOf(to)).values.map(::Placed))
+        return to
+    }
+
     /** Puts the photos of the last move back. Returns how many. */
     fun undo(context: Context): Int {
         val rows = movesFile(context).takeIf { it.exists() }?.let { JSONArray(it.readText()) } ?: return 0

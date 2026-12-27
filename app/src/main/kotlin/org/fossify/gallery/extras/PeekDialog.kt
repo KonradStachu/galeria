@@ -2,6 +2,7 @@ package org.fossify.gallery.extras
 
 import android.app.Dialog
 import android.content.res.ColorStateList
+import android.graphics.drawable.GradientDrawable
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
@@ -10,6 +11,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import androidx.appcompat.widget.TooltipCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.viewpager.widget.PagerAdapter
@@ -20,8 +22,14 @@ import com.google.android.material.chip.ChipGroup
 import org.fossify.commons.activities.BaseSimpleActivity
 import org.fossify.commons.extensions.beGone
 import org.fossify.commons.extensions.beVisibleIf
+import org.fossify.commons.extensions.handleDeletePasswordProtection
+import org.fossify.commons.extensions.isExternalStorageManager
+import org.fossify.commons.extensions.toast
+import org.fossify.commons.helpers.isRPlus
 import org.fossify.commons.views.MyTextView
 import org.fossify.gallery.R
+import org.fossify.gallery.dialogs.GrantAllFilesDialog
+import org.fossify.gallery.dialogs.PickDirectoryDialog
 import java.io.File
 
 /**
@@ -30,13 +38,16 @@ import java.io.File
  *
  * A tap on a tag takes it off, and another one brings it back, since nothing is written before closing. Then [tagsTaken] gets
  * what is gone from which photo. Taking off the tag the screen is [about] is the same as choosing the photo there.
+ *
+ * With [moved] the photo can go to another folder. It stays on the screen then, and [moved] gets its old and new path.
  */
 class PeekDialog(
-    private val activity: BaseSimpleActivity, private val paths: List<String>, start: Int, private val isSelected: (String) -> Boolean = { false },
+    private val activity: BaseSimpleActivity, photos: List<String>, start: Int, private val isSelected: (String) -> Boolean = { false },
     private val toggle: ((String) -> Unit)? = null, private val about: String? = null, private val canChangeTags: Boolean = true,
-    private val canOpen: Boolean = false, private val tagsTaken: (Map<String, Set<String>>) -> Unit = {}, private val closed: (String) -> Unit = {}
+    private val canOpen: Boolean = false, private val tagsTaken: (Map<String, Set<String>>) -> Unit = {}, private val moved: ((String, String) -> Unit)? = null, private val closed: (String) -> Unit = {}
 ) : Dialog(activity, android.R.style.Theme_Translucent_NoTitleBar) {
 
+    private val paths = ArrayList(photos)
     private val dp = activity.resources.displayMetrics.density
     private val photoWidth = (activity.resources.displayMetrics.widthPixels * 0.94f).toInt()
     private val photoHeight = (activity.resources.displayMetrics.heightPixels * 0.6f).toInt()
@@ -46,6 +57,7 @@ class PeekDialog(
     private val select = MaterialButton(activity)
     private val cancel = MaterialButton(activity)
     private val taken = HashMap<String, LinkedHashSet<String>>()
+    private var isMoving = false
     private val hint = MyTextView(activity).apply {
         setText(R.string.peek_tags_help)
         setTextColor(0xB3FFFFFF.toInt())
@@ -95,9 +107,23 @@ class PeekDialog(
             backgroundTintList = ColorStateList.valueOf(GREY)
             setOnClickListener { dismiss() }
         }
+        val side = (12 * dp).toInt()
+        val move = ImageView(activity).apply {
+            id = R.id.peek_move
+            setImageResource(R.drawable.ic_folder_move_vector)
+            setColorFilter(0xFFFFFFFF.toInt())
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(GREY)
+            }
+            setPadding(side, side, side, side)
+            contentDescription = activity.getString(org.fossify.commons.R.string.move_to)
+            TooltipCompat.setTooltipText(this, contentDescription)
+            beVisibleIf(moved != null)
+            setOnClickListener { askWhereTo() }
+        }
         val full = ViewGroup.LayoutParams.MATCH_PARENT
         val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
-        val side = (12 * dp).toInt()
         // a long list of tags scrolls instead of pushing the photo away
         val tags = ScrollView(activity).apply {
             setPadding(side, 0, side, 0)
@@ -116,6 +142,7 @@ class PeekDialog(
             addView(LinearLayout(activity).apply {
                 addView(select, LinearLayout.LayoutParams(wrap, wrap).apply { marginEnd = side })
                 addView(cancel, LinearLayout.LayoutParams(wrap, wrap))
+                addView(move, LinearLayout.LayoutParams((48 * dp).toInt(), (48 * dp).toInt()).apply { marginStart = side })
             }, LinearLayout.LayoutParams(wrap, wrap).apply { setMargins(0, side, 0, side / 2) })
             addView(hint, LinearLayout.LayoutParams(full, wrap).apply { setMargins(side, 0, side, side / 2) })
             addView(tags, LinearLayout.LayoutParams(full, 0, 3f))
@@ -130,7 +157,39 @@ class PeekDialog(
         update()
     }
 
+    private fun askWhereTo() {
+        if (isRPlus() && !isExternalStorageManager()) {
+            GrantAllFilesDialog(activity)
+            return
+        }
+        activity.handleDeletePasswordProtection {
+            PickDirectoryDialog(activity, "", true, false, true, false) { moveTo(it) }
+        }
+    }
+
+    fun moveTo(folder: String) {
+        val old = path
+        if (isMoving || File(old).parent.equals(folder, true)) return
+        isMoving = true
+        activity.load({ FolderMatcher.moveOne(activity, old, folder) }) { new ->
+            isMoving = false
+            if (new == null) {
+                activity.toast(org.fossify.commons.R.string.unknown_error_occurred)
+                if (!isShowing) save()
+                return@load
+            }
+            paths[paths.indexOf(old)] = new
+            taken.remove(old)?.let { taken[new] = it }
+            tagsByPath.remove(old)?.let { tagsByPath[new] = it }
+            activity.toast(activity.getString(R.string.peek_moved, File(folder).name))
+            moved?.invoke(old, new)
+            if (isShowing) update() else if (new in taken) save()
+        }
+    }
+
     private fun save() {
+        // the file is on its way, so its tags are changed after that
+        if (isMoving) return
         val gone = taken.filterValues { it.isNotEmpty() }
         if (gone.isNotEmpty()) activity.load({ gone.forEach { (path, tags) -> Extras.changeTags(activity, listOf(path), emptySet(), tags) } }) { tagsTaken(gone) }
     }

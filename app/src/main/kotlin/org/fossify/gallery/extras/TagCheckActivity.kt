@@ -22,7 +22,7 @@ import java.io.File
 
 /** Tags the agent has doubts about. Nothing changes without a tap, and every answer teaches it something. */
 class TagCheckActivity : ExtrasListActivity() {
-    private class Row(val doubt: TagDoubt, val cover: String?, val tags: LinkedHashSet<String>) {
+    private class Row(var doubt: TagDoubt, var cover: String?, val tags: LinkedHashSet<String>) {
         val path get() = doubt.path
         val isComic get() = cover != path
     }
@@ -101,6 +101,10 @@ class TagCheckActivity : ExtrasListActivity() {
         else -> PeekDialog(this, listOf(row.path), 0, canOpen = true, tagsTaken = { gone ->
             row.tags.removeAll(gone[row.path].orEmpty())
             binding.extrasList.adapter?.notifyItemChanged(rows.indexOf(row), Unit)
+        }, moved = { old, new ->
+            row.doubt = TagDoubt(new, row.doubt.wrong, row.doubt.missing)
+            row.cover = new
+            load({ TagCheck.moved(this, old, new) }) {}
         }).show()
     }
 
