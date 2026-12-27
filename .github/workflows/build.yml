@@ -44,5 +44,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/foss/release/*.apk galeria.apk
-          gh release create "v1.0.${GITHUB_RUN_NUMBER}" galeria.apk --title "Galeryon 1.0.${GITHUB_RUN_NUMBER}" --target "$GITHUB_SHA" --notes "$(git log -1 --pretty=%B)"
+          cp app/build/outputs/apk/foss/release/*.apk galeryon.apk
+          gh release create "v1.0.${GITHUB_RUN_NUMBER}" galeryon.apk --title "Galeryon 1.0.${GITHUB_RUN_NUMBER}" --target "$GITHUB_SHA" --notes "$(git log -1 --pretty=%B)"
