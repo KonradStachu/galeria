@@ -236,6 +236,8 @@ object FolderMatcher {
         // photos of one story go to one folder
         val stories = Folders.storyGroups(context)
         val owner = targets.map { it.path }.let { paths -> Folders.claim(paths, paths.toHashSet().let { here -> stories.map { it.within(here) } }) }
+        // the surest first, those without a folder at the end
+        val certain = HashMap<String, Float>()
         val matches = targets.groupBy { owner[it.path]?.let { story -> "s$story" } ?: it.path }.flatMap { (group, together) ->
             val asked = together.filter { it.key in looks }
             val seen = asked.map { lesson(looks.getValue(it.key), 0) }
@@ -252,6 +254,7 @@ object FolderMatcher {
             }
             val order = p.indices.sortedByDescending { p[it] }
             val best = folders[usable[order[0]]].takeIf { !closed[order[0]] && judgeOf(asked[0]).isSure(p, order[0], seen) }
+            if (best != null) together.forEach { certain[it.path] = p[order[0]] }
             val options = order.filter { !closed[it] }.take(OPTIONS).map { i -> folders[usable[i]] }
             if (!isCheck) return@flatMap together.map { Match(it.path, best, options, name) }
             val homes = together.map { it.path.getParentPath() }.distinct()
@@ -261,7 +264,7 @@ object FolderMatcher {
                 at != -1 && (at == order[0] || inFolders[usable[at]].size < FEWEST_KNOWN || p[order[0]] < 0.5f || p[at] > p[order[0]] / 3)
             })
             if (isAtHome) emptyList() else together.map { Match(it.path, best, options, name) }
-        }
+        }.sortedByDescending { certain[it.path] ?: 0f }
         return Matching(matches, judges.sumOf { it.right }, judges.sumOf { it.checked }, if (isCheck) targets.count { it.key in looks } else -1).also { save(context, it) }
     }
 

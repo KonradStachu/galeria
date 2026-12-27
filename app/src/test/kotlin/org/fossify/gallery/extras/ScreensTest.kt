@@ -1236,8 +1236,22 @@ class ScreensTest {
         val list = screen.findViewById<RecyclerView>(R.id.extras_list)
         assertEquals("katana", list.getChildAt(0).findViewById<TextView>(R.id.tag_name).text.toString())
         background { Agent.work(app, listOf("katana"), Agent.Job.EXPAND) { eyes } }
-        assertEquals("nothing new the second time", "Nowe zdjęcia do sprawdzenia: katana (0)", background { AgentNotes.all(app) }.first().text)
+        assertEquals("nothing new the second time", "AI przejrzało całą galerię i nie znalazło więcej zdjęć pasujących do: katana", background { AgentNotes.all(app) }.first().text)
         assertEquals(TagPhotosActivity::class.java.name, background { AgentNotes.all(app) }.first().screen(app)!!.component!!.className)
+
+        // the surest first, also when nothing was remembered about them
+        fun order(): List<String> {
+            val photos = open(TagPhotosActivity::class.java, TagPhotosActivity.waiting(app, "katana"))
+            settle(1000)
+            return photos.findViewById<RecyclerView>(R.id.extras_list).let { grid -> (0 until grid.childCount).map { grid.getChildAt(it).contentDescription.toString() } }
+        }
+        assertEquals(2, background { Extras.dao(app).scoresOf("katana") }.size)
+        assertEquals(listOf("zbroja 2.png", "zbroja 1.png"), order())
+        background { ExtrasDatabase.get(app).openHelper.writableDatabase.execSQL("DELETE FROM guess_scores") }
+        assertEquals(listOf("zbroja 2.png", "zbroja 1.png"), order())
+        background { Extras.changeTags(app, Extras.visibleMedia(app).map { it.path }, emptySet(), setOf("katana")) }
+        background { Agent.work(app, listOf("katana"), Agent.Job.EXPAND) { eyes } }
+        assertEquals("nothing to go to", null, background { AgentNotes.all(app) }.first().screen(app))
 
         val picker = open(ExpandTagsActivity::class.java)
         settle(1000)
@@ -1547,6 +1561,7 @@ class ScreensTest {
         val file = app.getDatabasePath("extras.db")
         android.database.sqlite.SQLiteDatabase.openDatabase(file.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
             it.execSQL("DROP TABLE tag_log_photos")
+            it.execSQL("DROP TABLE guess_scores")
             it.version = 11
         }
         background {
@@ -2228,6 +2243,7 @@ class ScreensTest {
             it.execSQL("DROP TABLE accepted_tags")
             it.execSQL("DROP TABLE folder_bans")
             it.execSQL("DROP TABLE tag_log_photos")
+            it.execSQL("DROP TABLE guess_scores")
             it.version = 6
         }
         assertEquals(listOf("samurai"), background { Extras.tagsOf(app, listOf(path("Ninja/dach.png"))) }.values.flatten().map { it.tag })
@@ -2240,6 +2256,7 @@ class ScreensTest {
             it.execSQL("DROP TABLE accepted_tags")
             it.execSQL("DROP TABLE folder_bans")
             it.execSQL("DROP TABLE tag_log_photos")
+            it.execSQL("DROP TABLE guess_scores")
             it.execSQL("CREATE TABLE `recipes` (`tag` TEXT NOT NULL, `part` TEXT NOT NULL, `kind` INTEGER NOT NULL, PRIMARY KEY(`tag`, `part`))")
             it.execSQL("INSERT INTO recipes VALUES ('samurai', 'katana', 1), ('samurai', 'naginata', 1), ('samurai', 'knight', 2)")
             it.version = 9

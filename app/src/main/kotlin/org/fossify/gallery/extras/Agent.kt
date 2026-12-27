@@ -8,6 +8,7 @@ import org.fossify.commons.extensions.toast
 import org.fossify.gallery.R
 import org.fossify.gallery.extensions.config
 import java.io.File
+import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.random.Random
 
@@ -30,8 +31,8 @@ object Agent {
         val seenKeys: Set<String> = emptySet(), val taggedKeys: Set<String> = emptySet()
     )
 
-    /** New photos to go through for each chosen tag, and [strangers]: tags the agent cannot look for yet. */
-    class Expansion(val found: List<TagCount>, val strangers: List<String>)
+    /** New photos to go through for each chosen tag, and [strangers]: tags the agent cannot look for yet. [isWhole] unless it was stopped. */
+    class Expansion(val found: List<TagCount>, val strangers: List<String>, val isWhole: Boolean = true)
 
     class State(
         val phase: Phase = Phase.IDLE, val done: Int = 0, val total: Int = 0, val secondsLeft: Long = -1,
@@ -125,9 +126,11 @@ object Agent {
                 val everything = subjects(context, null)
                 look(context, everything.mapValues { it.value.files }, emptySet(), open)
                 state = State(Phase.TAGGING, state.done, state.total)
-                // what the message leads to
-                tagged = only.orEmpty()
-                return State(Phase.DONE, expanded = expand(context, everything.keys, only.orEmpty()))
+                val result = expand(context, everything.keys, only.orEmpty())
+                // what the message leads to: also to what was found earlier and still waits
+                val dao = Extras.dao(context)
+                tagged = only.orEmpty().filter { tag -> dao.rowsWithTag(tag).any { it.source == TAG_FROM_AGENT } }
+                return State(Phase.DONE, expanded = result)
             }
             lookAgainAtGifs(context)
             val everything = subjects(context, only)
@@ -239,6 +242,9 @@ object Agent {
         val veto: ((Map<Int, Float>) -> Boolean)?, val strangers: List<String>
     ) {
         fun allows(photo: Photo) = veto?.invoke(photo.guesses) != true
+
+        /** From 0 to 1, where just enough is the same for every tag, however it was learned. */
+        fun sureness(score: Float) = 1 / (1 + exp(-(score - rule.threshold + logit(0.35f))))
     }
 
     private class Knowledge(
@@ -346,16 +352,24 @@ object Agent {
                 if (score > rule.rule.threshold && rule.allows(photo) && isFree(photo.key, rule.tag, own, refused)) scored[i].add(score to photo.key)
             }
         }
+        val sure = ArrayList<GuessScore>()
         rules.forEachIndexed { i, rule ->
-            scored[i].sortedByDescending { it.first }.take(rule.most).forEach { found.add(TagRow(it.second, rule.tag, TAG_FROM_AGENT)) }
+            scored[i].sortedByDescending { it.first }.take(rule.most).forEach { (score, key) ->
+                found.add(TagRow(key, rule.tag, TAG_FROM_AGENT))
+                sure.add(GuessScore(key, rule.tag, rule.sureness(score)))
+            }
         }
         dropForbidden(found, rules, found)
         val inUse = rows.filter { it.source == TAG_FROM_AGENT && it.ckey !in targets }.mapTo(HashSet()) { it.tag }
         val parts = dao.recipes().mapTo(HashSet()) { it.part }
-        found.addAll(proposals(chosen, known.vocabulary, known.main.toSet(), own, refused, inUse, parts))
+        val proposed = proposals(chosen, known.vocabulary, known.main.toSet(), own, refused, inUse, parts)
+        found.addAll(proposed)
+        val numbers = known.vocabulary.associate { it.name to it.index }
+        val guessesOf = chosen.associate { it.key to it.guesses }
+        proposed.mapTo(sure) { GuessScore(it.ckey, it.tag, numbers[it.tag]?.let(guessesOf.getValue(it.ckey)::get) ?: 0f) }
 
         val seen = chosen.mapTo(HashSet()) { it.key }
-        dao.replaceAgentTags(seen, found)
+        dao.replaceAgentTags(seen, found, sure)
         val counts = found.groupingBy { it.tag }.eachCount().map { TagCount(it.key, it.value) }.sortedByDescending { it.cnt }
         val taggedKeys = found.mapTo(HashSet()) { it.ckey }
         return Report(taggedKeys.size, found.size, counts, known.learned, known.waiting.sortedByDescending { it.cnt }, seen, taggedKeys)
@@ -370,20 +384,22 @@ object Agent {
         // choosing a word from the library makes it an own one
         val main = dao.mainTags().toSet()
         tags.filter { it !in main }.forEach { dao.acceptTag(it, false) }
-        val known = learn(context, present, tags.toSet()) ?: return Expansion(emptyList(), tags)
+        val known = learn(context, present, tags.toSet()) ?: return Expansion(emptyList(), tags, !isStopped)
+        val sure = ArrayList<GuessScore>()
         val found = known.rules.flatMap { rule ->
             known.photos.filter { rule.allows(it) && isFree(it.key, rule.tag, known.own, known.refused) }
                 .map { rule.rule.score(unpackFeatures(it.packed, known.mean), priorOf(it, rule.meaning)) to it.key }
                 .filter { it.first > rule.rule.threshold - BOLDER }
                 .sortedByDescending { it.first }.take(rule.most)
+                .onEach { (score, key) -> sure.add(GuessScore(key, rule.tag, rule.sureness(score))) }
                 .map { TagRow(it.second, rule.tag, TAG_FROM_AGENT) }
         }.toMutableList()
         dropForbidden(found, known.rules, found + known.rows)
         val before = known.rows.filter { it.source == TAG_FROM_AGENT }.mapTo(HashSet()) { it.ckey to it.tag }
         val able = known.rules.map { it.tag }
-        dao.replaceAgentTagsOf(able, present, found)
+        dao.replaceAgentTagsOf(able, present, found, sure)
         val fresh = found.filter { (it.ckey to it.tag) !in before }.groupingBy { it.tag }.eachCount()
-        return Expansion(able.map { TagCount(it, fresh[it] ?: 0) }.sortedByDescending { it.cnt }, tags - able.toSet())
+        return Expansion(able.map { TagCount(it, fresh[it] ?: 0) }.sortedByDescending { it.cnt }, tags - able.toSet(), !isStopped)
     }
 
     /** A tag that must not stand next to a learned one is given up where that one has just been found, or was before. */

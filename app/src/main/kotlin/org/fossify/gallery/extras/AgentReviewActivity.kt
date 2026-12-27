@@ -25,7 +25,7 @@ import java.io.File
 
 /** Photos from the last run of the agent with their tags. One tap takes a wrong tag off, and every change is a lesson. */
 class AgentReviewActivity : ExtrasListActivity() {
-    private class Row(var path: String, var cover: String?, var tags: List<TagRow>, val removed: LinkedHashSet<String> = LinkedHashSet()) {
+    private class Row(var path: String, var cover: String?, var tags: List<TagRow>, val sure: Map<String, Float>, val removed: LinkedHashSet<String> = LinkedHashSet()) {
         val isComic get() = cover != path
     }
 
@@ -63,9 +63,11 @@ class AgentReviewActivity : ExtrasListActivity() {
             main = Extras.dao(this).mainTags().toSet()
             val paths = AgentNotes.photos(this, noteId)
             val tags = Extras.tagsOf(this, paths)
+            val sure = tags.values.mapNotNull { it.firstOrNull()?.ckey }.distinct().chunked(500).flatMap(Extras.dao(this)::scoresOn).groupBy { it.ckey }
+                .mapValues { entry -> entry.value.associate { it.tag to it.sure } }
             paths.map { path ->
-                Row(path, if (File(path).isDirectory) ComicOrder.pages(this, path).firstOrNull()?.path else path, tags[path].orEmpty())
-            }
+                Row(path, if (File(path).isDirectory) ComicOrder.pages(this, path).firstOrNull()?.path else path, tags[path].orEmpty(), tags[path]?.firstOrNull()?.let { sure[it.ckey] }.orEmpty())
+            }.sortedByDescending { row -> row.sure.values.ifEmpty { listOf(0f) }.average() }
         }) {
             rows = it
             binding.extrasList.adapter?.notifyDataSetChanged()
@@ -102,7 +104,7 @@ class AgentReviewActivity : ExtrasListActivity() {
         chips.removeAllViews()
         val (own, guessed) = row.tags.sortedBy { it.tag }.partition { it.source != TAG_FROM_AGENT }
         own.forEach { tag -> chips.addView(makeChip(tag.tag, ChipLook.ON).apply { setOnClickListener { editAll(row) } }) }
-        guessed.forEach { tag ->
+        guessed.sortedByDescending { row.sure[it.tag] ?: 0f }.forEach { tag ->
             chips.addView(makeChip(tag.tag, lookOf(tag, main)).apply { setOnClickListener { change(row, emptySet(), setOf(tag.tag)) } })
         }
         row.removed.filter { name -> row.tags.none { it.tag == name } }.forEach { name ->

@@ -260,7 +260,7 @@
     <string name="tags_banned_none">No banned tags</string>
     <string name="tag_unban_question">Let the AI use \"%s\" again?</string>
     <string name="tag_photos">Photos with this tag</string>
-    <string name="tag_photos_help">Tap the photos where the tag does not fit. Hold a photo to see it larger.</string>
+    <string name="tag_photos_help">Tap the photos where the tag does not fit. Hold a photo to see it larger. The AI is the surest of the first ones.</string>
     <string name="tag_photos_empty">No photo has this tag</string>
     <string name="tag_take_off">Take the tag off (%d)</string>
     <string name="tag_taken_off">Taken off photos: %d</string>
@@ -350,6 +350,9 @@
     <string name="peek_tags_help">Tap a tag to take it off this photo.</string>
     <string name="peek_done">Done</string>
     <string name="peek_moved">Moved to \"%s\"</string>
+    <string name="agent_expand_none">Looked through the whole gallery and found no more photos that fit: %s</string>
+    <string name="agent_expand_stopped">Stopped before the end, no new photos so far for: %s</string>
+    <string name="agent_results">Results of the AI</string>
     <plurals name="story_photos">
         <item quantity="one">%d photo</item>
         <item quantity="other">%d photos</item>

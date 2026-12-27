@@ -26,6 +26,7 @@ class AgentService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         notifications.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.agent), NotificationManager.IMPORTANCE_LOW))
+        notifications.createNotificationChannel(NotificationChannel(RESULTS, getString(R.string.agent_results), NotificationManager.IMPORTANCE_HIGH))
         ServiceCompat.startForeground(this, ID, notification(), if (isQPlus()) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0)
         if (intent?.action == STOP) {
             Agent.stop()
@@ -64,11 +65,19 @@ class AgentService : Service() {
         worker = null
         handler.removeCallbacksAndMessages(null)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        if (!Agent.state.isBusy) notifications.notify(ID + 1, notification())
+        if (!Agent.state.isBusy) {
+            // an older one still there would keep this one silent
+            notifications.cancel(ID + 1)
+            notifications.notify(ID + 1, notification())
+        }
         stopSelf()
     }
 
-    private fun notification() = NotificationCompat.Builder(this, CHANNEL).apply {
+    /** Finding nothing more leaves nothing to look through, so this result shows itself on top of the screen. */
+    private val isNothingFound get() = !Agent.state.isBusy && Agent.state.expanded?.found?.any { it.cnt == 0 } == true
+
+    private fun notification() = NotificationCompat.Builder(this, if (isNothingFound) RESULTS else CHANNEL).apply {
+        if (isNothingFound) priority = NotificationCompat.PRIORITY_HIGH
         val state = Agent.state
         // what a tap opens: the result of this run, or the screen of the agent
         val note = if (state.isBusy) null else AgentNotes.all(this@AgentService).firstOrNull()
@@ -76,6 +85,7 @@ class AgentService : Service() {
         setSmallIcon(R.drawable.ic_bell_plain_vector)
         setContentTitle(getString(R.string.agent))
         setContentText(describe(this@AgentService, state))
+        if (!state.isBusy) setStyle(NotificationCompat.BigTextStyle().bigText(describe(this@AgentService, state)))
         setContentIntent(PendingIntent.getActivity(this@AgentService, if (note == null) 0 else 2, screen, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
         setOnlyAlertOnce(true)
         if (!state.isBusy) {
@@ -90,6 +100,7 @@ class AgentService : Service() {
 
     private companion object {
         const val CHANNEL = "agent"
+        const val RESULTS = "agent_results"
         const val ID = 7301
         const val STOP = "stop"
         const val MOST_TIME = 7 * 3_600_000L

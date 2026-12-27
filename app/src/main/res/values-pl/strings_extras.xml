@@ -260,7 +260,7 @@
     <string name="tags_banned_none">Nie ma zbanowanych tagów</string>
     <string name="tag_unban_question">Pozwolić AI znów używać tagu „%s”?</string>
     <string name="tag_photos">Zdjęcia z tym tagiem</string>
-    <string name="tag_photos_help">Stuknij zdjęcia, do których tag nie pasuje. Przytrzymaj, żeby powiększyć.</string>
+    <string name="tag_photos_help">Stuknij zdjęcia, do których tag nie pasuje. Przytrzymaj, żeby powiększyć. Na początku są te, których AI jest najbardziej pewne.</string>
     <string name="tag_photos_empty">Żadne zdjęcie nie ma tego tagu</string>
     <string name="tag_take_off">Zdejmij tag (%d)</string>
     <string name="tag_taken_off">Zdjęto ze zdjęć: %d</string>
@@ -350,6 +350,9 @@
     <string name="peek_tags_help">Stuknij tag, żeby zdjąć go z tego zdjęcia.</string>
     <string name="peek_done">Gotowe</string>
     <string name="peek_moved">Przeniesiono do „%s”</string>
+    <string name="agent_expand_none">AI przejrzało całą galerię i nie znalazło więcej zdjęć pasujących do: %s</string>
+    <string name="agent_expand_stopped">Zatrzymane przed końcem, na razie bez nowych zdjęć dla: %s</string>
+    <string name="agent_results">Wyniki AI</string>
     <plurals name="story_photos">
         <item quantity="one">%d zdjęcie</item>
         <item quantity="few">%d zdjęcia</item>

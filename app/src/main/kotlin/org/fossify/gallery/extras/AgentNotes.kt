@@ -16,7 +16,7 @@ class AgentNote(val id: Long, val job: Agent.Job, val isFailed: Boolean, val tex
         job == Agent.Job.CHECK_TAGS -> Intent(context, TagCheckActivity::class.java)
         job == Agent.Job.STORIES -> Intent(context, StoryProposalsActivity::class.java)
         job == Agent.Job.EXPAND -> AgentNotes.lines(context, id).let { tags ->
-            if (tags.size == 1) TagPhotosActivity.waiting(context, tags[0]) else TagManagerActivity.toAccept(context, tags)
+            if (tags.isEmpty()) null else if (tags.size == 1) TagPhotosActivity.waiting(context, tags[0]) else TagManagerActivity.toAccept(context, tags)
         }
         else -> Intent(context, AgentReviewActivity::class.java).putExtra(AgentReviewActivity.NOTE, id)
     }

@@ -133,8 +133,12 @@ class TagPhotosActivity : ExtrasListActivity() {
             val paths = Extras.tagged(this).paths
             val index = Extras.index(this, paths)
             val decided = if (decision != 0L) dao.decisionPhotos(decision).mapTo(HashSet()) { it.ckey } else null
-            val found = paths.filter { if (decided != null) index[it] in decided else index[it] in sources }
-            // photos of a story next to each other
+            val all = paths.filter { if (decided != null) index[it] in decided else index[it] in sources }
+            // the surest guesses first, then what is already decided
+            val waiting = sources.filterValues { it == TAG_FROM_AGENT }.keys
+            val sure = if (decided != null || waiting.isEmpty()) emptyMap() else Certainty.of(this, tag, waiting)
+            val found = if (decided != null) all else all.sortedByDescending { path -> index.getValue(path).let { if (it in waiting) sure[it] ?: 0f else -1f } }
+            // photos of a story next to each other, where the surest of them is
             val here = found.toHashSet()
             val stories = Folders.storyGroups(this).map { it.within(here) }
             val inStories = stories.flatMapTo(HashSet()) { it }

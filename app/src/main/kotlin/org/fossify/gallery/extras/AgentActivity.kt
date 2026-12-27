@@ -44,7 +44,10 @@ fun describe(context: Context, state: Agent.State): String = when (state.phase) 
         if (it.stories.isEmpty()) context.getString(R.string.agent_stories_none, it.seen) else context.getString(R.string.agent_stories_done, it.stories.size, it.seen)
     } ?: state.expanded?.let { result ->
         listOfNotNull(
-            result.found.takeIf { it.isNotEmpty() }?.let { list -> context.getString(R.string.agent_expanded, list.joinToString(", ") { "${it.tag} (${it.cnt})" }) },
+            result.found.filter { it.cnt == 0 }.takeIf { it.isNotEmpty() }?.let { none ->
+                context.getString(if (result.isWhole) R.string.agent_expand_none else R.string.agent_expand_stopped, none.joinToString(", ") { it.tag })
+            },
+            result.found.filter { it.cnt > 0 }.takeIf { it.isNotEmpty() }?.let { list -> context.getString(R.string.agent_expanded, list.joinToString(", ") { "${it.tag} (${it.cnt})" }) },
             result.strangers.takeIf { it.isNotEmpty() }?.let { context.getString(R.string.agent_expand_strangers, TagRule.MIN_EXAMPLES, it.joinToString(", ")) }
         ).joinToString("\n")
     } ?: state.checkedTags?.let { context.getString(R.string.check_tags_done, it.seen, it.doubts.size) } ?: state.report?.let { context.getString(R.string.agent_done, it.tags, it.photos) }.orEmpty()
