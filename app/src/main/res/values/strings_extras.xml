@@ -355,6 +355,8 @@
     <string name="agent_results">Results of the AI</string>
     <string name="peek_frames">What the AI looks at</string>
     <string name="peek_pages">Pages the AI looks at</string>
+    <string name="film_pause">Play or pause the film</string>
+    <string name="film_sound">Sound of films</string>
     <plurals name="story_photos">
         <item quantity="one">%d photo</item>
         <item quantity="other">%d photos</item>

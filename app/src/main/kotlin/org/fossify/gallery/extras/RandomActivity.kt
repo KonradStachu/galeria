@@ -11,7 +11,10 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -27,6 +30,7 @@ import org.fossify.commons.extensions.beVisible
 import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.getFilenameFromPath
 import org.fossify.commons.extensions.getParentPath
+import org.fossify.commons.extensions.isVideoFast
 import org.fossify.commons.extensions.toast
 import org.fossify.commons.extensions.viewBinding
 import org.fossify.commons.helpers.ensureBackgroundThread
@@ -57,6 +61,8 @@ class RandomActivity : SimpleActivity() {
     private var seconds
         get() = if (comic == null) config.slideshowSeconds else config.comicSeconds
         set(value) = if (comic == null) config.slideshowSeconds = value else config.comicSeconds = value
+    private var film: PeekFilm? = null
+    private val filmTimer = Handler(Looper.getMainLooper())
     private val barsTimer = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -69,7 +75,7 @@ class RandomActivity : SimpleActivity() {
             hide(WindowInsetsCompat.Type.statusBars())
             isAppearanceLightNavigationBars = false
         }
-        listOf(binding.randomBack, binding.randomAuto, binding.randomLike, binding.randomTags)
+        listOf(binding.randomBack, binding.randomAuto, binding.randomLike, binding.randomTags, binding.randomFilmPlay, binding.randomFilmSound)
             .forEach { it.applyColorFilter(Color.WHITE) }
 
         binding.randomPager.isVertical = comic != null
@@ -79,6 +85,23 @@ class RandomActivity : SimpleActivity() {
             override fun onPageSelected(position: Int) = pageShown(position)
         })
         binding.randomBack.setOnClickListener { finish() }
+        binding.randomFilmPlay.setOnClickListener {
+            film?.let { it.play(!it.isPlaying) }
+            showFilmState()
+        }
+        binding.randomFilmSound.setOnClickListener {
+            config.hasFilmSound = !config.hasFilmSound
+            film?.hasSound = config.hasFilmSound
+            showFilmState()
+        }
+        binding.randomFilmSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                if (fromUser) film?.goTo(progress.toLong())
+            }
+
+            override fun onStartTrackingTouch(bar: SeekBar) = Unit
+            override fun onStopTrackingTouch(bar: SeekBar) = Unit
+        })
         binding.randomSkip.setOnClickListener { skipStory() }
         binding.randomAuto.setOnClickListener { setPlaying(!isPlaying) }
         binding.randomAuto.setOnLongClickListener { chooseSeconds(); true }
@@ -184,6 +207,53 @@ class RandomActivity : SimpleActivity() {
 
         load({ Extras.reactionOf(this, page.path) == 1 }) { if (current()?.path == page.path) showLiked(it) }
         schedule()
+        // the first page is there only after the layout
+        binding.randomPager.post(::showFilm)
+    }
+
+    private fun showFilm() {
+        filmTimer.removeCallbacksAndMessages(null)
+        film?.release()
+        film = null
+        val page = current()
+        val holder = binding.randomPager.findViewWithTag<FrameLayout>(binding.randomPager.currentItem)
+        if (!isDestroyed && page != null && holder != null && page.path.isVideoFast()) {
+            film = PeekFilm(this, holder, holder.getChildAt(0), page.path, binding.randomPager.width, binding.randomPager.height, config.hasFilmSound, { if (isPlaying) next() }) {
+                film?.release()
+                film = null
+                showFilmState()
+                schedule()
+            }
+            film?.isLooping = !isPlaying
+            followFilm()
+        }
+        showFilmState()
+        schedule()
+    }
+
+    private fun followFilm() {
+        val now = film ?: return
+        binding.randomFilmSeek.max = now.length.toInt()
+        binding.randomFilmSeek.progress = now.position.toInt()
+        filmTimer.postDelayed(::followFilm, 500)
+    }
+
+    private fun showFilmState() {
+        binding.randomFilm.beVisibleIf(film != null)
+        binding.randomFilmPlay.setImageResource(if (film?.isPlaying == true) R.drawable.ic_pause_plain_vector else R.drawable.ic_play_plain_vector)
+        binding.randomFilmSound.setImageResource(if (config.hasFilmSound) R.drawable.ic_vector_speaker_on else R.drawable.ic_vector_speaker_off)
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        binding.randomPager.post { film?.resize(binding.randomPager.width, binding.randomPager.height) }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        filmTimer.removeCallbacksAndMessages(null)
+        film?.release()
+        film = null
     }
 
     private fun skipStory() {
@@ -212,6 +282,7 @@ class RandomActivity : SimpleActivity() {
 
     private fun setPlaying(value: Boolean) {
         isPlaying = value
+        film?.isLooping = !value
         binding.randomAuto.setImageResource(if (value) R.drawable.ic_pause_plain_vector else R.drawable.ic_play_vector)
         if (value) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -236,7 +307,8 @@ class RandomActivity : SimpleActivity() {
 
     private fun schedule() {
         timer.removeCallbacksAndMessages(null)
-        if (isPlaying) timer.postDelayed(::next, seconds * 1000L)
+        // a film is shown to its end
+        if (isPlaying && film == null) timer.postDelayed(::next, seconds * 1000L)
     }
 
     private fun showBars(show: Boolean) {
@@ -292,6 +364,7 @@ class RandomActivity : SimpleActivity() {
     override fun onPause() {
         super.onPause()
         logCurrent()
+        film?.play(false)
         timer.removeCallbacksAndMessages(null)
         barsTimer.removeCallbacksAndMessages(null)
     }
@@ -301,6 +374,8 @@ class RandomActivity : SimpleActivity() {
         if (isStarted) {
             shownPath = current()?.path
             shownAt = SystemClock.elapsedRealtime()
+            film?.play(true)
+            showFilmState()
             schedule()
             if (areBarsShown) showBars(true)
         }
@@ -332,20 +407,41 @@ class RandomActivity : SimpleActivity() {
                 override fun onLongPress(event: MotionEvent) {}
                 override fun onDoubleTap(event: MotionEvent) = false
             })
-            Glide.with(this@RandomActivity)
-                .load(File(pages[position].path))
+            val page = FrameLayout(container.context).apply {
+                tag = position
+                addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            }
+            val path = pages[position].path
+            fun show() = Glide.with(this@RandomActivity)
+                .load(File(path))
                 .downsample(DownsampleStrategy.AT_MOST)
                 .override(MAX_SIDE)
                 .fitCenter()
                 .error(R.drawable.ic_vector_warning_colored)
                 .into(view)
-            container.addView(view, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            return view
+            if (canMove(path)) {
+                load({ movingPicture(path) }) { picture ->
+                    if (picture == null) {
+                        show()
+                    } else if (page.parent != null) {
+                        // the zoom counts from its real size, and a GIF is often small
+                        val fit = minOf(container.width.toFloat() / picture.intrinsicWidth, container.height.toFloat() / picture.intrinsicHeight)
+                        view.controller.settings.maxZoom = maxOf(4f, fit * 4)
+                        view.setImageDrawable(picture)
+                    }
+                }
+            } else {
+                show()
+            }
+            container.addView(page, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            return page
         }
 
         override fun destroyItem(container: ViewGroup, position: Int, item: Any) {
-            if (!isDestroyed) Glide.with(this@RandomActivity).clear(item as View)
-            container.removeView(item as View)
+            val view = (item as ViewGroup).getChildAt(0) as ImageView
+            view.dropMovingPicture()
+            if (!isDestroyed) Glide.with(this@RandomActivity).clear(view)
+            container.removeView(item)
         }
     }
 

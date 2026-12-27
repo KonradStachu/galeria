@@ -162,7 +162,7 @@ class Config(context: Context) : BaseConfig(context) {
         set(includedFolders) = prefs.edit().remove(INCLUDED_FOLDERS).putStringSet(INCLUDED_FOLDERS, includedFolders).apply()
 
     var autoplayVideos: Boolean
-        get() = prefs.getBoolean(AUTOPLAY_VIDEOS, false)
+        get() = prefs.getBoolean(AUTOPLAY_VIDEOS, true)
         set(autoplayVideos) = prefs.edit().putBoolean(AUTOPLAY_VIDEOS, autoplayVideos).apply()
 
     var animateGifs: Boolean
@@ -617,6 +617,11 @@ class Config(context: Context) : BaseConfig(context) {
     var comicSeconds: Int
         get() = prefs.getInt("comic_seconds", 10)
         set(comicSeconds) = prefs.edit().putInt("comic_seconds", comicSeconds).apply()
+
+    // films that come up between photos are silent until asked otherwise
+    var hasFilmSound: Boolean
+        get() = prefs.getBoolean("film_sound", false)
+        set(hasFilmSound) = prefs.edit().putBoolean("film_sound", hasFilmSound).apply()
 
     var slideshowSeconds: Int
         get() = prefs.getInt("random_slideshow_seconds", 5)

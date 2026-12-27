@@ -1,14 +1,18 @@
 package org.fossify.gallery.extras
 
 import android.graphics.Bitmap
+import android.graphics.drawable.Drawable
 import android.media.MediaMetadataRetriever
+import android.widget.ImageView
 import com.bumptech.glide.gifdecoder.GifDecoder
 import com.bumptech.glide.gifdecoder.GifHeaderParser
 import com.bumptech.glide.gifdecoder.StandardGifDecoder
 import com.bumptech.glide.load.engine.bitmap_recycle.BitmapPoolAdapter
 import com.bumptech.glide.load.resource.gif.GifBitmapProvider
 import org.fossify.commons.extensions.isGif
+import com.github.penfeizhou.animation.webp.WebPDrawable
 import org.fossify.commons.extensions.isVideoFast
+import org.fossify.commons.extensions.isWebP
 import org.fossify.commons.helpers.isOreoMr1Plus
 import java.io.File
 import java.nio.ByteBuffer
@@ -90,6 +94,39 @@ private fun isPlain(picture: Bitmap): Boolean {
         brightest = maxOf(brightest, light)
     }
     return brightest - darkest < 12
+}
+
+/**
+ * A GIF or a moving WebP that plays by itself, null for everything else. Glide would enlarge every single frame to the size of
+ * the screen, too much for the memory, and stay at the first one.
+ */
+fun movingPicture(path: String): Drawable? = try {
+    when {
+        path.isGif() -> pl.droidsonroids.gif.GifDrawable(path)
+        path.isWebP() && isMovingWebp(path) -> WebPDrawable.fromFile(path)
+        else -> null
+    }
+} catch (_: Exception) {
+    null
+} catch (_: LinkageError) {
+    null
+} catch (_: OutOfMemoryError) {
+    null
+}
+
+fun canMove(path: String) = path.isGif() || path.isWebP()
+
+private fun isMovingWebp(path: String): Boolean {
+    val start = ByteArray(21)
+    File(path).inputStream().use { if (it.read(start) < start.size) return false }
+    return String(start, 12, 4, Charsets.US_ASCII) == "VP8X" && start[20].toInt() and 2 != 0
+}
+
+/** Lets go of the memory a GIF holds outside of Java. */
+fun ImageView.dropMovingPicture() {
+    val picture = drawable as? pl.droidsonroids.gif.GifDrawable ?: return
+    setImageDrawable(null)
+    picture.recycle()
 }
 
 /** Something seen in half of the frames is in the film, even if the other half shows something else. */

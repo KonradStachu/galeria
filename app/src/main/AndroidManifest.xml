@@ -117,7 +117,7 @@
 
         <activity
             android:name=".extras.TagsActivity"
-            android:configChanges="orientation"
+            android:configChanges="orientation|keyboardHidden|screenSize|smallestScreenSize|screenLayout"
             android:exported="false"
             android:label="@string/tags_filter" />
 
@@ -129,7 +129,7 @@
 
         <activity
             android:name=".extras.FeedActivity"
-            android:configChanges="orientation"
+            android:configChanges="orientation|keyboardHidden|screenSize|smallestScreenSize|screenLayout"
             android:exported="false"
             android:label="@string/feed" />
 

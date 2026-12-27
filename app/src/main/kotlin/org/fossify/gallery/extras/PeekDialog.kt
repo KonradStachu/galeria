@@ -392,6 +392,17 @@ class PeekDialog(
             val file = paths[position]
             if (File(file).isDirectory) {
                 activity.load({ ComicOrder.pages(activity, file).firstOrNull()?.path }) { cover -> if (cover != null && isShowing) show(cover) }
+            } else if (canMove(file)) {
+                activity.load({ movingPicture(file) }) { picture ->
+                    if (picture == null) {
+                        show(file)
+                        return@load
+                    }
+                    if (!isShowing || page.parent == null) return@load
+                    val scale = minOf(photoWidth.toFloat() / picture.intrinsicWidth, photoHeight.toFloat() / picture.intrinsicHeight)
+                    photo.layoutParams = FrameLayout.LayoutParams((picture.intrinsicWidth * scale).toInt(), (picture.intrinsicHeight * scale).toInt(), Gravity.CENTER)
+                    photo.setImageDrawable(picture)
+                }
             } else {
                 show(file)
             }
@@ -401,7 +412,9 @@ class PeekDialog(
 
         override fun destroyItem(container: ViewGroup, position: Int, item: Any) {
             val page = item as FrameLayout
-            if (!activity.isDestroyed) Glide.with(activity).clear(page.findViewById<ImageView>(R.id.peek_photo))
+            val photo = page.findViewById<ImageView>(R.id.peek_photo)
+            photo.dropMovingPicture()
+            if (!activity.isDestroyed) Glide.with(activity).clear(photo)
             container.removeView(page)
         }
     }

@@ -72,47 +72,87 @@
         android:layout_height="wrap_content"
         android:layout_alignParentBottom="true"
         android:background="#66000000"
-        android:gravity="center"
-        android:orientation="horizontal">
+        android:orientation="vertical">
 
-        <ImageView
-            android:id="@+id/random_auto"
-            android:layout_width="0dp"
-            android:layout_height="56dp"
-            android:layout_weight="1"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/auto_play"
-            android:padding="14dp"
-            android:src="@drawable/ic_play_vector" />
+        <LinearLayout
+            android:id="@+id/random_film"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:visibility="gone">
 
-        <ImageView
-            android:id="@+id/random_like"
-            android:layout_width="0dp"
-            android:layout_height="56dp"
-            android:layout_weight="1"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/like"
-            android:padding="14dp"
-            android:src="@drawable/ic_heart_outline_vector" />
+            <ImageView
+                android:id="@+id/random_film_play"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/film_pause"
+                android:padding="12dp"
+                android:src="@drawable/ic_pause_plain_vector" />
 
-        <ImageView
-            android:id="@+id/random_tags"
-            android:layout_width="0dp"
-            android:layout_height="56dp"
-            android:layout_weight="1"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/tags"
-            android:padding="14dp"
-            android:src="@drawable/ic_tag_vector" />
+            <SeekBar
+                android:id="@+id/random_film_seek"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1" />
 
-        <ImageView
-            android:id="@+id/random_story"
-            android:layout_width="0dp"
-            android:layout_height="56dp"
-            android:layout_weight="1"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/add_to_story"
-            android:padding="14dp"
-            android:src="@drawable/ic_story_vector" />
+            <ImageView
+                android:id="@+id/random_film_sound"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/film_sound"
+                android:padding="12dp"
+                android:src="@drawable/ic_vector_speaker_off" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+
+            <ImageView
+                android:id="@+id/random_auto"
+                android:layout_width="0dp"
+                android:layout_height="56dp"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/auto_play"
+                android:padding="14dp"
+                android:src="@drawable/ic_play_vector" />
+
+            <ImageView
+                android:id="@+id/random_like"
+                android:layout_width="0dp"
+                android:layout_height="56dp"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/like"
+                android:padding="14dp"
+                android:src="@drawable/ic_heart_outline_vector" />
+
+            <ImageView
+                android:id="@+id/random_tags"
+                android:layout_width="0dp"
+                android:layout_height="56dp"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/tags"
+                android:padding="14dp"
+                android:src="@drawable/ic_tag_vector" />
+
+            <ImageView
+                android:id="@+id/random_story"
+                android:layout_width="0dp"
+                android:layout_height="56dp"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/add_to_story"
+                android:padding="14dp"
+                android:src="@drawable/ic_story_vector" />
+        </LinearLayout>
     </LinearLayout>
 </RelativeLayout>

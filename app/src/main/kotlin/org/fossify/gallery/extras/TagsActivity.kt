@@ -32,7 +32,6 @@ import org.fossify.commons.views.MyGridLayoutManager
 import org.fossify.commons.views.MyTextView
 import org.fossify.gallery.R
 import org.fossify.gallery.activities.MediaActivity
-import org.fossify.gallery.activities.ViewPagerActivity
 import org.fossify.gallery.adapters.MediaAdapter
 import org.fossify.gallery.databinding.GalleryBottomBarBinding
 import org.fossify.gallery.databinding.TagsGridBinding
@@ -41,7 +40,6 @@ import org.fossify.gallery.extensions.deleteDBPath
 import org.fossify.gallery.extensions.movePathsInRecycleBin
 import org.fossify.gallery.helpers.DIRECTORY
 import org.fossify.gallery.helpers.GridSpacingItemDecoration
-import org.fossify.gallery.helpers.PATH
 import org.fossify.gallery.interfaces.MediaOperationsListener
 import org.fossify.gallery.models.Directory
 import org.fossify.gallery.models.Medium
@@ -110,7 +108,7 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
         val columns = config.mediaColumnCnt
         grid.layoutManager = MyGridLayoutManager(this, columns).apply {
             spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
-                override fun getSpanSize(position: Int) = if ((grid.adapter as? MediaAdapter)?.isFullWidth(position) == true) columns else 1
+                override fun getSpanSize(position: Int) = if ((grid.adapter as? MediaAdapter)?.isFullWidth(position) == true) (grid.layoutManager as GridLayoutManager).spanCount else 1
             }
         }
         binding.extrasList.beGone()
@@ -192,6 +190,20 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
         reload()
     }
 
+    /** Building the screen again would mean reading all the tags again, with nothing to see until then. */
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val manager = grid.layoutManager as GridLayoutManager
+        val at = manager.findFirstVisibleItemPosition()
+        manager.spanCount = config.mediaColumnCnt
+        if (grid.adapter != null) {
+            showGrid()
+            grid.adapter?.notifyDataSetChanged()
+        }
+        if (at > 0) grid.scrollToPosition(at)
+        panel.requestLayout()
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putStringArrayList(INCLUDE, ArrayList(include))
@@ -261,7 +273,7 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
         frames.update(results.map { it.path }, groups)
         count.text = results.size.toString()
         binding.extrasToolbar.menu.findItem(R.id.order_newest).isVisible = seed != 0L
-        binding.extrasToolbar.menu.findItem(R.id.play_results).isVisible = results.any { !it.isVideo() }
+        binding.extrasToolbar.menu.findItem(R.id.play_results).isVisible = results.isNotEmpty()
         binding.extrasToolbar.menu.findItem(R.id.clear_tags).isVisible = include.isNotEmpty() || exclude.isNotEmpty()
         binding.extrasPlaceholder.setText(R.string.tags_no_results)
         binding.extrasPlaceholder.beVisibleIf(isLoaded && results.isEmpty() && foundComics().isEmpty())
@@ -418,15 +430,11 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
         grid.adapter = adapter
     }
 
-    /** One after another in the order on the screen, films left out. */
-    private fun play() = RandomActivity.startList(this, results.filter { !it.isVideo() }.map { it.path }, 0, play = true)
+    /** One after another in the order on the screen. */
+    private fun play() = RandomActivity.startList(this, results.map { it.path }, 0, play = true)
 
     private fun openItem(item: Medium) {
-        if (item.isVideo()) {
-            startActivity(Intent(this, ViewPagerActivity::class.java).putExtra(PATH, item.path))
-            return
-        }
-        val photos = results.filter { !it.isVideo() }.map { it.path }
+        val photos = results.map { it.path }
         RandomActivity.startList(this, photos, photos.indexOf(item.path).coerceAtLeast(0))
     }
 

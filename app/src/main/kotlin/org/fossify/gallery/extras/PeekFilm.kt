@@ -10,48 +10,84 @@ import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import org.fossify.commons.activities.BaseSimpleActivity
-import org.fossify.commons.extensions.beInvisible
-import org.fossify.commons.extensions.beVisible
 import org.fossify.gallery.R
 import java.io.File
 
-/** A film played over its [cover] in the enlarged photo, over and over and without sound. When it cannot be played, the cover stays. */
-class PeekFilm(activity: BaseSimpleActivity, private val page: FrameLayout, private val cover: View, path: String, private val width: Int, private val height: Int) {
+/**
+ * A film played over its [cover], over and over unless [isLooping] says otherwise, then [ended] is called. When it cannot be
+ * played, the cover stays and [failed] is called. The cover is only made transparent, so that it still gets the touches.
+ */
+class PeekFilm(
+    activity: BaseSimpleActivity, private val page: FrameLayout, private val cover: View, path: String, private var width: Int, private var height: Int,
+    hasSound: Boolean = false, private val ended: () -> Unit = {}, private val failed: () -> Unit = {}
+) {
     private val screen = TextureView(activity).apply {
         id = R.id.peek_film
         alpha = 0f
     }
     private val player = ExoPlayer.Builder(activity).build()
 
+    private var ratio = 0f
     val isPlaying get() = player.playWhenReady
+    val position get() = player.currentPosition
+    val length get() = player.duration.coerceAtLeast(0)
+
+    var isLooping = true
+        set(value) {
+            field = value
+            player.repeatMode = if (value) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+        }
+    var hasSound = hasSound
+        set(value) {
+            field = value
+            player.volume = if (value) 1f else 0f
+        }
 
     init {
-        page.addView(screen, 0, FrameLayout.LayoutParams(width, height, Gravity.CENTER))
+        page.addView(screen, FrameLayout.LayoutParams(width, height, Gravity.CENTER))
         player.setVideoTextureView(screen)
-        player.volume = 0f
+        player.volume = if (hasSound) 1f else 0f
         player.repeatMode = Player.REPEAT_MODE_ONE
         player.addListener(object : Player.Listener {
             override fun onVideoSizeChanged(size: VideoSize) {
                 if (size.width == 0 || size.height == 0) return
-                val wide = size.width * size.pixelWidthHeightRatio
-                val scale = minOf(width / wide, height.toFloat() / size.height)
-                screen.layoutParams = FrameLayout.LayoutParams((wide * scale).toInt(), (size.height * scale).toInt(), Gravity.CENTER)
+                ratio = size.width * size.pixelWidthHeightRatio / size.height
+                fit()
+            }
+
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_ENDED) ended()
             }
 
             override fun onRenderedFirstFrame() {
                 screen.alpha = 1f
-                cover.beInvisible()
+                cover.alpha = 0f
             }
 
             override fun onPlayerError(error: PlaybackException) {
                 screen.alpha = 0f
-                cover.beVisible()
+                cover.alpha = 1f
+                failed()
             }
         })
         player.setMediaItem(MediaItem.fromUri(android.net.Uri.fromFile(File(path))))
         player.prepare()
         player.play()
     }
+
+    private fun fit() {
+        if (ratio <= 0f) return
+        val wide = minOf(width.toFloat(), height * ratio)
+        screen.layoutParams = FrameLayout.LayoutParams(wide.toInt(), (wide / ratio).toInt(), Gravity.CENTER)
+    }
+
+    fun resize(width: Int, height: Int) {
+        this.width = width
+        this.height = height
+        fit()
+    }
+
+    fun goTo(ms: Long) = player.seekTo(ms)
 
     fun play(isOn: Boolean) {
         player.playWhenReady = isOn
@@ -60,6 +96,6 @@ class PeekFilm(activity: BaseSimpleActivity, private val page: FrameLayout, priv
     fun release() {
         player.release()
         page.removeView(screen)
-        cover.beVisible()
+        cover.alpha = 1f
     }
 }

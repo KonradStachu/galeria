@@ -1358,6 +1358,55 @@ class ScreensTest {
     }
 
     @Test
+    fun turningThePhoneKeepsThePhotosOfATag() {
+        (100 until 130).forEach { picture("DCIM/Ninja/p$it.png", it, 40, 40) }
+        val film = path("Ninja/film.mp4")
+        File(film).writeText("not a real film")
+        val photos = (100 until 130).map { path("Ninja/p$it.png") }
+        background {
+            fillGalleryCache()
+            Extras.changeTags(app, photos + film, setOf("elf"), emptySet())
+        }
+        val controller = Robolectric.buildActivity(TagsActivity::class.java, Intent(app, TagsActivity::class.java).putExtra("tag", "elf"))
+        controllers.add(controller)
+        controller.setup()
+        settle(1500)
+        val screen = controller.get()
+        val grid = screen.findViewById<RecyclerView>(R.id.tags_grid)
+        val before = grid.adapter!!.itemCount
+        assertTrue("$before", before >= 31)
+        app.config.mediaColumnCnt
+        controller.configurationChange(android.content.res.Configuration(screen.resources.configuration).apply {
+            orientation = android.content.res.Configuration.ORIENTATION_LANDSCAPE
+            val wide = screenHeightDp
+            screenHeightDp = screenWidthDp
+            screenWidthDp = wide
+        })
+        settle(300)
+        assertTrue("the same screen, not a new one", controller.get() === screen)
+        assertEquals(before, screen.findViewById<RecyclerView>(R.id.tags_grid).adapter!!.itemCount)
+        assertEquals(screen.config.mediaColumnCnt, (grid.layoutManager as androidx.recyclerview.widget.GridLayoutManager).spanCount)
+        assertTrue(grid.childCount > 0)
+
+        // films take part in browsing. This one cannot be played, so it does not stop the others
+        val menu = screen.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.extras_toolbar).menu
+        menu.performIdentifierAction(R.id.play_results, 0)
+        val list = shadowOf(screen).nextStartedActivity.getStringArrayListExtra("paths")!!
+        assertTrue(film in list)
+        RandomActivity.startList(screen, listOf(film, photos[0]), 0, play = true)
+        val player = open(RandomActivity::class.java, shadowOf(screen).nextStartedActivity)
+        settle(1000)
+        val pager = player.findViewById<PagesPager>(R.id.random_pager)
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(3))
+        settle(500)
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(7))
+        settle(500)
+        assertEquals(1, pager.currentItem)
+        assertTrue(!player.findViewById<View>(R.id.random_film).isShown)
+        shoot(player, "player_after_film")
+    }
+
+    @Test
     fun anEnlargedComicShowsThePagesItWasJudgedBy() {
         makeComics()
         val comic = path("komiksy/akcja/akcja1")

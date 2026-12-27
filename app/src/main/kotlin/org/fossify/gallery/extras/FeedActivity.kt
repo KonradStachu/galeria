@@ -332,10 +332,21 @@ class FeedActivity : ExtrasListActivity() {
         override fun onBindViewHolder(holder: PhotoHolder, position: Int) {
             holder.image.scaleType = ImageView.ScaleType.FIT_CENTER
             holder.image.contentDescription = post.item.folder.getFilenameFromPath()
-            holder.image.showPhoto(post.item.unit.paths[position])
+            val path = post.item.unit.paths[position]
+            holder.image.dropMovingPicture()
+            holder.image.tag = path
+            if (canMove(path)) {
+                load({ movingPicture(path) }) { if (holder.image.tag == path) if (it == null) holder.image.showPhoto(path) else holder.image.setImageDrawable(it) }
+            } else {
+                holder.image.showPhoto(path)
+            }
             holder.image.setOnClickListener { openPost(post) }
         }
 
-        override fun onViewRecycled(holder: PhotoHolder) = holder.image.showPhoto(null)
+        override fun onViewRecycled(holder: PhotoHolder) {
+            holder.image.tag = null
+            holder.image.dropMovingPicture()
+            holder.image.showPhoto(null)
+        }
     }
 }
