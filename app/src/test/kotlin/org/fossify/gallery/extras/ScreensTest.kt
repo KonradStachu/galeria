@@ -2761,6 +2761,35 @@ class ScreensTest {
         assertEquals("down is back", "2/6", title())
         swipe(900f, 1000f, 200f, 1000f)
         assertEquals("sideways nothing happens", "2/6", title())
+        // a real thumb: short, a little askew, and the system hands over several points at once
+        fun flick(fromX: Float, fromY: Float, dx: Float, dy: Float, steps: Int = 6) {
+            val start = android.os.SystemClock.uptimeMillis()
+            fun send(action: Int, at: Float, before: Float? = null) {
+                val time = start + (at * steps * 16).toLong()
+                val first = before ?: at
+                val event = android.view.MotionEvent.obtain(start, if (before == null) time else time - 8, action, fromX + dx * first, fromY + dy * first, 0)
+                if (before != null) event.addBatch(time, fromX + dx * at, fromY + dy * at, 1f, 1f, 0)
+                pager.dispatchTouchEvent(event)
+                event.recycle()
+            }
+            send(android.view.MotionEvent.ACTION_DOWN, 0f)
+            (1..steps).forEach {
+                shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(16))
+                send(android.view.MotionEvent.ACTION_MOVE, it / steps.toFloat(), (it - 0.5f) / steps)
+            }
+            send(android.view.MotionEvent.ACTION_UP, 1f)
+            land()
+        }
+        flick(700f, 1500f, 90f, -320f)
+        assertEquals("a short flick up", "3/6", title())
+        flick(700f, 1200f, -90f, 320f)
+        assertEquals("a short flick down", "2/6", title())
+        flick(700f, 1700f, 60f, -450f, steps = 40)
+        assertEquals("slowly", "3/6", title())
+        flick(700f, 1200f, 0f, 60f, steps = 20)
+        assertEquals("hardly moved, so it stays", "3/6", title())
+        flick(700f, 1200f, 0f, 500f)
+        assertEquals("2/6", title())
         val places = (0 until pager.childCount).map(pager::getChildAt).filter { kotlin.math.abs(it.left + it.translationX - pager.scrollX) < 2 }.map { Math.round(it.translationY / pager.height) }
         assertTrue("pages lie one under another: $places", 0 in places && places.size > 1 && places.toSet().size == places.size)
 
