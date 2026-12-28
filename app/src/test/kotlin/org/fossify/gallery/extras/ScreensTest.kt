@@ -945,6 +945,43 @@ class ScreensTest {
     }
 
     @Test
+    fun partsComeTogetherWithTheirTag() {
+        (1..6).forEach { picture("DCIM/Ninja/n$it.png", it, 60, 60) }
+        val photos = (1..6).map { path("Ninja/n$it.png") }
+        fun tagsOf(at: Int) = Extras.tagsOf(app, listOf(photos[at])).values.flatten().associate { it.tag to it.source }
+        background {
+            fillGalleryCache()
+            val dao = Extras.dao(app)
+            // already tagged before it was said what the tag is made of
+            Extras.changeTags(app, listOf(photos[0]), setOf("moja"), emptySet())
+            dao.saveRecipe("moja", listOf(RecipePart("moja", "pani", PART_NEEDED), RecipePart("moja", "szabla", PART_NEEDED), RecipePart("moja", "luk", PART_BANNED)))
+            assertEquals(setOf("moja"), tagsOf(0).keys)
+
+            // by hand, but not against what the owner has taken off
+            Extras.changeTags(app, listOf(photos[1]), setOf("moja"), emptySet())
+            assertEquals(mapOf("moja" to TAG_FROM_USER, "pani" to TAG_FROM_USER, "szabla" to TAG_FROM_USER), tagsOf(1))
+            Extras.changeTags(app, listOf(photos[1]), emptySet(), setOf("szabla"))
+            Extras.changeTags(app, listOf(photos[1]), setOf("moja"), emptySet())
+            assertEquals(setOf("moja", "pani"), tagsOf(1).keys)
+            Extras.changeTags(app, listOf(path("Ninja")), setOf("moja"), emptySet())
+            assertEquals("a folder is not a photo", setOf("moja"), Extras.tagsOf(app, listOf(path("Ninja"))).values.flatten().map { it.tag }.toSet())
+
+            // an accepted guess, where one of the parts was guessed too
+            val key = Extras.index(app, photos).getValue(photos[2])
+            dao.putTags(listOf(TagRow(key, "moja", TAG_FROM_AGENT), TagRow(key, "pani", TAG_FROM_AGENT)))
+            dao.acceptGuesses("moja", listOf(key))
+            assertEquals(mapOf("moja" to TAG_FROM_USER, "pani" to TAG_FROM_USER, "szabla" to TAG_FROM_USER), tagsOf(2))
+
+            // the agent completes the old ones, to be accepted
+            val names = knownTags(app).map { it.name }
+            Agent.work(app, null, Agent.Job.ANALYZE) { FakeEyes(names, ArrayList()) }
+            assertEquals(TAG_FROM_USER, tagsOf(0)["moja"])
+            assertEquals(TAG_FROM_AGENT to TAG_FROM_AGENT, tagsOf(0)["pani"] to tagsOf(0)["szabla"])
+            assertTrue("still not wanted", "szabla" !in tagsOf(1))
+        }
+    }
+
+    @Test
     fun aTagCanBeSaidOnlyByWhatIsNotThere() {
         (1..8).forEach { picture("DCIM/Ninja/n$it.png", it, 60, 60) }
         (1..8).forEach { picture("DCIM/Targ/t$it.png", 20 + it, 60, 60) }

@@ -370,11 +370,37 @@ object Agent {
         val guessesOf = chosen.associate { it.key to it.guesses }
         proposed.mapTo(sure) { GuessScore(it.ckey, it.tag, numbers[it.tag]?.let(guessesOf.getValue(it.ckey)::get) ?: 0f) }
 
+        addCompanions(Concepts(known.vocabulary, dao.recipes()), Companions(dao.recipes()), chosen, own, refused, found, sure)
+
         val seen = chosen.mapTo(HashSet()) { it.key }
         dao.replaceAgentTags(seen, found, sure)
         val counts = found.groupingBy { it.tag }.eachCount().map { TagCount(it.key, it.value) }.sortedByDescending { it.cnt }
         val taggedKeys = found.mapTo(HashSet()) { it.ckey }
         return Report(taggedKeys.size, found.size, counts, known.learned, known.waiting.sortedByDescending { it.cnt }, seen, taggedKeys)
+    }
+
+    /** Photos that have, or have just got, a tag made of others get those others as well, also when they are hardly seen. */
+    private fun addCompanions(
+        concepts: Concepts, companions: Companions, chosen: List<Photo>, own: Map<String, Set<String>>, refused: Map<String, Set<String>>,
+        found: MutableList<TagRow>, sure: MutableList<GuessScore>
+    ) {
+        val foundOn = found.groupBy({ it.ckey }, { it.tag })
+        val sureOf = sure.associate { (it.ckey to it.tag) to it.sure }
+        val meanings = HashMap<String, Meaning?>()
+        chosen.forEach { photo ->
+            val mine = own[photo.key].orEmpty()
+            val here = (mine + foundOn[photo.key].orEmpty()).toHashSet()
+            val certain = HashMap<String, Float>()
+            here.filter(companions::isAny).forEach { tag ->
+                val parts = companions.of(tag, here) { part -> meanings.getOrPut(part) { concepts.meaningOf(part) }?.invoke(photo.guesses) ?: 0f }
+                val value = if (tag in mine) 1f else sureOf[photo.key to tag] ?: 0f
+                parts.filter { it !in here && isFree(photo.key, it, own, refused) }.forEach { certain[it] = maxOf(certain[it] ?: 0f, value) }
+            }
+            certain.forEach { (part, value) ->
+                found.add(TagRow(photo.key, part, TAG_FROM_AGENT))
+                sure.add(GuessScore(photo.key, part, value))
+            }
+        }
     }
 
     /**

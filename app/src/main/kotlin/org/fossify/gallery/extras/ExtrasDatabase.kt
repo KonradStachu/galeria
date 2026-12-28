@@ -388,6 +388,40 @@ abstract class ExtrasDao {
             approveGuesses(tag, some)
             putAccepted(some.map { AcceptedTag(it, tag) })
         }
+        complete(tag, guesses.map { it.ckey })
+    }
+
+    @Query("SELECT * FROM tags WHERE ckey IN (:keys)")
+    abstract fun rowsOn(keys: List<String>): List<TagRow>
+
+    /**
+     * What [tag] is made of goes to the same photos, except where the owner has taken it off. Like tags accepted in bulk it says
+     * nothing about the other tags of a photo.
+     */
+    private fun complete(tag: String, keys: Collection<String>) {
+        val companions = Companions(recipes())
+        if (!companions.isAny(tag)) return
+        // tags of a folder describe what belongs there, not what is on a photo
+        val files = keys.filter { !it.startsWith(Folders.FOLDER_KEY) }.distinct()
+        val rows = files.chunked(500).flatMap(::rowsOn).groupBy { it.ckey }
+        val refused = rejected().mapTo(HashSet()) { it.ckey to it.tag }
+        val missing = HashMap<String, ArrayList<TagRow>>()
+        files.forEach { key ->
+            val here = rows[key].orEmpty().associate { it.tag to it.source }
+            companions.of(tag, here.keys).forEach { part ->
+                val source = here[part]
+                if ((source == null || source == TAG_FROM_AGENT) && (key to part) !in refused && ("*" to part) !in refused) {
+                    missing.getOrPut(part) { ArrayList() }.add(TagRow(key, part, source ?: TAG_FROM_USER))
+                }
+            }
+        }
+        missing.forEach { (part, added) ->
+            val (guessed, fresh) = added.partition { it.source == TAG_FROM_AGENT }
+            if (guessed.isNotEmpty()) noteDecision(part, guessed.size, ACCEPTED, guessed)
+            if (fresh.isNotEmpty()) noteDecision(part, fresh.size, CHANGED_BY_HAND, fresh)
+            putTags(added.map { it.copy(source = TAG_FROM_USER) })
+            putAccepted(added.map { AcceptedTag(it.ckey, part) })
+        }
     }
 
     /** From now on one of the owner's tags. With [onPhotos] also the photos the agent gave it to are right. */
@@ -602,6 +636,7 @@ abstract class ExtrasDao {
             if (gone.isNotEmpty()) noteDecision(tag, -gone.size, CHANGED_BY_HAND, gone)
         }
         keys.chunked(500).forEach { change(it, add, remove) }
+        add.forEach { complete(it, keys) }
     }
 
     private fun change(some: List<String>, add: Set<String>, remove: Set<String>) {

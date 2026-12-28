@@ -387,6 +387,23 @@ class LogicTest {
     }
 
     @Test
+    fun aTagBringsWhatItIsMadeOf() {
+        val companions = Companions(listOf(
+            RecipePart("swordswoman", "female", PART_NEEDED), RecipePart("swordswoman", "sword", PART_NEEDED), RecipePart("swordswoman", "gun", PART_BANNED),
+            RecipePart("old swordswoman", "swordswoman", PART_NEEDED), RecipePart("old swordswoman", "old", PART_NEEDED),
+            RecipePart("knight", "helmet", PART_EITHER, 1), RecipePart("knight", "armor", PART_EITHER, 1),
+            RecipePart("a", "b", PART_NEEDED), RecipePart("b", "a", PART_NEEDED), RecipePart("sword", "toy", PART_BANNED)
+        ))
+        assertEquals(setOf("female", "sword"), companions.of("swordswoman", setOf("swordswoman")))
+        assertEquals(setOf("swordswoman", "old", "female", "sword"), companions.of("old swordswoman", emptySet()))
+        assertEquals("a part that must not be here", setOf("female"), companions.of("swordswoman", setOf("toy")))
+        assertEquals("none of them seen", emptySet<String>(), companions.of("knight", emptySet()))
+        assertEquals(setOf("armor"), companions.of("knight", setOf("armor")) { 1f })
+        assertEquals(setOf("helmet"), companions.of("knight", emptySet()) { if (it == "helmet") 0.6f else 0.4f })
+        assertEquals(setOf("b"), companions.of("a", emptySet()))
+    }
+
+    @Test
     fun aTagCanOnlyExcludeOthers() {
         val vocabulary = listOf("knight", "samurai", "old man", "fighter").mapIndexed { i, name -> KnownTag(i, name, false, 1000, true) }
         fun ban(tag: String, part: String) = RecipePart(tag, part, PART_BANNED)
