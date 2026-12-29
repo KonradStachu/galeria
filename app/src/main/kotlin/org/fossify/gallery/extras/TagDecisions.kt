@@ -40,12 +40,18 @@ fun BaseSimpleActivity.acceptTag(tag: String, photos: Int, done: () -> Unit) {
 /** The word can also be banned as another name of one of the owner's tags, then the AI gives that one instead. */
 fun BaseSimpleActivity.banTag(tag: String, photos: Int, done: () -> Unit) = load({ meaningToOwner(tag) }) { meaning ->
     val question = getString(R.string.tag_ban_question, tag, photos) + if (meaning != null) "\n\n" + getString(R.string.tag_ban_known_as, tag, meaning) else ""
+    val margin = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.activity_margin)
+    val view = MyTextView(this).apply {
+        text = question
+        setTextColor(getProperTextColor())
+        textSize = 16f
+        setPadding(margin * 3 / 2, margin * 3 / 2, margin * 3 / 2, 0)
+    }
     getAlertDialogBuilder()
-        .setMessage(question)
         .setPositiveButton(R.string.tag_ban) { _, _ -> banNow(tag, done) }
         .setNeutralButton(R.string.tag_ban_as) { _, _ -> banAs(tag, done) }
         .setNegativeButton(org.fossify.commons.R.string.cancel, null)
-        .show()
+        .apply { setupDialogStuff(view, this) }
 }
 
 /** Asks what the word means, then bans it. */
