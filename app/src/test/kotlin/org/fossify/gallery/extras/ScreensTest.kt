@@ -1073,8 +1073,9 @@ class ScreensTest {
             assertTrue("ahri" in dao.mainTags() && "ahri" in Characters.of(app))
             assertTrue("asked once", Characters.namedLike("ahri", Library.read(app), dao.recipes()).isEmpty())
             Agent.work(app, null, Agent.Job.ANALYZE) { eyes }
-            assertEquals("no examples needed", setOf("ahri"), tags(1))
-            assertEquals("sure enough for a word, not for a character", setOf("sword"), tags(2))
+            // the game is known by any of its characters
+            assertEquals("no examples needed", setOf("ahri", "league of legends"), tags(1))
+            assertEquals("sure enough for a word, not for a character", setOf("sword", "league of legends"), tags(2))
         }
         // both kinds of guesses have their side on the tab of the agent
         val again = open(TagManagerActivity::class.java)
@@ -1093,7 +1094,7 @@ class ScreensTest {
         // chosen photos get less certain ones too, the owner looks through them anyway
         background {
             Agent.work(app, listOf(path("Ninja/n2.png")), Agent.Job.TAGS) { eyes }
-            assertEquals(setOf("sword", "ahri"), tags(2))
+            assertEquals(setOf("sword", "ahri", "league of legends"), tags(2))
             // a long name the owner uses himself is not taken away
             Extras.dao(app).acceptTag("miku", false)
             Extras.changeTags(app, listOf(path("Ninja/n1.png")), setOf("hatsune miku"), emptySet())
