@@ -147,7 +147,7 @@ object Agent {
             }
             if (only == null && !isStopped) context.config.wasGalleryAnalyzed = true
             state = State(Phase.TAGGING, state.done, state.total)
-            val report = tag(context, everything.keys, targets.keys)
+            val report = tag(context, everything.keys, targets.keys, isBold = job == Job.TAGS)
             val shown = if (only == null) report.taggedKeys else report.seenKeys
             tagged = targets.filterKeys(shown::contains).values.map { it.path }
             State(Phase.DONE, report = report)
@@ -335,8 +335,11 @@ object Agent {
         return TagCheck(doubts.sortedWith(compareByDescending<TagDoubt> { it.wrong.size }.thenByDescending { it.missing.size }), chosen.size)
     }
 
-    /** Gives tags to [targets] with what was learned from [present]. */
-    private fun tag(context: Context, present: Set<String>, targets: Set<String>): Report {
+    /**
+     * Gives tags to [targets] with what was learned from [present]. When [isBold] the owner is going to look through these very photos,
+     * and taking a wrong tag off is quicker for him than typing a missing one, so there are also some it is less sure of.
+     */
+    private fun tag(context: Context, present: Set<String>, targets: Set<String>, isBold: Boolean): Report {
         val known = learn(context, present) ?: return Report(0, 0, emptyList(), emptyList(), emptyList())
         val dao = Extras.dao(context)
         val mean = known.mean
@@ -349,10 +352,15 @@ object Agent {
         val scored = rules.map { ArrayList<Pair<Float, String>>() }
         chosen.forEach { photo ->
             val x = unpackFeatures(photo.packed, mean)
+            val weak = ArrayList<Pair<Float, Int>>()
             rules.forEachIndexed { i, rule ->
                 val score = rule.rule.score(x, priorOf(photo, rule.meaning))
-                if (score > rule.rule.threshold && rule.allows(photo) && isFree(photo.key, rule.tag, own, refused)) scored[i].add(score to photo.key)
+                val isEnough = score > rule.rule.threshold
+                if ((isEnough || isBold && score > rule.rule.threshold - BOLDER) && rule.allows(photo) && isFree(photo.key, rule.tag, own, refused)) {
+                    if (isEnough) scored[i].add(score to photo.key) else weak.add(score to i)
+                }
             }
+            weak.sortedByDescending { (score, i) -> rules[i].sureness(score) }.take(MOST_WEAK).forEach { (score, i) -> scored[i].add(score to photo.key) }
         }
         val sure = ArrayList<GuessScore>()
         rules.forEachIndexed { i, rule ->
@@ -364,7 +372,7 @@ object Agent {
         dropForbidden(found, rules, found)
         val inUse = rows.filter { it.source == TAG_FROM_AGENT && it.ckey !in targets }.mapTo(HashSet()) { it.tag }
         val parts = dao.recipes().mapTo(HashSet()) { it.part }
-        val proposed = proposals(chosen, known.vocabulary, known.main.toSet(), own, refused, inUse, parts)
+        val proposed = proposals(chosen, known.vocabulary, known.main.toSet(), own, refused, inUse, parts, isBold)
         found.addAll(proposed)
         val numbers = known.vocabulary.associate { it.name to it.index }
         val guessesOf = chosen.associate { it.key to it.guesses }
@@ -445,22 +453,22 @@ object Agent {
     /** The strongest and most telling things in each photo, as long as they come up more than once or twice. */
     private fun proposals(
         photos: List<Photo>, vocabulary: List<KnownTag>, main: Set<String>, own: Map<String, Set<String>>, refused: Map<String, Set<String>>,
-        inUse: Set<String>, parts: Set<String>
+        inUse: Set<String>, parts: Set<String>, isBold: Boolean
     ): List<TagRow> {
         val all = photos.flatMap { photo ->
             val seen = photo.guesses.mapNotNull { (index, sure) -> vocabulary.getOrNull(index)?.let { it to sure } }
             // words the owner has made own tags of matter to him, also plain ones that are not proposed otherwise
             val used = seen.filter { (tag, sure) -> tag.name in parts && tag.name !in main && sure >= 0.5f }
             val others = seen
-                .filter { (tag, sure) -> tag.canPropose && tag.name !in main && sure >= if (tag.isCharacter) 0.75f else 0.5f }
+                .filter { (tag, sure) -> tag.canPropose && tag.name !in main && sure >= (if (tag.isCharacter) 0.75f else 0.5f) - (if (isBold) 0.15f else 0f) }
                 .sortedByDescending { (tag, sure) -> sure * ln(1e7f / tag.count) }
-                .take(PROPOSALS)
+                .take(if (isBold) BOLD_PROPOSALS else PROPOSALS)
             (used + others).distinctBy { it.first.name }
                 .filter { isFree(photo.key, it.first.name, own, refused) }
                 .map { TagRow(photo.key, it.first.name, TAG_FROM_AGENT) }
         }
         val counts = all.groupingBy { it.tag }.eachCount()
-        val least = if (photos.size < 200) 1 else 3
+        val least = if (isBold || photos.size < 200) 1 else 3
         val kept = counts.filter { it.value >= least || it.key in inUse || it.key in parts }.entries.sortedByDescending { it.value }.take(MOST_PROPOSED).map { it.key }.toSet()
         return all.filter { it.tag in kept }
     }
@@ -497,6 +505,8 @@ object Agent {
     private const val PAGES = 6
     private const val PAGE = 300
     private const val PROPOSALS = 10
+    private const val BOLD_PROPOSALS = 15
+    private const val MOST_WEAK = 12
 
     // about 20% sure instead of 35%
     private const val BOLDER = 0.75f

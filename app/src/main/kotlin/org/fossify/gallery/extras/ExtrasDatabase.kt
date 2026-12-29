@@ -391,6 +391,14 @@ abstract class ExtrasDao {
         complete(tag, guesses.map { it.ckey })
     }
 
+    /** The owner has gone through all tags of these photos, by key, and left on them the guesses that are right. */
+    @Transaction
+    open fun approve(photos: Map<String, Set<String>>) {
+        photos.entries.flatMap { (key, tags) -> tags.map { it to key } }.groupBy({ it.first }, { it.second }).forEach(::acceptGuesses)
+        val now = System.currentTimeMillis()
+        putReviewed(photos.keys.map { Reviewed(it, now) })
+    }
+
     @Query("SELECT * FROM tags WHERE ckey IN (:keys)")
     abstract fun rowsOn(keys: List<String>): List<TagRow>
 

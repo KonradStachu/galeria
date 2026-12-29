@@ -2143,6 +2143,53 @@ class ScreensTest {
     }
 
     @Test
+    fun chosenPhotosGetMoreTagsToTakeOff() {
+        (1..3).forEach { picture("Download/obraz$it.png", 40 + it, 60, 62) }
+        val download = File(dcim.parentFile, "Download").path
+        val vocabulary = knownTags(app)
+        val word = vocabulary.first { it.canPropose && !it.isCharacter && it.name != "sword" }
+        val eyes = object : Eyes {
+            override fun look(path: String) = Sight(FloatArray(768) { 0.1f }, FloatArray(vocabulary.size).also {
+                it[vocabulary.first { tag -> tag.name == "sword" }.index] = 0.25f
+                it[vocabulary.first { tag -> tag.name == "armor" }.index] = 0.8f
+                it[word.index] = 0.4f
+            })
+
+            override fun close() = Unit
+        }
+        val photos = (1..3).map { "$download/obraz$it.png" }
+        fun tags(at: Int) = background { Extras.tagsOf(app, listOf(photos[at])).values.flatten() }.associate { it.tag to it.source }
+        background {
+            fillGalleryCache()
+            listOf("sword", "armor").forEach { Extras.dao(app).acceptTag(it, false) }
+            Agent.work(app, listOf(download), Agent.Job.ANALYZE) { eyes }
+        }
+        assertEquals("only what it is sure of", setOf("armor"), tags(0).keys)
+        background { Agent.work(app, listOf(download), Agent.Job.TAGS) { eyes } }
+        assertEquals(setOf("armor", "sword", word.name), tags(0).keys)
+
+        val screen = open(AgentReviewActivity::class.java, AgentNotes.all(app).first().screen(app)!!)
+        settle(800)
+        shoot(screen, "agent_review_bold")
+        val button = screen.findViewById<TextView>(R.id.extras_button)
+        assertTrue(button.isShown)
+        val shown = photos.indexOf(background { lastPhotos() }.first())
+        chip(screen, "sword")!!.performClick()
+        settle(500)
+        repeat(3) {
+            if (!screen.isFinishing) button.performClick()
+            settle(800)
+        }
+        assertTrue("all approved", screen.isFinishing)
+        assertEquals(mapOf("armor" to TAG_FROM_USER, word.name to TAG_FROM_USER), tags(shown))
+        photos.indices.filter { it != shown }.forEach { assertEquals(setOf(TAG_FROM_USER), tags(it).values.toSet()) }
+        assertEquals(3, background { Extras.dao(app).reviewed() }.size)
+        val again = open(AgentReviewActivity::class.java, AgentNotes.all(app).first().screen(app)!!)
+        settle(500)
+        assertEquals("nothing to do a second time", 0, again.findViewById<RecyclerView>(R.id.extras_list).adapter!!.itemCount)
+    }
+
+    @Test
     fun agentMatchesFoldersAndMovesOnlyWhenAsked() {
         (1..10).forEach { picture("DCIM/Ninja/n$it.png", it, 60, 60) }
         (1..10).forEach { picture("DCIM/Miecze/zbroja m$it.png", 20 + it, 60, 61) }

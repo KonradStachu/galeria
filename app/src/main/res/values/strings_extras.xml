@@ -124,7 +124,7 @@
     <string name="agent_no_photos">There are no photos to tag here</string>
     <string name="agent_is_busy">The agent is still working</string>
     <string name="agent_review">Check the tags</string>
-    <string name="agent_review_help">Tap a wrong AI tag to take it off. A second tap adds it back as your own.</string>
+    <string name="agent_review_help">Tap the tags that are wrong, leave the right ones and approve. Tags with an outline only are new words: left on, they join your tags. The AI learns from both.</string>
     <string name="agent_review_empty">Nothing to check</string>
     <string name="sort_title">Match folders</string>
     <string name="sort_help">Nothing is moved until you press the button. Tap a photo to choose another folder or skip it.</string>
@@ -357,6 +357,9 @@
     <string name="peek_pages">Pages the AI looks at</string>
     <string name="film_pause">Play or pause the film</string>
     <string name="film_sound">Sound of films</string>
+    <string name="agent_approve_seen">Approve those seen so far (%d)</string>
+    <string name="agent_approve_all">Approve (%d)</string>
+    <string name="agent_approved">Approved photos: %d</string>
     <plurals name="story_photos">
         <item quantity="one">%d photo</item>
         <item quantity="other">%d photos</item>

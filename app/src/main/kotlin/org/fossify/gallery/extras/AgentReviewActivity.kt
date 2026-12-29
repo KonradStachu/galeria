@@ -17,14 +17,18 @@ import org.fossify.commons.views.MyTextView
 import org.fossify.gallery.R
 import java.io.File
 
-/** Photos from the last run of the agent with their tags. One tap takes a wrong tag off, and every change is a lesson. */
+/**
+ * Photos from the last run of the agent with their tags. One tap takes a wrong tag off, then the photos seen so far can be approved with
+ * what is left on them. Both teach the agent. Approved photos are gone from here.
+ */
 class AgentReviewActivity : ExtrasListActivity() {
-    private class Row(var path: String, var cover: String?, var tags: List<TagRow>, val sure: Map<String, Float>, val removed: LinkedHashSet<String> = LinkedHashSet()) {
-    }
+    private class Row(val key: String?, var path: String, var cover: String?, var tags: List<TagRow>, val sure: Map<String, Float>, val removed: LinkedHashSet<String> = LinkedHashSet())
 
     private class Holder(val image: ImageView, val chips: ChipGroup, view: LinearLayout) : RecyclerView.ViewHolder(view)
 
     private var rows = emptyList<Row>()
+    private var seenCount = 0
+    private var isBusy = false
     private var main = emptySet<String>()
     private val noteId by lazy { intent.getLongExtra(NOTE, 0) }
 
@@ -52,19 +56,58 @@ class AgentReviewActivity : ExtrasListActivity() {
         binding.extrasPlaceholder.setText(R.string.agent_review_empty)
         binding.extrasList.layoutManager = LinearLayoutManager(this)
         binding.extrasList.adapter = Adapter()
+        binding.extrasList.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(list: RecyclerView, dx: Int, dy: Int) = showApprove()
+        })
+        binding.extrasButton.setOnClickListener { approve() }
         load({
             main = Extras.dao(this).mainTags().toSet()
             val paths = AgentNotes.photos(this, noteId)
             val tags = Extras.tagsOf(this, paths)
             val sure = tags.values.mapNotNull { it.firstOrNull()?.ckey }.distinct().chunked(500).flatMap(Extras.dao(this)::scoresOn).groupBy { it.ckey }
                 .mapValues { entry -> entry.value.associate { it.tag to it.sure } }
-            paths.map { path ->
-                Row(path, if (File(path).isDirectory) ComicOrder.pages(this, path).firstOrNull()?.path else path, tags[path].orEmpty(), tags[path]?.firstOrNull()?.let { sure[it.ckey] }.orEmpty())
+            val keys = Extras.index(this, paths)
+            val reviewed = Extras.dao(this).reviewed().mapTo(HashSet()) { it.ckey }
+            // approved ones come back only with something new
+            paths.filter { path -> keys[path] !in reviewed || tags[path].orEmpty().any { it.source == TAG_FROM_AGENT } }.map { path ->
+                Row(keys[path], path, if (File(path).isDirectory) ComicOrder.pages(this, path).firstOrNull()?.path else path, tags[path].orEmpty(), tags[path]?.firstOrNull()?.let { sure[it.ckey] }.orEmpty())
             }.sortedByDescending { row -> row.sure.values.ifEmpty { listOf(0f) }.average() }
         }) {
             rows = it
             binding.extrasList.adapter?.notifyDataSetChanged()
             binding.extrasPlaceholder.beVisibleIf(it.isEmpty())
+            binding.extrasList.post(::showApprove)
+        }
+    }
+
+    /** With many tags a photo can be higher than the screen, so it counts as seen once its end has been. */
+    private fun showApprove() {
+        val list = binding.extrasList
+        if (!list.hasPendingAdapterUpdates()) {
+            val ended = (0 until list.childCount).map(list::getChildAt).filter { it.bottom <= list.height }.maxOfOrNull(list::getChildAdapterPosition) ?: -1
+            seenCount = maxOf(seenCount, ended + 1)
+        }
+        binding.extrasButton.beVisibleIf(seenCount > 0 && rows.isNotEmpty())
+        binding.extrasButton.text = getString(if (seenCount < rows.size) R.string.agent_approve_seen else R.string.agent_approve_all, seenCount)
+    }
+
+    private fun approve() {
+        if (isBusy) return
+        isBusy = true
+        val seen = rows.take(seenCount)
+        // the same photo can lie in two folders
+        val photos = seen.filter { it.key != null }.groupBy { it.key!! }.mapValues { (_, same) ->
+            val removed = same.flatMapTo(HashSet()) { it.removed }
+            same.flatMap { it.tags }.filter { it.source == TAG_FROM_AGENT && it.tag !in removed }.mapTo(HashSet()) { it.tag }
+        }
+        load({ Extras.dao(this).approve(photos) }) {
+            isBusy = false
+            rows = rows.drop(seen.size)
+            seenCount = 0
+            binding.extrasList.adapter?.notifyDataSetChanged()
+            binding.extrasList.scrollToPosition(0)
+            toast(getString(R.string.agent_approved, seen.size))
+            if (rows.isEmpty()) finish() else binding.extrasList.post(::showApprove)
         }
     }
 
@@ -116,7 +159,8 @@ class AgentReviewActivity : ExtrasListActivity() {
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
             val image = ImageView(parent.context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-            val chips = ChipGroup(parent.context)
+            // there may be many, and the chips have space of their own
+            val chips = ChipGroup(parent.context).apply { chipSpacingVertical = 0 }
             val margin = (16 * dp).toInt()
             val view = LinearLayout(parent.context).apply {
                 gravity = Gravity.TOP
