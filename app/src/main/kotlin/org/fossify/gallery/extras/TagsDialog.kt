@@ -25,7 +25,7 @@ class TagsDialog(private val activity: BaseSimpleActivity, private val paths: Li
             !java.io.File(paths[0]).isDirectory -> R.string.tags
             Folders.isAboutComicsLoaded(paths[0]) -> if (Extras.pagesOf(java.io.File(paths[0])).isEmpty()) R.string.comic_set_tags else R.string.comic_tags
             else -> R.string.folder_tags
-        }) else activity.getString(R.string.tags_for_many, paths.size)
+        }) else activity.getString(if (paths.all { java.io.File(it).isDirectory }) R.string.tags_for_comics else R.string.tags_for_many, paths.size)
         activity.getAlertDialogBuilder()
             .setPositiveButton(org.fossify.commons.R.string.ok) { _, _ -> save() }
             .setNegativeButton(org.fossify.commons.R.string.cancel, null)

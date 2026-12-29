@@ -360,6 +360,7 @@
     <string name="agent_approve_seen">Approve those seen so far (%d)</string>
     <string name="agent_approve_all">Approve (%d)</string>
     <string name="agent_approved">Approved photos: %d</string>
+    <string name="tags_for_comics">Tags for %d comics</string>
     <plurals name="story_photos">
         <item quantity="one">%d photo</item>
         <item quantity="other">%d photos</item>

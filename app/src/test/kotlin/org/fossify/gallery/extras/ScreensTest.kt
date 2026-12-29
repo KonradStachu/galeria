@@ -2982,7 +2982,27 @@ class ScreensTest {
         shoot(open(TagManagerActivity::class.java), "tag_manager")
         val set = open(MainActivity::class.java, Intent(app, MainActivity::class.java).putExtra(MANAGE_FOLDER, path("komiksy/akcja")).putExtra(SELECT_FOLDER, path("komiksy/akcja/akcja2")))
         settle(2500)
+        waitFor { set.findViewById<RecyclerView>(R.id.directories_grid).adapter?.actMode()?.menu }
         shoot(set, "comic_set")
+        val dirs = set.findViewById<RecyclerView>(R.id.directories_grid).adapter as org.fossify.gallery.adapters.DirectoryAdapter
+        fun option() = dirs.actMode()!!.menu.findItem(R.id.cab_comic_tags)
+        assertTrue("an icon of its own", option().isVisible && option().icon != null)
+        // both comics at once
+        dirs.actionItemPressed(R.id.cab_select_all)
+        settle(500)
+        assertTrue(option().isVisible)
+        assertEquals("Tagi komiksu", option().title.toString())
+        dirs.actionItemPressed(R.id.cab_comic_tags)
+        settle(1000)
+        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+        assertTrue("${texts(dialog.window!!.decorView)}", "Tagi dla komiksów: 2" in texts(dialog.window!!.decorView))
+        dialog.findViewById<TextView>(R.id.tags_input)!!.text = "seria"
+        dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+        settle(1000)
+        background {
+            val both = listOf(path("komiksy/akcja/Samuraj"), path("komiksy/akcja/akcja2"))
+            assertTrue(Extras.tagsOf(app, both).values.also { assertEquals(2, it.size) }.all { rows -> rows.any { it.tag == "seria" && it.source == TAG_FROM_USER } })
+        }
     }
 
     @Test

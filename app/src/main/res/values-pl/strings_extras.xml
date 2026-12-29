@@ -360,6 +360,7 @@
     <string name="agent_approve_seen">Zatwierdź przejrzane (%d)</string>
     <string name="agent_approve_all">Zatwierdź (%d)</string>
     <string name="agent_approved">Zatwierdzone zdjęcia: %d</string>
+    <string name="tags_for_comics">Tagi dla komiksów: %d</string>
     <plurals name="story_photos">
         <item quantity="one">%d zdjęcie</item>
         <item quantity="few">%d zdjęcia</item>
