@@ -22,6 +22,9 @@ class TagRule(private val w: FloatArray, private val trust: Float, private val b
         /** A tag the model sees no trace of. */
         val KNOWN_DOUBT get() = logit(0.05f) - logit(KNOWN_FROM)
 
+        /** One character is easily taken for another, so a name has to be 75% sure. */
+        val KNOWN_CHARACTER get() = logit(0.75f) - logit(KNOWN_FROM)
+
         /** The model's opinion alone. */
         fun known() = TagRule(FloatArray(0), 1f, -logit(KNOWN_FROM), 0f)
     }

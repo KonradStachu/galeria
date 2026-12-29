@@ -238,9 +238,9 @@ object Agent {
 
     private class Photo(val key: String, val packed: ByteArray, val guesses: Map<Int, Float>)
 
-    /** [unseen] by photo: judged as if its tags were not known. */
+    /** [unseen] by photo: judged as if its tags were not known. The tag is given above [from], which for characters is more than the rule asks for. */
     private class Rule(
-        val tag: String, val meaning: Meaning?, val rule: TagRule, val most: Int, val unseen: Map<String, Float>, val doubt: Float, val belongs: Float,
+        val tag: String, val meaning: Meaning?, val rule: TagRule, val most: Int, val unseen: Map<String, Float>, val doubt: Float, val belongs: Float, val from: Float,
         val veto: ((Map<Int, Float>) -> Boolean)?, val strangers: List<String>
     ) {
         fun allows(photo: Photo) = veto?.invoke(photo.guesses) != true
@@ -284,12 +284,14 @@ object Agent {
         // guesses still to be accepted or taken off teach nothing yet
         val waitingFor = rows.filter { it.source == TAG_FROM_AGENT }.groupBy({ it.tag }, { it.ckey }).mapValues { it.value.toSet() }
 
+        val characters = Characters.of(context)
         val learned = ArrayList<String>()
         val waiting = ArrayList<TagCount>()
         val rules = main.mapNotNull { tag ->
             val meaning = concepts.meaningOf(tag)
             val veto = concepts.vetoOf(tag)
             val strangers = concepts.strangersIn(tag)
+            val isCharacter = tag in characters
             val yes = photos.count { tag in own[it.key].orEmpty() }
             when {
                 yes >= TagRule.MIN_EXAMPLES -> {
@@ -297,9 +299,12 @@ object Agent {
                     val lessons = lessons(photos, tag, meaning, own, refused[tag].orEmpty(), mean, gone, waitingFor[tag].orEmpty())
                     val study = studyTag(lessons, meaning != null)
                     val unseen = lessons.indices.associate { lessons[it].key to study.unseen[it] }
-                    Rule(tag, meaning, study.rule, if (meaning != null) Int.MAX_VALUE else maxOf(20, yes * 3), unseen, study.doubt, study.belongs, veto, strangers)
+                    Rule(tag, meaning, study.rule, if (meaning != null) Int.MAX_VALUE else maxOf(20, yes * 3), unseen, study.doubt, study.belongs,
+                        if (isCharacter) maxOf(study.rule.threshold, study.belongs) else study.rule.threshold, veto, strangers)
                 }
-                meaning != null -> Rule(tag, meaning, TagRule.known(), Int.MAX_VALUE, emptyMap(), TagRule.KNOWN_DOUBT, 0f, veto, strangers)
+                meaning != null -> (if (isCharacter) TagRule.KNOWN_CHARACTER else 0f).let { from ->
+                    Rule(tag, meaning, TagRule.known(), Int.MAX_VALUE, emptyMap(), TagRule.KNOWN_DOUBT, from, from, veto, strangers)
+                }
                 else -> null.also { if (yes > 0) waiting.add(TagCount(tag, yes)) }
             }
         }
@@ -355,8 +360,8 @@ object Agent {
             val weak = ArrayList<Pair<Float, Int>>()
             rules.forEachIndexed { i, rule ->
                 val score = rule.rule.score(x, priorOf(photo, rule.meaning))
-                val isEnough = score > rule.rule.threshold
-                if ((isEnough || isBold && score > rule.rule.threshold - BOLDER) && rule.allows(photo) && isFree(photo.key, rule.tag, own, refused)) {
+                val isEnough = score > rule.from
+                if ((isEnough || isBold && score > rule.from - BOLDER) && rule.allows(photo) && isFree(photo.key, rule.tag, own, refused)) {
                     if (isEnough) scored[i].add(score to photo.key) else weak.add(score to i)
                 }
             }
@@ -425,7 +430,7 @@ object Agent {
         val found = known.rules.flatMap { rule ->
             known.photos.filter { rule.allows(it) && isFree(it.key, rule.tag, known.own, known.refused) }
                 .map { rule.rule.score(unpackFeatures(it.packed, known.mean), priorOf(it, rule.meaning)) to it.key }
-                .filter { it.first > rule.rule.threshold - BOLDER }
+                .filter { it.first > rule.from - BOLDER }
                 .sortedByDescending { it.first }.take(rule.most)
                 .onEach { (score, key) -> sure.add(GuessScore(key, rule.tag, rule.sureness(score))) }
                 .map { TagRow(it.second, rule.tag, TAG_FROM_AGENT) }

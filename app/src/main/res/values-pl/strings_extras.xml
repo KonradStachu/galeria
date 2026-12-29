@@ -274,6 +274,9 @@
     <string name="tag_to_words">Przenieś do zwykłych</string>
     <string name="tag_now_character">„%s” jest teraz w postaciach</string>
     <string name="tag_now_word">„%s” jest teraz w zwykłych</string>
+    <string name="character_which">Która to postać? AI rozpozna ją od razu</string>
+    <string name="character_none">Żadna z nich</string>
+    <string name="character_tied">„%1$s” = %2$s. AI użyje tego przy następnym uruchomieniu.</string>
     <string name="tags_made_with">Mają to w składzie</string>
     <string name="library_only_banned">Zbanowane</string>
     <string name="library_banned_own">To Twoje słowo, AI go nie zna, więc nie zamieni go na inny tag. Krzyżyk przywraca je do oficjalnych.</string>

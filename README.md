@@ -94,8 +94,8 @@ Tagi należą do **zawartości pliku**, a nie do jego nazwy czy miejsca. Po prze
 
 **Zarządzanie**
 
-- **Oficjalne:** Twoje tagi, osobno *Zwykłe* i *Postacie*. Postacie, które AI zna, trafiają tam same, inne przeniesiesz w menu tagu. Można zmienić nazwę (zmiana na istniejący tag łączy oba), usunąć tag, zobaczyć jego historię i ustawić składniki.
-- **AI:** *Akceptacja* to Twoje tagi dodane przez AI, a *Propozycje* to jego nowe słowa. Zdjęcia są ułożone od najpewniejszych.
+- **Oficjalne:** Twoje tagi, osobno *Zwykłe* i *Postacie*. Postacie, które AI zna, trafiają tam same, inne przeniesiesz w menu tagu. Aplikacja zapyta wtedy, czy to któraś ze znanych AI postaci: po wybraniu AI rozpoznaje ją od razu, a jej długa nazwa trafia do zbanowanych jako inna nazwa Twojego tagu. Można zmienić nazwę (zmiana na istniejący tag łączy oba), usunąć tag, zobaczyć jego historię i ustawić składniki.
+- **AI:** *Akceptacja* to Twoje tagi dodane przez AI, a *Propozycje* to jego nowe słowa, oba osobno dla zwykłych i postaci. Zdjęcia są ułożone od najpewniejszych.
 - **Biblioteka:** słowa, które AI zna od początku. W części *Zbanowane* są wszystkie zbanowane tagi.
 - **Historia tagów:** każdą decyzję można później zmienić albo cofnąć.
 
@@ -154,6 +154,7 @@ Z filmu AI ogląda kilka klatek, a z komiksu kilka stron. Po powiększeniu wida�
 1. Gotowy model rozpoznaje na zdjęciu tysiące rzeczy i opisuje je liczbami.
 2. Dla każdego Twojego tagu z co najmniej 5 zdjęciami aplikacja uczy na telefonie osobną, małą regułę.
 3. Tagi, które model zna, działają od razu. Twoje przykłady tylko je poprawiają.
+4. Postacie łatwo pomylić, więc przy nich AI musi być pewniejsze niż przy zwykłych tagach.
 
 | Twoja decyzja | Czego uczy |
 | --- | --- |

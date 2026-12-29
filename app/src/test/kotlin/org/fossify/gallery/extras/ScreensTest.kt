@@ -1027,6 +1027,85 @@ class ScreensTest {
     }
 
     @Test
+    fun charactersAreTiedToWhatTheAgentKnowsAndNeedMoreCertainty() {
+        (1..2).forEach { picture("DCIM/Ninja/n$it.png", it, 60, 60) }
+        val vocabulary = knownTags(app)
+        val ahri = vocabulary.first { it.name == "ahri (league of legends)" }
+        val sword = vocabulary.first { it.name == "sword" }
+        val eyes = object : Eyes {
+            override fun look(path: String) = Sight(FloatArray(768) { 0.1f }, FloatArray(vocabulary.size).also {
+                it[ahri.index] = if (path.endsWith("n1.png")) 0.8f else if (path.endsWith("n2.png")) 0.62f else 0f
+                it[sword.index] = if (path.endsWith("n2.png")) 0.62f else 0f
+            })
+
+            override fun close() = Unit
+        }
+        fun tags(at: Int) = Extras.tagsOf(app, listOf(path("Ninja/n$at.png"))).values.flatten().map { it.tag }.toSet()
+        background {
+            fillGalleryCache()
+            listOf("ahri", "sword").forEach { Extras.dao(app).acceptTag(it, false) }
+            val library = Library.read(app)
+            assertEquals("ahri (league of legends)", Characters.namedLike("ahri", library, emptyList()).first())
+            assertEquals("the best known first", "hatsune miku", Characters.namedLike("miku", library, emptyList()).first())
+            assertTrue("whole words only", Characters.namedLike("ahr", library, emptyList()).none { it.startsWith("ahri") })
+            assertTrue(Characters.namedLike("moj wymyslony", library, emptyList()).isEmpty())
+        }
+        val screen = open(TagManagerActivity::class.java)
+        settle(800)
+        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
+        fun rows() = (0 until list.childCount).map { list.getChildAt(it) }
+        fun names() = rows().map { it.findViewById<TextView>(R.id.tag_name).text.toString() }
+        rows()[names().indexOf("ahri")].findViewById<View>(R.id.tag_menu).performClick()
+        val popup = org.robolectric.shadows.ShadowPopupMenu.getLatestPopupMenu()
+        val item = (0 until popup.menu.size()).map { popup.menu.getItem(it) }.first { it.title.toString() == "Przenieś do postaci" }
+        shadowOf(popup).onMenuItemClickListener.onMenuItemClick(item)
+        settle(2000)
+        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+        val choices = dialog.findViewById<android.widget.RadioGroup>(org.fossify.commons.R.id.dialog_radio_group)!!
+        assertEquals("ahri (league of legends)", (choices.getChildAt(0) as TextView).text.toString())
+        assertEquals("Żadna z nich", (choices.getChildAt(choices.childCount - 1) as TextView).text.toString())
+        shootDialog(dialog, "character_which")
+        choices.getChildAt(0).performClick()
+        settle(2000)
+        background {
+            val dao = Extras.dao(app)
+            assertEquals(listOf("ahri (league of legends)"), dao.bannedTags())
+            assertTrue("ahri" in dao.mainTags() && "ahri" in Characters.of(app))
+            assertTrue("asked once", Characters.namedLike("ahri", Library.read(app), dao.recipes()).isEmpty())
+            Agent.work(app, null, Agent.Job.ANALYZE) { eyes }
+            assertEquals("no examples needed", setOf("ahri"), tags(1))
+            assertEquals("sure enough for a word, not for a character", setOf("sword"), tags(2))
+        }
+        // both kinds of guesses have their side on the tab of the agent
+        val again = open(TagManagerActivity::class.java)
+        settle(800)
+        again.findViewById<com.google.android.material.tabs.TabLayout>(R.id.tag_tabs).getTabAt(1)!!.select()
+        settle(500)
+        val found = again.findViewById<RecyclerView>(R.id.extras_list)
+        fun waiting() = (0 until found.childCount).map { found.getChildAt(it).findViewById<TextView>(R.id.tag_name).text.toString() }
+        fun sorts() = again.findViewById<ViewGroup>(R.id.tag_sorts).let { group -> (0 until group.childCount).map { group.getChildAt(it) as TextView } }
+        assertEquals(listOf("Zwykłe (1)", "Postacie (1)"), sorts().map { it.text.toString() })
+        assertEquals(listOf("sword"), waiting())
+        sorts()[1].performClick()
+        settle(500)
+        assertEquals(listOf("ahri"), waiting())
+        shoot(again, "tags_agent_characters")
+        // chosen photos get less certain ones too, the owner looks through them anyway
+        background {
+            Agent.work(app, listOf(path("Ninja/n2.png")), Agent.Job.TAGS) { eyes }
+            assertEquals(setOf("sword", "ahri"), tags(2))
+            // a long name the owner uses himself is not taken away
+            Extras.dao(app).acceptTag("miku", false)
+            Extras.changeTags(app, listOf(path("Ninja/n1.png")), setOf("hatsune miku"), emptySet())
+            Characters.tie(app, "miku", "hatsune miku")
+            assertTrue("hatsune miku" in tags(1) && "hatsune miku" !in Extras.dao(app).bannedTags())
+            assertTrue(Extras.dao(app).recipes().any { it.tag == "miku" && it.part == "hatsune miku" })
+        }
+        app.config.characterTags = emptySet()
+        app.config.notCharacterTags = emptySet()
+    }
+
+    @Test
     fun searchingAlsoFindsTagsMadeOfTheWord() {
         makeStoryAndTags()
         background {

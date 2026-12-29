@@ -48,6 +48,9 @@ class TagManagerActivity : ExtrasListActivity() {
     private var banned = emptySet<String>()
     private var meanings = emptyMap<String, String>()
     private var recipes = emptyList<RecipePart>()
+
+    // own tags that a banned word of the AI stands for
+    private var otherNames = emptySet<String>()
     private var libraryNames = emptySet<String>()
 
     private enum class Kind(val title: Int) { ALL(R.string.library_all), CHARACTERS(R.string.library_characters), BANNED(R.string.library_only_banned) }
@@ -150,16 +153,16 @@ class TagManagerActivity : ExtrasListActivity() {
         }
         binding.extrasHeader.addView(kinds)
         drawKinds()
-        sorts = ChipGroup(this).apply {
-            id = R.id.tag_sorts
-            setPadding(margin / 2, margin / 2, 0, 0)
-        }
-        binding.extrasHeader.addView(sorts)
         parts = ChipGroup(this).apply {
             id = R.id.tag_parts
             setPadding(margin / 2, margin / 2, 0, 0)
         }
         binding.extrasHeader.addView(parts)
+        sorts = ChipGroup(this).apply {
+            id = R.id.tag_sorts
+            setPadding(margin / 2, margin / 2, 0, 0)
+        }
+        binding.extrasHeader.addView(sorts)
         closedNote = MyTextView(this).apply {
             id = R.id.tag_closed_note
             setTextColor(getProperTextColor())
@@ -331,7 +334,7 @@ class TagManagerActivity : ExtrasListActivity() {
         tabs.getTabAt(0)?.text = getString(R.string.tags_official_count, official.size)
         tabs.getTabAt(1)?.text = getString(R.string.tags_of_agent_count, waiting.size + proposed.size)
         kinds.beVisibleIf(isLibrary)
-        sorts.beVisibleIf(!isLibrary && !isAgentTab)
+        sorts.beVisibleIf(!isLibrary)
         parts.beVisibleIf(isAgentTab)
         closedNote.beVisibleIf(isAcceptance && closed > 0)
         closedNote.text = getString(R.string.tags_closed, closed)
@@ -347,14 +350,12 @@ class TagManagerActivity : ExtrasListActivity() {
         val made = tagsMadeWith(recipes, typed)
         rows = if (typed.isEmpty()) here else here.filter { it.tag.contains(typed) || it.tag in made }
             .sortedBy { if (it.tag.startsWith(typed)) 0 else if (it.tag.contains(typed)) 1 else 2 }
-        if (!isAgentTab) {
-            val (characters, words) = rows.partition { it.isCharacter }
-            // a searched tag is shown also when it is only on the other side
-            val isOther = typed.isNotEmpty() && (if (isOnCharacters) characters else words).isEmpty() && rows.isNotEmpty()
-            val shown = isOnCharacters != isOther
-            rows = if (shown) characters else words
-            drawSorts(shown, words.size, characters.size)
-        }
+        val (characters, words) = rows.partition { it.isCharacter }
+        // a searched tag, or one to decide about, is shown also when it is only on the other side
+        val isOther = (typed.isNotEmpty() || isAgentTab) && (if (isOnCharacters) characters else words).isEmpty() && rows.isNotEmpty()
+        val shown = isOnCharacters != isOther
+        rows = if (shown) characters else words
+        drawSorts(shown, words.size, characters.size)
         tagsAdapter.notifyDataSetChanged()
         binding.extrasPlaceholder.setText(if (typed.isNotEmpty() && here.isNotEmpty()) R.string.tag_search_none else if (here.isNotEmpty()) R.string.tags_side_empty else if (isAcceptance) R.string.tags_to_accept_none else if (isAgentTab) R.string.tags_of_agent_none else R.string.tags_empty)
         binding.extrasPlaceholder.beVisibleIf(isLoaded && rows.isEmpty())
@@ -378,17 +379,20 @@ class TagManagerActivity : ExtrasListActivity() {
         recipes = dao.recipes()
         meanings = recipes.groupBy { it.tag }.mapValues { recipeText(it.value) }
         if (library.isEmpty()) library = Library.read(this)
-        val characters = Characters(library, recipes, dao.bannedTags().toSet(), config.characterTags, config.notCharacterTags)
+        val characters = Characters.of(this)
         (dao.tagCounts().map { it.tag } + liked + main).distinct().map { Row(it, counts[it] ?: 0, it in liked, it in main, meanings[it], undecided[it] ?: 0, it in characters) }
             .also { list ->
                 byTag = list.associateBy { it.tag }
                 banned = dao.bannedTags().toSet()
                 bannedKnown = if (banned.isEmpty()) emptySet() else Concepts(knownTags(this)).let { known -> banned.filterTo(HashSet()) { known.meaningOf(it) != null } }
                 libraryNames = library.mapTo(HashSet()) { it.tag }
+                otherNames = recipes.filter { it.kind == PART_NEEDED && it.tag in bannedKnown }.mapTo(HashSet()) { it.part }
             }
             .sortedWith(compareByDescending<Row> { it.isMain }.thenByDescending { it.isLiked }.thenByDescending { it.count }.thenBy { it.tag })
     }) {
         all = it
+        // the tag just looked for may be on the other side
+        if (!isLoaded && searched.isNotEmpty()) isOnCharacters = it.filter { row -> row.tag in searched && row.waiting > 0 }.let { found -> found.isNotEmpty() && found.all { row -> row.isCharacter } }
         isLoaded = true
         show()
     }
@@ -414,6 +418,7 @@ class TagManagerActivity : ExtrasListActivity() {
                         sortAs(row.tag, !row.isCharacter)
                         toast(getString(if (row.isCharacter) R.string.tag_now_word else R.string.tag_now_character, row.tag))
                         reload()
+                        if (!row.isCharacter) offerCharacters(row.tag)
                     }
                     7 -> Agent.startFor(this@TagManagerActivity, listOf(row.tag), Agent.Job.EXPAND) { toast(R.string.agent_expand_started) }
                     5 -> RecipeDialog(this@TagManagerActivity, row.tag) { reload() }
@@ -434,6 +439,19 @@ class TagManagerActivity : ExtrasListActivity() {
         load({ Extras.dao(this).renameTag(row.tag, name) }) {
             if (isNew && (row.tag in config.characterTags || row.tag in config.notCharacterTags)) sortAs(name, row.isCharacter)
             reload()
+        }
+    }
+
+    /** The AI may know this character by a longer name, then it needs no examples. */
+    private fun offerCharacters(tag: String) = load({ Characters.namedLike(tag, Library.read(this), Extras.dao(this).recipes()) }) { names ->
+        if (names.isEmpty()) return@load
+        val items = names.mapIndexed { i, name -> RadioItem(i, name) } + RadioItem(names.size, getString(R.string.character_none))
+        RadioGroupDialog(this, ArrayList(items), -1, R.string.character_which) {
+            val name = names.getOrNull(it as Int) ?: return@RadioGroupDialog
+            load({ Characters.tie(this, tag, name) }) {
+                toast(getString(R.string.character_tied, tag, name), android.widget.Toast.LENGTH_LONG)
+                reload()
+            }
         }
     }
 
@@ -492,7 +510,7 @@ class TagManagerActivity : ExtrasListActivity() {
             tagRecipe.text = when {
                 row.recipe != null -> "= ${row.recipe}"
                 !row.isMain || row.tag in FILE_TAGS -> ""
-                else -> getString(if (row.tag in libraryNames) R.string.tag_linked else R.string.tag_not_linked)
+                else -> getString(if (row.tag in libraryNames || row.tag in otherNames) R.string.tag_linked else R.string.tag_not_linked)
             }
             tagRecipe.beVisibleIf(tagRecipe.text.isNotEmpty())
             tagRecipe.setTextColor(color.adjustAlpha(0.7f))
