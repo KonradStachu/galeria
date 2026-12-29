@@ -348,6 +348,8 @@ object Extras {
             .put("version", 2)
             .put("likedTags", JSONArray(dao.likedTags()))
             .put("mainTags", JSONArray(dao.mainTags()))
+            .put("characterTags", JSONArray(context.config.characterTags))
+            .put("notCharacterTags", JSONArray(context.config.notCharacterTags))
             .put("rejected", JSONArray().apply { dao.rejected().forEach { put(JSONArray().put(it.ckey).put(it.tag)) } })
             .put("reviewed", JSONArray().apply { dao.reviewed().forEach { put(JSONArray().put(it.ckey).put(it.ts)) } })
             .put("recipes", JSONArray().apply { dao.recipes().forEach { put(JSONArray().put(it.tag).put(it.part).put(it.kind).put(it.grp)) } })
@@ -397,6 +399,9 @@ object Extras {
         val types = json.optJSONArray("folderTypes")?.arrays().orEmpty().map { FolderType(it.getString(0), it.getInt(1)) }
         val orders = json.optJSONArray("photoOrder")?.arrays().orEmpty().map { PhotoOrder(it.getString(0), it.getString(1), it.getInt(2)) }
 
+        val characters = json.optJSONArray("characterTags")?.let { list -> (0 until list.length()).map(list::getString) }.orEmpty()
+        val notCharacters = json.optJSONArray("notCharacterTags")?.let { list -> (0 until list.length()).map(list::getString) }.orEmpty()
+
         // everything parsed, only now write
         val dao = dao(context)
         val db = ExtrasDatabase.get(context)
@@ -417,6 +422,8 @@ object Extras {
             dao.putViews(views.filter { (seen[it.ckey]?.lastTs ?: 0) < it.lastTs })
             stories.forEach { (story, keys) -> dao.saveStory(story, keys) }
         }
+        context.config.characterTags = context.config.characterTags - notCharacters.toSet() + characters
+        context.config.notCharacterTags = context.config.notCharacterTags - characters.toSet() + notCharacters
         Folders.forget()
         return ImportResult(stories.size, tags.size, reactions.size)
     }

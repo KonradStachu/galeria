@@ -267,6 +267,13 @@
     <string name="tags_library">Library</string>
     <string name="library_all">All</string>
     <string name="library_characters">Characters</string>
+    <string name="tags_words">Words (%d)</string>
+    <string name="tags_characters">Characters (%d)</string>
+    <string name="tags_side_empty">No tags here yet</string>
+    <string name="tag_to_characters">Move to characters</string>
+    <string name="tag_to_words">Move to words</string>
+    <string name="tag_now_character">\"%s\" is now a character</string>
+    <string name="tag_now_word">\"%s\" is now a word</string>
     <string name="tags_made_with">Made of it</string>
     <string name="library_only_banned">Banned</string>
     <string name="library_banned_own">This is your own word. The AI does not know it, so it cannot be another name of a tag. The cross makes it official again.</string>

@@ -39,7 +39,7 @@ import org.fossify.gallery.databinding.ItemTagBinding
 
 /** Every tag with its number of photos, own ones before those of the agent. A liked tag comes first when shuffling and shows up more often in the feed. */
 class TagManagerActivity : ExtrasListActivity() {
-    private class Row(val tag: String, val count: Int, val isLiked: Boolean, val isMain: Boolean, val recipe: String?, val waiting: Int)
+    private class Row(val tag: String, val count: Int, val isLiked: Boolean, val isMain: Boolean, val recipe: String?, val waiting: Int, val isCharacter: Boolean)
 
     private var all = emptyList<Row>()
     private var library = emptyList<LibraryTag>()
@@ -53,6 +53,10 @@ class TagManagerActivity : ExtrasListActivity() {
     private enum class Kind(val title: Int) { ALL(R.string.library_all), CHARACTERS(R.string.library_characters), BANNED(R.string.library_only_banned) }
 
     private var kind = Kind.ALL
+
+    // own tags: characters apart from all the others
+    private var isOnCharacters = false
+    private lateinit var sorts: ChipGroup
 
     // those the agent knows without the owner, only they can be another name of an own tag
     private var bannedKnown = emptySet<String>()
@@ -146,6 +150,11 @@ class TagManagerActivity : ExtrasListActivity() {
         }
         binding.extrasHeader.addView(kinds)
         drawKinds()
+        sorts = ChipGroup(this).apply {
+            id = R.id.tag_sorts
+            setPadding(margin / 2, margin / 2, 0, 0)
+        }
+        binding.extrasHeader.addView(sorts)
         parts = ChipGroup(this).apply {
             id = R.id.tag_parts
             setPadding(margin / 2, margin / 2, 0, 0)
@@ -158,6 +167,19 @@ class TagManagerActivity : ExtrasListActivity() {
             setPadding(margin, 0, margin, margin / 2)
         }
         binding.extrasHeader.addView(closedNote)
+    }
+
+    private fun drawSorts(shown: Boolean, words: Int, characters: Int) {
+        sorts.removeAllViews()
+        listOf(false to getString(R.string.tags_words, words), true to getString(R.string.tags_characters, characters)).forEach { (one, name) ->
+            sorts.addView(makeChip(name, if (one == shown) ChipLook.ON else ChipLook.OFF).apply {
+                setOnClickListener {
+                    isOnCharacters = one
+                    show()
+                    binding.extrasList.scrollToPosition(0)
+                }
+            })
+        }
     }
 
     /** Own tags the agent has put on photos, and words of its own that it proposes. */
@@ -309,6 +331,7 @@ class TagManagerActivity : ExtrasListActivity() {
         tabs.getTabAt(0)?.text = getString(R.string.tags_official_count, official.size)
         tabs.getTabAt(1)?.text = getString(R.string.tags_of_agent_count, waiting.size + proposed.size)
         kinds.beVisibleIf(isLibrary)
+        sorts.beVisibleIf(!isLibrary && !isAgentTab)
         parts.beVisibleIf(isAgentTab)
         closedNote.beVisibleIf(isAcceptance && closed > 0)
         closedNote.text = getString(R.string.tags_closed, closed)
@@ -324,8 +347,16 @@ class TagManagerActivity : ExtrasListActivity() {
         val made = tagsMadeWith(recipes, typed)
         rows = if (typed.isEmpty()) here else here.filter { it.tag.contains(typed) || it.tag in made }
             .sortedBy { if (it.tag.startsWith(typed)) 0 else if (it.tag.contains(typed)) 1 else 2 }
+        if (!isAgentTab) {
+            val (characters, words) = rows.partition { it.isCharacter }
+            // a searched tag is shown also when it is only on the other side
+            val isOther = typed.isNotEmpty() && (if (isOnCharacters) characters else words).isEmpty() && rows.isNotEmpty()
+            val shown = isOnCharacters != isOther
+            rows = if (shown) characters else words
+            drawSorts(shown, words.size, characters.size)
+        }
         tagsAdapter.notifyDataSetChanged()
-        binding.extrasPlaceholder.setText(if (here.isNotEmpty()) R.string.tag_search_none else if (isAcceptance) R.string.tags_to_accept_none else if (isAgentTab) R.string.tags_of_agent_none else R.string.tags_empty)
+        binding.extrasPlaceholder.setText(if (typed.isNotEmpty() && here.isNotEmpty()) R.string.tag_search_none else if (here.isNotEmpty()) R.string.tags_side_empty else if (isAcceptance) R.string.tags_to_accept_none else if (isAgentTab) R.string.tags_of_agent_none else R.string.tags_empty)
         binding.extrasPlaceholder.beVisibleIf(isLoaded && rows.isEmpty())
     }
 
@@ -346,12 +377,13 @@ class TagManagerActivity : ExtrasListActivity() {
         val undecided = given.filter { it.source == TAG_FROM_AGENT }.groupingBy { it.tag }.eachCount()
         recipes = dao.recipes()
         meanings = recipes.groupBy { it.tag }.mapValues { recipeText(it.value) }
-        (dao.tagCounts().map { it.tag } + liked + main).distinct().map { Row(it, counts[it] ?: 0, it in liked, it in main, meanings[it], undecided[it] ?: 0) }
+        if (library.isEmpty()) library = Library.read(this)
+        val characters = Characters(library, recipes, dao.bannedTags().toSet(), config.characterTags, config.notCharacterTags)
+        (dao.tagCounts().map { it.tag } + liked + main).distinct().map { Row(it, counts[it] ?: 0, it in liked, it in main, meanings[it], undecided[it] ?: 0, it in characters) }
             .also { list ->
                 byTag = list.associateBy { it.tag }
                 banned = dao.bannedTags().toSet()
                 bannedKnown = if (banned.isEmpty()) emptySet() else Concepts(knownTags(this)).let { known -> banned.filterTo(HashSet()) { known.meaningOf(it) != null } }
-                if (library.isEmpty()) library = Library.read(this)
                 libraryNames = library.mapTo(HashSet()) { it.tag }
             }
             .sortedWith(compareByDescending<Row> { it.isMain }.thenByDescending { it.isLiked }.thenByDescending { it.count }.thenBy { it.tag })
@@ -372,11 +404,17 @@ class TagManagerActivity : ExtrasListActivity() {
             menu.add(0, 1, 1, org.fossify.commons.R.string.rename)
             menu.add(0, 5, 1, R.string.recipe_option)
             if (config.wasGalleryAnalyzed && row.tag !in FILE_TAGS) menu.add(0, 7, 1, R.string.agent_expand)
+            if (row.tag !in FILE_TAGS) menu.add(0, 8, 1, if (row.isCharacter) R.string.tag_to_words else R.string.tag_to_characters)
             menu.add(0, 4, 3, R.string.tag_history)
             menu.add(0, 2, 2, org.fossify.commons.R.string.delete)
             setOnMenuItemClickListener {
                 when (it.itemId) {
                     1 -> rename(row)
+                    8 -> {
+                        sortAs(row.tag, !row.isCharacter)
+                        toast(getString(if (row.isCharacter) R.string.tag_now_word else R.string.tag_now_character, row.tag))
+                        reload()
+                    }
                     7 -> Agent.startFor(this@TagManagerActivity, listOf(row.tag), Agent.Job.EXPAND) { toast(R.string.agent_expand_started) }
                     5 -> RecipeDialog(this@TagManagerActivity, row.tag) { reload() }
                     4 -> TagHistoryActivity.start(this@TagManagerActivity, row.tag)
@@ -391,7 +429,17 @@ class TagManagerActivity : ExtrasListActivity() {
     }
 
     private fun rename(row: Row) = askName(org.fossify.commons.R.string.rename, row.tag) { name ->
-        load({ Extras.dao(this).renameTag(row.tag, name) }) { reload() }
+        // merged with another tag it goes where that one is
+        val isNew = all.none { it.tag == name }
+        load({ Extras.dao(this).renameTag(row.tag, name) }) {
+            if (isNew && (row.tag in config.characterTags || row.tag in config.notCharacterTags)) sortAs(name, row.isCharacter)
+            reload()
+        }
+    }
+
+    private fun sortAs(tag: String, isCharacter: Boolean) {
+        config.characterTags = if (isCharacter) config.characterTags + tag else config.characterTags - tag
+        config.notCharacterTags = if (isCharacter) config.notCharacterTags - tag else config.notCharacterTags + tag
     }
 
     private fun addTag() = NewTagDialog(this) { reload() }

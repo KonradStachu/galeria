@@ -267,6 +267,13 @@
     <string name="tags_library">Biblioteka</string>
     <string name="library_all">Wszystkie</string>
     <string name="library_characters">Postacie</string>
+    <string name="tags_words">Zwykłe (%d)</string>
+    <string name="tags_characters">Postacie (%d)</string>
+    <string name="tags_side_empty">Tu nie ma jeszcze żadnego tagu</string>
+    <string name="tag_to_characters">Przenieś do postaci</string>
+    <string name="tag_to_words">Przenieś do zwykłych</string>
+    <string name="tag_now_character">„%s” jest teraz w postaciach</string>
+    <string name="tag_now_word">„%s” jest teraz w zwykłych</string>
     <string name="tags_made_with">Mają to w składzie</string>
     <string name="library_only_banned">Zbanowane</string>
     <string name="library_banned_own">To Twoje słowo, AI go nie zna, więc nie zamieni go na inny tag. Krzyżyk przywraca je do oficjalnych.</string>

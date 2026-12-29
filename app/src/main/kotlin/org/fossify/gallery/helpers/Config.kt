@@ -600,6 +600,15 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getBoolean("dark_look_applied", false)
         set(wasDarkLookApplied) = prefs.edit().putBoolean("dark_look_applied", wasDarkLookApplied).apply()
 
+    // own tags the owner has moved between words and characters by hand
+    var characterTags: Set<String>
+        get() = prefs.getStringSet("character_tags", emptySet())!!.toSet()
+        set(characterTags) = prefs.edit().putStringSet("character_tags", characterTags).apply()
+
+    var notCharacterTags: Set<String>
+        get() = prefs.getStringSet("not_character_tags", emptySet())!!.toSet()
+        set(notCharacterTags) = prefs.edit().putStringSet("not_character_tags", notCharacterTags).apply()
+
     var wasGalleryAnalyzed: Boolean
         get() = prefs.getBoolean("gallery_analyzed", false)
         set(wasGalleryAnalyzed) = prefs.edit().putBoolean("gallery_analyzed", wasGalleryAnalyzed).apply()

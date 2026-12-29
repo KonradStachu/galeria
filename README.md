@@ -94,7 +94,7 @@ Tagi należą do **zawartości pliku**, a nie do jego nazwy czy miejsca. Po prze
 
 **Zarządzanie**
 
-- **Oficjalne:** Twoje tagi. Można zmienić nazwę (zmiana na istniejący tag łączy oba), usunąć tag, zobaczyć jego historię i ustawić składniki.
+- **Oficjalne:** Twoje tagi, osobno *Zwykłe* i *Postacie*. Postacie, które AI zna, trafiają tam same, inne przeniesiesz w menu tagu. Można zmienić nazwę (zmiana na istniejący tag łączy oba), usunąć tag, zobaczyć jego historię i ustawić składniki.
 - **AI:** *Akceptacja* to Twoje tagi dodane przez AI, a *Propozycje* to jego nowe słowa. Zdjęcia są ułożone od najpewniejszych.
 - **Biblioteka:** słowa, które AI zna od początku. W części *Zbanowane* są wszystkie zbanowane tagi.
 - **Historia tagów:** każdą decyzję można później zmienić albo cofnąć.

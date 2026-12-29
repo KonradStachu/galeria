@@ -829,7 +829,17 @@ class ScreensTest {
         // back to the usual rows
         screen.findViewById<com.google.android.material.tabs.TabLayout>(R.id.tag_tabs).getTabAt(0)!!.select()
         settle(500)
-        assertEquals(setOf("katana", "moj tag", "fern (sousou no frieren)"), names().toSet())
+        assertEquals(setOf("katana", "moj tag"), names().toSet())
+        fun sorts() = screen.findViewById<ViewGroup>(R.id.tag_sorts).let { group -> (0 until group.childCount).map { group.getChildAt(it) as TextView } }
+        assertEquals(listOf("Zwykłe (2)", "Postacie (1)"), sorts().map { it.text.toString() })
+        shoot(screen, "tags_words")
+        search("fern")
+        assertEquals("found on the other side too", listOf("fern (sousou no frieren)"), names())
+        search("")
+        assertEquals("and back", 2, names().size)
+        sorts()[1].performClick()
+        settle(500)
+        assertEquals(listOf("fern (sousou no frieren)"), names())
         assertTrue(rows().all { it.findViewById<View>(R.id.tag_like).isEnabled && it.findViewById<View>(R.id.tag_menu).isShown })
     }
 
@@ -953,6 +963,25 @@ class ScreensTest {
             dao.renameTag("nowy", "inny")
             assertTrue("inny" in dao.mainTags() && "inny" !in dao.bannedTags() && dao.recipes().none { it.tag == "inny" })
         }
+    }
+
+    @Test
+    fun charactersAreKnownByTheirNamesPartsAndTheOwner() {
+        val library = listOf(LibraryTag("ahri (lol)", 9, true), LibraryTag("miku", 9, true), LibraryTag("hat", 9, false), LibraryTag("sword", 9, false))
+        val recipes = listOf(
+            RecipePart("ahri (lol)", "ahri", PART_NEEDED), RecipePart("moja miku", "miku", PART_NEEDED), RecipePart("moja miku", "hat", PART_NEEDED),
+            RecipePart("inna", "miku", PART_BANNED), RecipePart("inna", "sword", PART_NEEDED)
+        )
+        fun found(banned: Set<String>, chosen: Set<String> = emptySet(), refused: Set<String> = emptySet()) =
+            Characters(library, recipes, banned, chosen, refused).let { all -> listOf("ahri", "miku", "moja miku", "inna", "hat", "sword").filter { it in all } }
+        assertEquals(listOf("ahri", "miku", "moja miku"), found(setOf("ahri (lol)")))
+        assertEquals("the owner decides", listOf("miku", "inna"), found(emptySet(), setOf("inna"), setOf("moja miku")))
+        app.config.characterTags = setOf("inna")
+        val file = background { Extras.exportJson(app) }
+        app.config.characterTags = emptySet()
+        background { Extras.importJson(app, file) }
+        assertEquals(setOf("inna"), app.config.characterTags)
+        app.config.characterTags = emptySet()
     }
 
     @Test
