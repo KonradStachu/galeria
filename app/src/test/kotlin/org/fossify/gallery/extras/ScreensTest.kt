@@ -985,6 +985,48 @@ class ScreensTest {
     }
 
     @Test
+    fun aTagIsMovedToCharactersAndBackFromItsMenu() {
+        background { listOf("moj", "drugi").forEach { Extras.dao(app).acceptTag(it, false) } }
+        val screen = open(TagManagerActivity::class.java)
+        settle(800)
+        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
+        fun rows() = (0 until list.childCount).map { list.getChildAt(it) }
+        fun names() = rows().map { it.findViewById<TextView>(R.id.tag_name).text.toString() }
+        fun sorts() = screen.findViewById<ViewGroup>(R.id.tag_sorts).let { group -> (0 until group.childCount).map { group.getChildAt(it) as TextView } }
+        fun titles() = sorts().map { it.text.toString() }
+        fun press(tag: String, title: String) {
+            rows()[names().indexOf(tag)].findViewById<View>(R.id.tag_menu).performClick()
+            val popup = org.robolectric.shadows.ShadowPopupMenu.getLatestPopupMenu()
+            val items = (0 until popup.menu.size()).map { popup.menu.getItem(it) }
+            val item = items.firstOrNull { it.title.toString() == title } ?: throw AssertionError("$title not in ${items.map { it.title }}")
+            shadowOf(popup).onMenuItemClickListener.onMenuItemClick(item)
+            settle(1000)
+        }
+        assertEquals(listOf("Zwykłe (2)", "Postacie (0)"), titles())
+        press("moj", "Przenieś do postaci")
+        assertEquals(listOf("Zwykłe (1)", "Postacie (1)"), titles())
+        assertEquals(listOf("drugi"), names())
+        sorts()[1].performClick()
+        settle(500)
+        assertEquals(listOf("moj"), names())
+        shoot(screen, "tags_characters")
+        // under a new name it stays a character
+        press("moj", screen.getString(org.fossify.commons.R.string.rename))
+        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+        dialog.findViewById<TextView>(R.id.tag_new_name)!!.text = "bohater"
+        dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+        settle(1500)
+        assertEquals(listOf("bohater"), names())
+        press("bohater", "Przenieś do zwykłych")
+        assertEquals(listOf("Zwykłe (2)", "Postacie (0)"), titles())
+        assertTrue(names().isEmpty())
+        assertEquals("Tu nie ma jeszcze żadnego tagu", screen.findViewById<TextView>(R.id.extras_placeholder).text.toString())
+        shoot(screen, "tags_characters_none")
+        app.config.characterTags = emptySet()
+        app.config.notCharacterTags = emptySet()
+    }
+
+    @Test
     fun searchingAlsoFindsTagsMadeOfTheWord() {
         makeStoryAndTags()
         background {

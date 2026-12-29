@@ -40,6 +40,16 @@ jobs:
           sed -i "s/^VERSION_NAME=.*/VERSION_NAME=1.0.${GITHUB_RUN_NUMBER}/" gradle.properties
       - name: Test and build
         run: ./gradlew testFossDebugUnitTest assembleFossRelease
+      - name: Keep pictures of the screens
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screens
+          path: |
+            /tmp/shots
+            app/build/tmp/**/shots
+          if-no-files-found: warn
+          retention-days: 14
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
