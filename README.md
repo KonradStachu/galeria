@@ -1,36 +1,199 @@
 # Galeryon
 
-Prywatna galeria na Androida, oparta na [Fossify Gallery](https://github.com/FossifyOrg/Gallery) 1.14.3.
+Prywatna galeria na Androida z historiami, komiksami, tagami i AI, które działa w całości na telefonie.
+Oparta na [Fossify Gallery](https://github.com/FossifyOrg/Gallery) 1.14.3.
 
-## Co jest dodane
+- **Nic nie wychodzi z telefonu.** Aplikacja nie ma uprawnienia do internetu, a model AI jest w środku.
+- **AI podpowiada, Ty decydujesz.** Rusza tylko wtedy, gdy je uruchomisz. Samo nie przenosi i nie usuwa zdjęć, a jego tagi czekają na Twoją akceptację.
+- **Uczy się na Twoich decyzjach.** Każdy przyjęty i każdy zdjęty tag to lekcja.
 
-- **Prawdziwe drzewo folderów**: podfoldery są w swoim folderze, a jedyny folder otwiera się sam.
-- **Trwała kolejność folderów**, osobna dla każdego poziomu.
-- **Historie**: kilka zdjęć pokazywanych zawsze po kolei.
-- **Losuj zdjęcia** w folderze, bez powtórek i razem z historiami.
-- **Tagi** i filtrowanie po nich we wszystkich folderach.
-- **Dla Ciebie**: przewijany zestaw zdjęć, który uczy się z serduszek.
-- **Usuwanie duplikatów**: tylko pliki identyczne co do bajtu, zawsze zostaje jedna sztuka.
-- **Kopia historii, tagów i serduszek** do pliku, na drugi telefon.
+<p>
+  <img src="graphics/readme/agent.png" width="250" alt="Lista zadań agenta AI">
+  <img src="graphics/readme/przejrzyj-tagi.png" width="250" alt="Przeglądanie tagów od AI">
+  <img src="graphics/readme/sklad-tagu.png" width="250" alt="Z czego składa się tag">
+</p>
+<p>
+  <img src="graphics/readme/historie.png" width="250" alt="Historie zaproponowane przez AI">
+  <img src="graphics/readme/duplikaty.png" width="250" alt="Zdjęcia, które wyglądają tak samo">
+  <img src="graphics/readme/dopasuj-foldery.png" width="250" alt="Dopasowanie zdjęć do folderów">
+</p>
 
-Nowy kod jest w `app/src/main/kotlin/org/fossify/gallery/extras`, a testy w `app/src/test`.
+*Obrazy na zrzutach to pliki testowe.*
+
+## Spis treści
+
+[Instalacja](#instalacja) · [Pierwsze kroki](#pierwsze-kroki) · [Foldery](#foldery) · [Historie](#historie) · [Komiksy](#komiksy) · [Dla Ciebie](#dla-ciebie) · [Tagi](#tagi) · [Składniki tagów](#składniki-tagów) · [Agent AI](#agent-ai) · [Jak uczy się AI](#jak-uczy-się-ai) · [Duplikaty](#duplikaty) · [Kopia danych](#kopia-danych) · [Dla programistów](#dla-programistów)
 
 ## Instalacja
 
-Pobierz plik `.apk` z zakładki [Releases](../../releases/latest).
+1. Pobierz `galeryon.apk` z [najnowszego wydania](../../releases/latest).
+2. Otwórz plik na telefonie i pozwól na instalację z tego źródła.
+3. Kolejne wersje instaluj na starą. Tagi, historie i ustawienia zostają.
 
-## Budowanie
+Potrzebny jest Android 8.0 lub nowszy. AI wymaga procesora 64-bitowego.
 
-Każda zmiana w gałęzi `main` buduje nowe wydanie. Potrzebne są dwa sekrety repozytorium
-(Settings > Secrets and variables > Actions): `KEYSTORE_BASE64` i `KEYSTORE_PASSWORD`.
+## Pierwsze kroki
+
+1. Ustaw foldery i ich typy (zdjęcia albo komiksy).
+2. Otaguj trochę zdjęć po swojemu. Od 5 zdjęć z danym tagiem AI zaczyna się go uczyć.
+3. Otwórz zakładkę AI i naciśnij **Analizuj**. Pierwszy raz może potrwać kilka godzin, ale można to zatrzymać i dokończyć później.
+4. Wyniki czekają pod dzwonkiem.
+
+Na dole ekranu są cztery zakładki: foldery, **Dla Ciebie**, **Tagi** i **Agent AI**.
+
+## Foldery
+
+- **Prawdziwe drzewo:** podfoldery leżą w swoim folderze.
+- **Własna kolejność**, osobna na każdym poziomie, oraz własna okładka folderu.
+- **Losuj zdjęcia** pokazuje cały folder w losowej kolejności, bez powtórek. Historie są w całości i po kolei.
+- **Tagi folderu** mówią AI, co powinno w nim być (zielone), a czego nie może być (czerwone).
+
+| Typ folderu | Do czego służy |
+| --- | --- |
+| Zbiór Zdjęć | zwykłe zdjęcia |
+| Folder Zdjęć | folder, w którym są zbiory zdjęć |
+| Komiks | strony jednego komiksu |
+| Folder Komiksów | folder, w którym są komiksy |
+
+Typ można zostawić na „Automatycznie”.
+
+## Historie
+
+Historia to kilka zdjęć, które zawsze idą razem i po kolei.
+
+- Zaznacz zdjęcia w wybranej kolejności i użyj **Połącz w historię**.
+- Kolejność zmienisz, przytrzymując i przeciągając zdjęcie, albo ułożysz ją według nazw plików.
+- Historia ma jedno serduszko i wspólne miejsce w „Dla Ciebie”, w „Tagach” i w folderze.
+- AI potrafi samo zaproponować historie (zobacz [Agent AI](#agent-ai)).
+
+## Komiksy
+
+- Strony przewija się w górę i w dół, można też włączyć automatyczne przewijanie co 10 sekund.
+- Filmy, GIF-y i ruchome WebP między stronami są odtwarzane.
+- **Kolejność stron:** automatyczna, po nazwach albo po dacie. Automatyczna radzi sobie też z wymieszanymi rozdziałami.
+- **Przenieś do komiksów** robi komiks z zaznaczonych zdjęć: przenosi je do nowego folderu i numeruje.
+- Komiks ma tagi jako całość. Przytrzymaj go i stuknij ikonkę tagu, także dla kilku komiksów naraz.
+
+## Dla Ciebie
+
+Przewijany zestaw zdjęć z całej galerii. Uczy się z serduszek, z „Mniej takich” i z tego, co oglądasz. Zapamiętywanie oglądanych zdjęć można wyłączyć, a historię wyczyścić.
+
+## Tagi
+
+Tagi należą do **zawartości pliku**, a nie do jego nazwy czy miejsca. Po przeniesieniu lub zmianie nazwy zdjęcia zostają, a kopie tego samego pliku mają je wspólne.
+
+**Kolory**
+
+| Wygląd | Znaczenie |
+| --- | --- |
+| pełny | Twój tag |
+| pomarańczowy | Twój tag dodany przez AI, czeka na decyzję |
+| sama obwódka | nowe słowo od AI, po przyjęciu dołącza do Twoich tagów |
+
+**Przeglądanie.** W zakładce „Tagi” stuknięcie tagu pokazuje tylko takie zdjęcia, drugie je ukrywa, a trzecie odznacza tag. Wynik jest od razu wylosowany, a ▶ włącza pokaz co 5 sekund.
+
+**Zarządzanie**
+
+- **Oficjalne:** Twoje tagi. Można zmienić nazwę (zmiana na istniejący tag łączy oba), usunąć tag, zobaczyć jego historię i ustawić składniki.
+- **AI:** *Akceptacja* to Twoje tagi dodane przez AI, a *Propozycje* to jego nowe słowa. Zdjęcia są ułożone od najpewniejszych.
+- **Biblioteka:** słowa, które AI zna od początku.
+- **Historia tagów:** każdą decyzję można później zmienić albo cofnąć.
+
+**Szybkie tagowanie.** „Nadaj tagi zdjęciom” prowadzi przez folder zdjęcie po zdjęciu i pamięta, gdzie skończyłeś.
+
+**Zbanowane tagi.** AI nie nada już takiego tagu, ale nadal może go używać do rozpoznawania innych. Jeśli słowo znaczy to samo co Twój tag, wybierz przy banowaniu **To samo co mój tag…**. Gdy AI je zobaczy, da Twój tag.
+
+## Składniki tagów
+
+Tag można złożyć z innych: menu tagu → **Z czego się składa**.
+
+| Zapis | Znaczenie |
+| --- | --- |
+| `armor` | musi być |
+| `sword/bow` | wystarczy jeden z nich |
+| `-knight` | nie może być |
+
+Skład działa w obie strony:
+
+1. **Rozpoznawanie.** Gdy AI widzi wszystkie składniki, uznaje, że tag pasuje. Liczy się najsłabszy z nich.
+2. **Dodawanie.** Zdjęcie z tym tagiem dostaje też jego składniki. Z grupy „wystarczy jeden” tylko ten, który tam jest. Tagi z minusem nigdy nie są dodawane.
+
+Przykłady:
+
+| Tag | Skład | Co się stanie |
+| --- | --- | --- |
+| `swordswoman` | `female` + `sword` | Dobrze: potrzebne są oba, a zdjęcie dostanie wszystkie trzy tagi. |
+| `ronin` | `samurai` + `-knight` | Dobrze: samuraj, ale nie tam, gdzie AI widzi rycerza. |
+| `portret` | `female` | Źle: jedyny składnik jest ogólny, więc tag trafi na każde zdjęcie z kobietą. |
+
+> **Ogólny tag, taki jak `female`, nie może być jedynym składnikiem.** Obok czegoś charakterystycznego pomaga, bo zawęża wynik.
+
+Rodzaj może też pociągać za sobą całość: `elf` może mieć w składzie `fantasy`, nawet jeśli `fantasy` to `elf/goblin/centaur`.
+
+## Agent AI
+
+Pracuje w tle, można wyjść z ekranu. Wynik czeka pod dzwonkiem.
+
+| Zadanie | Co robi |
+| --- | --- |
+| **Analizuj** | Ogląda całą galerię albo wybrany folder, uczy się Twoich tagów i dodaje propozycje. |
+| **Przypisz tagi** | Taguje wybrane zdjęcia lub foldery. Proponuje więcej, także mniej pewne tagi, bo łatwiej coś odrzucić niż wpisać. |
+| **Rozszerz tag** | Szuka w całej galerii zdjęć pasujących do wybranych tagów. |
+| **Przypisz folder** | Podpowiada, gdzie przenieść zdjęcia. |
+| **Sprawdź tagi** | Wskazuje tagi, które nie pasują albo których brakuje. |
+| **Sprawdź folder** | Wskazuje zdjęcia, które chyba leżą w złym miejscu. |
+| **Składniki tagów** | Na podstawie Twoich zdjęć układa, z czego składają się tagi. |
+| **Tworzenie historii** | Łączy zdjęcia ze wspólną fabułą i przy okazji pokazuje duplikaty. |
+
+**Przeglądanie wyników.** Stuknij tagi, które nie pasują, a resztę przyjmij przyciskiem **✓ Reszta pasuje**. Zdjęcie jest gotowe dopiero wtedy, gdy żaden tag nie czeka na decyzję. Wszystko zapisuje się od razu, więc można przerwać i wrócić.
+
+Z filmu AI ogląda kilka klatek, a z komiksu kilka stron. Po powiększeniu widać, które.
+
+## Jak uczy się AI
+
+1. Gotowy model rozpoznaje na zdjęciu tysiące rzeczy i opisuje je liczbami.
+2. Dla każdego Twojego tagu z co najmniej 5 zdjęciami aplikacja uczy na telefonie osobną, małą regułę.
+3. Tagi, które model zna, działają od razu. Twoje przykłady tylko je poprawiają.
+
+| Twoja decyzja | Czego uczy |
+| --- | --- |
+| zdjęcie tagu | najmocniejsza lekcja, a tag nie wróci na to zdjęcie |
+| przyjęcie lub dodanie tagu | przykład, jak ten tag wygląda |
+| zatwierdzenie zdjęcia | tagów, których na nim nie ma, naprawdę tam nie ma |
+| brak decyzji | niczego |
+
+Poprawki zapisują się od razu, a AI korzysta z nich przy następnym uruchomieniu. AI się myli, zwłaszcza przy tagach z małą liczbą przykładów.
+
+Kilka etykiet modelu, które dotyczą seksualizowania dzieci, jest zablokowanych na stałe: AI ich nie nadaje, nie proponuje i się ich nie uczy.
+
+## Duplikaty
+
+- **Usuń duplikaty** pokazuje tylko pliki identyczne co do bajtu.
+- **Wyglądają tak samo** pokazuje ten sam obraz w innym rozmiarze lub jakości. Pojawia się przy tworzeniu historii. Najlepsza kopia zostaje i dostaje tagi oraz serduszko pozostałych.
+
+Zawsze zostaje co najmniej jedna sztuka, a przed usunięciem jest pytanie o potwierdzenie.
+
+## Kopia danych
+
+**Kopia historii, tagów i serduszek** zapisuje dane do pliku, który można wczytać na drugim telefonie. Są w niej też składniki tagów, bany, typy folderów i kolejność stron.
+
+Nie ma w niej zdjęć, trzeba je skopiować osobno. Na drugim telefonie uruchom potem **Analizuj**, żeby AI obejrzało je od nowa.
+
+## Dla programistów
+
+Nowy kod jest w `app/src/main/kotlin/org/fossify/gallery/extras`, a testy w `app/src/test`.
+
+```
+./gradlew testFossDebugUnitTest assembleFossDebug
+```
+
+Każda zmiana w gałęzi `main` uruchamia testy i buduje nowe wydanie, chyba że opis commita zawiera `[skip ci]`.
+Potrzebne są dwa sekrety repozytorium (Settings → Secrets and variables → Actions): `KEYSTORE_BASE64` i `KEYSTORE_PASSWORD`.
 Klucza nie wolno zgubić ani zmienić, bo Android nie zainstaluje nowej wersji na starą.
 
-## Licencja
+## Licencja i autorzy
 
-GPL-3.0, tak jak oryginał. Autorami oryginalnej aplikacji są twórcy Fossify i Simple Mobile Tools.
+GPL-3.0, tak jak oryginał. Autorami oryginalnej aplikacji są twórcy [Fossify](https://github.com/FossifyOrg) i Simple Mobile Tools.
 
-## AI agent
-
-Tags photos on the phone, only when started by hand. The app has no internet permission.
-The model is [WD ViT Tagger v3](https://huggingface.co/SmilingWolf/wd-vit-tagger-v3) by SmilingWolf, Apache License 2.0,
-changed here: weights rounded to 8 bits and a second output with the image features. It runs on ONNX Runtime (MIT).
+Model to [WD ViT Tagger v3](https://huggingface.co/SmilingWolf/wd-vit-tagger-v3) autorstwa SmilingWolf, na licencji Apache 2.0.
+Zmiany: wagi zaokrąglone do 8 bitów i drugie wyjście z cechami obrazu. Działa na ONNX Runtime (MIT).
