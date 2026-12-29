@@ -9,7 +9,13 @@ typealias Meaning = (Map<Int, Float>) -> Float
  * The owner's own [recipes] put new words together from others.
  */
 class Concepts(vocabulary: List<KnownTag>, recipes: List<RecipePart> = emptyList()) {
-    private val recipeOf = recipes.groupBy { it.tag }
+    // "dog girl" with "monster girl", which can be a dog girl or a cat girl: that says what comes along, not how to tell a dog girl
+    private val recipeOf = run {
+        val above = recipes.map { it.tag }.distinct().associateWith { tag ->
+            RecipeEditor.madeOf(tag, recipes.filter { it.kind != PART_BANNED }) - RecipeEditor.madeOf(tag, recipes.filter { it.kind == PART_NEEDED })
+        }
+        recipes.filter { it.kind != PART_NEEDED || it.part !in above.getValue(it.tag) }.groupBy { it.tag }
+    }
 
     // numbers of parts the owner has put on a photo by hand, below those of the model
     private val partNumbers = recipes.map { it.part }.distinct().withIndex().associate { it.value to -1 - it.index }

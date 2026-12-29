@@ -38,11 +38,12 @@ class RecipeEditor(
             val recipes = dao.recipes()
             val vocabulary = knownTags(activity)
             val concepts = Concepts(vocabulary)
-            // these can still be forbidden, like "old ronin" for a "ronin"
-            val closed = madeOf(tag, recipes.filter { it.kind != PART_BANNED })
+            // these can still be forbidden, like "old ronin" for a "ronin", or be one of a few. A "dog girl" can have a "monster girl"
+            // that may be a dog girl or a cat girl
+            val closed = madeOf(tag, recipes.filter { it.kind == PART_NEEDED })
             val own = (dao.mainTags() + concepts.names).distinct().filter { it != tag && it !in FILE_TAGS }.sorted()
             // also plain words which make poor tags alone but good parts, such as "weapon" or "white hair"
-            val known = vocabulary.drop(RATINGS).filter { it.name != tag }.sortedByDescending { it.count }.map { it.name }
+            val known = vocabulary.drop(RATINGS).filter { it.name != tag && it.name.isNotEmpty() }.sortedByDescending { it.count }.map { it.name }
             Words(recipes.filter { it.tag == tag }, own, (own + known).distinct(), concepts, dao.rowsWithTag(tag).count { it.source == TAG_FROM_USER }, closed)
         }) {
             words = it
@@ -119,7 +120,7 @@ class RecipeEditor(
             write(typed.text)
             return false
         }
-        val loop = if (isBanned || typed.isBanned) null else typed.words.firstOrNull { it in words.closed }
+        val loop = if (isBanned || typed.isBanned || typed.words.size > 1) null else typed.words.firstOrNull { it in words.closed }
         if (loop != null) {
             activity.toast(activity.getString(R.string.recipe_loop, loop, tag), android.widget.Toast.LENGTH_LONG)
             write(typed.text)
@@ -202,7 +203,7 @@ class RecipeEditor(
         // the first four words of the model rate the whole picture
         const val RATINGS = 4
 
-        /** The tag and everything made of it, also through others: none of these can be a part of it. */
+        /** The tag and everything made of it, also through others. */
         fun madeOf(tag: String, recipes: List<RecipePart>): Set<String> {
             val closed = hashSetOf(tag)
             while (closed.addAll(recipes.filter { it.part in closed }.map { it.tag })) Unit

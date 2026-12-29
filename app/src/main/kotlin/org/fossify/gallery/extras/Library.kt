@@ -17,7 +17,7 @@ object Library {
         val names = vocabulary.mapTo(HashSet()) { it.name }
         // words that say something about the picture before plain ones like "simple background"
         return Concepts(vocabulary).names.filter { it !in names }.map { LibraryTag(it, 0, false) } +
-            vocabulary.drop(RecipeEditor.RATINGS).sortedWith(compareByDescending<KnownTag> { it.canPropose }.thenByDescending { it.count })
+            vocabulary.drop(RecipeEditor.RATINGS).filter { it.name.isNotEmpty() }.sortedWith(compareByDescending<KnownTag> { it.canPropose }.thenByDescending { it.count })
                 .map { LibraryTag(it.name, it.count, it.isCharacter) }
     }
 

@@ -945,6 +945,29 @@ class ScreensTest {
     }
 
     @Test
+    fun aKindCanHaveTheWholeItBelongsTo() {
+        picture("DCIM/Ninja/n1.png", 1, 60, 60)
+        val photo = path("Ninja/n1.png")
+        background {
+            fillGalleryCache()
+            val dao = Extras.dao(app)
+            listOf("stwor", "psia", "kocia").forEach { dao.acceptTag(it, false) }
+            dao.saveRecipe("stwor", listOf(RecipePart("stwor", "psia", PART_EITHER), RecipePart("stwor", "kocia", PART_EITHER), RecipePart("stwor", "female", PART_NEEDED, 1)))
+        }
+        RecipeDialog(open(TagManagerActivity::class.java), "psia") {}
+        settle(1500)
+        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+        dialog.findViewById<TextView>(R.id.tags_input)!!.text = "stwor"
+        dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+        settle(1000)
+        background {
+            assertEquals(listOf("stwor" to PART_NEEDED), Extras.dao(app).recipes().filter { it.tag == "psia" }.map { it.part to it.kind })
+            Extras.changeTags(app, listOf(photo), setOf("psia"), emptySet())
+            assertEquals(setOf("psia", "stwor", "female"), Extras.tagsOf(app, listOf(photo)).values.flatten().map { it.tag }.toSet())
+        }
+    }
+
+    @Test
     fun partsComeTogetherWithTheirTag() {
         (1..6).forEach { picture("DCIM/Ninja/n$it.png", it, 60, 60) }
         val photos = (1..6).map { path("Ninja/n$it.png") }

@@ -30,10 +30,16 @@ interface Eyes : AutoCloseable {
     fun lookClosely(path: String): Sight? = look(path)
 }
 
+private val OFF_LIMITS = Regex("\\b(loli|shota)(s|con)?\\b")
+
+/** Labels that the model learned from its own data and that have no place here: never given, offered or learned. */
+fun isOffLimits(tag: String) = OFF_LIMITS.containsMatchIn(tag.lowercase())
+
+/** Each stands at the number that the model has for it. Those off limits have no name. */
 fun knownTags(context: Context): List<KnownTag> = context.assets.open("agent/tags.tsv").bufferedReader().useLines { lines ->
     lines.mapIndexed { i, line ->
         val (name, category, count, use) = line.split('\t')
-        KnownTag(i, name, category == "4", count.toInt(), use == "1")
+        KnownTag(i, if (isOffLimits(name)) "" else name, category == "4", count.toInt(), use == "1")
     }.toList()
 }
 

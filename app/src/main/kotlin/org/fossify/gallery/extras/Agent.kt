@@ -275,7 +275,7 @@ object Agent {
         val mean = FloatArray(photos[0].packed.size)
         photos.forEach { photo -> unpackFeatures(photo.packed).forEachIndexed { i, x -> mean[i] += x / photos.size } }
 
-        val main = (dao.mainTags() + concepts.names).distinct().filter { it !in FILE_TAGS && "*" !in refused[it].orEmpty() && (only == null || it in only) }
+        val main = (dao.mainTags() + concepts.names).distinct().filter { it !in FILE_TAGS && !isOffLimits(it) && "*" !in refused[it].orEmpty() && (only == null || it in only) }
 
         // accepting one guess on a photo does not mean that the owner has thought about all its other tags
         val accepted = dao.accepted().groupBy({ it.ckey }, { it.tag }).mapValues { it.value.toSet() }
@@ -448,7 +448,7 @@ object Agent {
     }
 
     private fun isFree(key: String, tag: String, own: Map<String, Set<String>>, refused: Map<String, Set<String>>) =
-        tag !in own[key].orEmpty() && refused[tag].orEmpty().let { key !in it && "*" !in it }
+        !isOffLimits(tag) && tag !in own[key].orEmpty() && refused[tag].orEmpty().let { key !in it && "*" !in it }
 
     /** The strongest and most telling things in each photo, as long as they come up more than once or twice. */
     private fun proposals(

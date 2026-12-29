@@ -23,7 +23,7 @@ object RecipeFinder {
         val refused = dao.rejected().groupBy({ it.ckey }, { it.tag }).mapValues { it.value.toSet() }
 
         // words the owner uses, and those of the model that say something about the picture
-        val named = (dao.mainTags() + concepts.names).distinct().filter { it !in FILE_TAGS }
+        val named = (dao.mainTags() + concepts.names).distinct().filter { it !in FILE_TAGS && !isOffLimits(it) }
         val seen = HashMap<String, BitSet>()
         val certain = tags.associateWith { BitSet() }
         val unlikely = tags.associateWith { BitSet() }

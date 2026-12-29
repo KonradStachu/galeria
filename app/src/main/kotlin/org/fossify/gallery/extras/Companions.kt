@@ -21,7 +21,7 @@ class Companions(recipes: List<RecipePart>) {
             val parts = partsOf[now].orEmpty()
             val chosen = parts.filter { it.kind == PART_NEEDED }.map { it.part } +
                 parts.filter { it.kind == PART_EITHER }.groupBy({ it.grp }, { it.part }).values.flatMap { group ->
-                    group.filter { it in here || it in result }.ifEmpty { listOfNotNull(group.maxByOrNull(sure)?.takeIf { sure(it) >= SEEN }) }
+                    group.filter { it in here || it in result || it == tag }.ifEmpty { listOfNotNull(group.maxByOrNull(sure)?.takeIf { sure(it) >= SEEN }) }
                 }
             chosen.filter { it != tag && it !in FILE_TAGS && forbiddenBy[it].orEmpty().none(here::contains) }.forEach {
                 result.add(it)

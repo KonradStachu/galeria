@@ -387,6 +387,31 @@ class LogicTest {
     }
 
     @Test
+    fun someLabelsAreOffLimits() {
+        val names = File("src/main/assets/agent/tags.tsv").readLines().map { it.substringBefore('\t') }
+        assertEquals(7, names.count(::isOffLimits))
+        listOf("child", "lolita fashion", "gothic lolita", "monster girl", "female").forEach { assertTrue(it, !isOffLimits(it)) }
+    }
+
+    @Test
+    fun aKindBringsTheWholeItBelongsTo() {
+        val vocabulary = listOf("1girl", "cat ears", "dog ears", "dog tail").mapIndexed { i, name -> KnownTag(i, name, false, 1, true) }
+        val before = listOf(
+            RecipePart("stwor", "female", PART_NEEDED), RecipePart("stwor", "psia", PART_EITHER, 1), RecipePart("stwor", "kocia", PART_EITHER, 1),
+            RecipePart("psia", "dog ears", PART_EITHER), RecipePart("psia", "dog tail", PART_EITHER), RecipePart("psia", "female", PART_NEEDED, 1),
+            RecipePart("kocia", "cat ears", PART_NEEDED), RecipePart("kocia", "female", PART_NEEDED)
+        )
+        val both = before + RecipePart("psia", "stwor", PART_NEEDED, 2) + RecipePart("kocia", "stwor", PART_NEEDED, 2)
+        val photos = listOf(mapOf(0 to 0.9f, 2 to 0.8f), mapOf(0 to 0.9f, 1 to 0.7f), mapOf(0 to 0.9f), mapOf(3 to 0.9f))
+        listOf("stwor", "psia", "kocia").forEach { tag ->
+            val (old, new) = listOf(before, both).map { Concepts(vocabulary, it).meaningOf(tag)!! }
+            photos.forEach { assertEquals("$tag is recognized as before", old(it), new(it), 0f) }
+        }
+        assertEquals(setOf("stwor", "female"), Companions(both).of("psia", emptySet()) { 0.9f } - setOf("dog ears", "dog tail"))
+        assertEquals("the other way only one that is seen", setOf("female"), Companions(both).of("stwor", emptySet()))
+    }
+
+    @Test
     fun aTagBringsWhatItIsMadeOf() {
         val companions = Companions(listOf(
             RecipePart("swordswoman", "female", PART_NEEDED), RecipePart("swordswoman", "sword", PART_NEEDED), RecipePart("swordswoman", "gun", PART_BANNED),
