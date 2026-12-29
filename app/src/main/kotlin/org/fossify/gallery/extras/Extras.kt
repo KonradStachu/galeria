@@ -220,8 +220,10 @@ object Extras {
     /** Tags made of a banned word still work, unless nobody but the photos that have just lost it could tell what it means. */
     fun removeTag(context: Context, tag: String) {
         val dao = dao(context)
-        val isKnown = Concepts(knownTags(context), dao.recipes()).meaningOf(tag) != null
-        dao.removeTag(tag)
+        val vocabulary = knownTags(context)
+        val isKnown = Concepts.of(vocabulary, dao).meaningOf(tag) != null
+        // what a word of the AI means to the owner is remembered, an own tag is gone for good
+        dao.removeTag(tag, keepsRecipe = Concepts(vocabulary).meaningOf(tag) != null)
         if (!isKnown) {
             dao.forgetInRecipes(tag)
             dao.forgetInFolderBans(tag)

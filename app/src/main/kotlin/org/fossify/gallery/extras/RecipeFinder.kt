@@ -17,7 +17,7 @@ object RecipeFinder {
         val dao = Extras.dao(context)
         val vocabulary = knownTags(context)
         val recipes = dao.recipes()
-        val concepts = Concepts(vocabulary, recipes)
+        val concepts = Concepts.of(vocabulary, dao)
         val present = dao.allKeys().mapTo(HashSet()) { it.ckey }
         val own = dao.allTags().filter { it.source == TAG_FROM_USER && it.tag !in FILE_TAGS }.groupBy({ it.ckey }, { it.tag }).mapValues { it.value.toSet() }
         val refused = dao.rejected().groupBy({ it.ckey }, { it.tag }).mapValues { it.value.toSet() }

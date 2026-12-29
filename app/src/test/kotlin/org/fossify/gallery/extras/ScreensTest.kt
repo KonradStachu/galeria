@@ -945,6 +945,47 @@ class ScreensTest {
     }
 
     @Test
+    fun aBannedWordCanBeAnotherNameOfAnOwnTag() {
+        (1..2).forEach { picture("DCIM/Ninja/n$it.png", it, 60, 60) }
+        val vocabulary = knownTags(app)
+        val word = vocabulary.first { it.canPropose && !it.isCharacter }
+        val eyes = object : Eyes {
+            override fun look(path: String) = Sight(FloatArray(768) { 0.1f }, FloatArray(vocabulary.size).also { if (path.endsWith("n1.png")) it[word.index] = 0.8f })
+
+            override fun close() = Unit
+        }
+        fun tags(at: Int) = Extras.tagsOf(app, listOf(path("Ninja/n$at.png"))).values.flatten().map { it.tag }.toSet()
+        background {
+            fillGalleryCache()
+            Extras.dao(app).acceptTag("moj", false)
+            Agent.work(app, null, Agent.Job.ANALYZE) { eyes }
+            assertEquals(setOf(word.name), tags(1))
+        }
+        val screen = open(TagManagerActivity::class.java)
+        settle(800)
+        fun dialog() = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+        fun press(button: Int) {
+            dialog().getButton(button).performClick()
+            settle(1500)
+        }
+        screen.banTag(word.name, 1) {}
+        settle(1000)
+        assertEquals("To samo co mój tag…", dialog().getButton(android.content.DialogInterface.BUTTON_NEUTRAL).text.toString())
+        shootDialog(dialog(), "ban_as")
+        press(android.content.DialogInterface.BUTTON_NEUTRAL)
+        dialog().findViewById<TextView>(R.id.tags_input)!!.text = "moj"
+        press(android.content.DialogInterface.BUTTON_POSITIVE)
+        assertEquals("Zbanowano: ${word.name} = moj", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+        background {
+            assertEquals(listOf(word.name), Extras.dao(app).bannedTags())
+            assertEquals(emptySet<String>(), tags(1))
+            Agent.work(app, null, Agent.Job.ANALYZE) { eyes }
+            assertEquals("the own tag instead", setOf("moj"), tags(1))
+            assertEquals(emptySet<String>(), tags(2))
+        }
+    }
+
+    @Test
     fun aKindCanHaveTheWholeItBelongsTo() {
         picture("DCIM/Ninja/n1.png", 1, 60, 60)
         val photo = path("Ninja/n1.png")

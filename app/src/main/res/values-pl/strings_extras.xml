@@ -363,6 +363,9 @@
     <string name="agent_photo_done">✓ Gotowe</string>
     <string name="agent_hide_done">Schowaj gotowe (%d)</string>
     <string name="agent_finish">Zakończ (%d)</string>
+    <string name="tag_ban_known_as">„%1$s” = %2$s. AI to zapamięta: gdzie zobaczy „%1$s”, da tamten tag.</string>
+    <string name="tag_ban_as">To samo co mój tag…</string>
+    <string name="tag_banned_as">Zbanowano: %1$s = %2$s</string>
     <plurals name="story_photos">
         <item quantity="one">%d zdjęcie</item>
         <item quantity="few">%d zdjęcia</item>

@@ -46,6 +46,7 @@ class TagManagerActivity : ExtrasListActivity() {
     private var found = emptyList<LibraryTag>()
     private var byTag = emptyMap<String, Row>()
     private var banned = emptySet<String>()
+    private var meanings = emptyMap<String, String>()
     private var libraryNames = emptySet<String>()
 
     // null for all words, true for characters only
@@ -326,6 +327,7 @@ class TagManagerActivity : ExtrasListActivity() {
         val counts = given.groupingBy { it.tag }.eachCount()
         val undecided = given.filter { it.source == TAG_FROM_AGENT }.groupingBy { it.tag }.eachCount()
         val recipes = dao.recipes().groupBy { it.tag }.mapValues { recipeText(it.value) }
+        meanings = recipes
         (dao.tagCounts().map { it.tag } + liked + main).distinct().map { Row(it, counts[it] ?: 0, it in liked, it in main, recipes[it], undecided[it] ?: 0) }
             .also { list ->
                 byTag = list.associateBy { it.tag }
@@ -472,7 +474,7 @@ class TagManagerActivity : ExtrasListActivity() {
         tagName.text = known.tag
         tagName.setTextColor(color)
         tagRecipe.text = when {
-            known.tag in banned -> getString(R.string.library_banned)
+            known.tag in banned -> getString(R.string.library_banned) + meanings[known.tag]?.let { " = $it" }.orEmpty()
             known.pictures == 0 -> getString(R.string.library_built_in)
             else -> getString(if (known.isCharacter) R.string.library_character else R.string.library_word, known.pictures)
         }
@@ -497,7 +499,11 @@ class TagManagerActivity : ExtrasListActivity() {
         tagMenu.setOnClickListener { banFromLibrary(known) }
         if (isBanned) tagMenu.beInvisible()
         tagHolder.setOnClickListener {
-            if (photos > 0) TagPhotosActivity.start(this@TagManagerActivity, known.tag) else toast(R.string.library_no_photos)
+            when {
+                photos > 0 -> TagPhotosActivity.start(this@TagManagerActivity, known.tag)
+                isBanned -> banAs(known.tag) { reload() }
+                else -> toast(R.string.library_no_photos)
+            }
         }
     }
 

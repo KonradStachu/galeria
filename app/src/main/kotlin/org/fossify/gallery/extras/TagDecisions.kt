@@ -2,7 +2,6 @@ package org.fossify.gallery.extras
 
 import android.widget.LinearLayout
 import org.fossify.commons.activities.BaseSimpleActivity
-import org.fossify.commons.dialogs.ConfirmationDialog
 import org.fossify.commons.extensions.getAlertDialogBuilder
 import org.fossify.commons.extensions.getProperBackgroundColor
 import org.fossify.commons.extensions.getProperPrimaryColor
@@ -38,11 +37,29 @@ fun BaseSimpleActivity.acceptTag(tag: String, photos: Int, done: () -> Unit) {
         .apply { setupDialogStuff(view, this, titleText = tag) }
 }
 
-fun BaseSimpleActivity.banTag(tag: String, photos: Int, done: () -> Unit) {
-    ConfirmationDialog(this, getString(R.string.tag_ban_question, tag, photos), positive = R.string.tag_ban) {
-        load({ Extras.removeTag(this, tag) }) {
-            toast(getString(R.string.tag_banned, tag))
-            done()
-        }
-    }
+/** The word can also be banned as another name of one of the owner's tags, then the AI gives that one instead. */
+fun BaseSimpleActivity.banTag(tag: String, photos: Int, done: () -> Unit) = load({ meaningToOwner(tag) }) { meaning ->
+    val question = getString(R.string.tag_ban_question, tag, photos) + if (meaning != null) "\n\n" + getString(R.string.tag_ban_known_as, tag, meaning) else ""
+    getAlertDialogBuilder()
+        .setMessage(question)
+        .setPositiveButton(R.string.tag_ban) { _, _ -> banNow(tag, done) }
+        .setNeutralButton(R.string.tag_ban_as) { _, _ -> banAs(tag, done) }
+        .setNegativeButton(org.fossify.commons.R.string.cancel, null)
+        .show()
+}
+
+/** Asks what the word means, then bans it. */
+fun BaseSimpleActivity.banAs(tag: String, done: () -> Unit) {
+    RecipeDialog(this, tag) { banNow(tag, done) }
+}
+
+private fun BaseSimpleActivity.meaningToOwner(tag: String) =
+    Extras.dao(this).recipes().filter { it.tag == tag }.takeIf { it.isNotEmpty() && Concepts(knownTags(this)).meaningOf(tag) != null }?.let(::recipeText)
+
+private fun BaseSimpleActivity.banNow(tag: String, done: () -> Unit) = load({
+    Extras.removeTag(this, tag)
+    meaningToOwner(tag)
+}) { meaning ->
+    toast(if (meaning == null) getString(R.string.tag_banned, tag) else getString(R.string.tag_banned_as, tag, meaning), android.widget.Toast.LENGTH_LONG)
+    done()
 }

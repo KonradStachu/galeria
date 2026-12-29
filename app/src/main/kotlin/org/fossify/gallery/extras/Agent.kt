@@ -258,7 +258,7 @@ object Agent {
     private fun learn(context: Context, present: Set<String>, only: Set<String>? = null): Knowledge? {
         val dao = Extras.dao(context)
         val vocabulary = knownTags(context)
-        val concepts = Concepts(vocabulary, dao.recipes())
+        val concepts = Concepts.of(vocabulary, dao)
         val rows = dao.allTags()
         val own = rows.filter { it.source == TAG_FROM_USER && it.tag !in FILE_TAGS }.groupBy({ it.ckey }, { it.tag }).mapValues { it.value.toSet() }
         val rejected = dao.rejected()
@@ -378,7 +378,7 @@ object Agent {
         val guessesOf = chosen.associate { it.key to it.guesses }
         proposed.mapTo(sure) { GuessScore(it.ckey, it.tag, numbers[it.tag]?.let(guessesOf.getValue(it.ckey)::get) ?: 0f) }
 
-        addCompanions(Concepts(known.vocabulary, dao.recipes()), Companions(dao.recipes()), chosen, own, refused, found, sure)
+        addCompanions(Concepts.of(known.vocabulary, dao), Companions(dao.recipes()), chosen, own, refused, found, sure)
 
         val seen = chosen.mapTo(HashSet()) { it.key }
         dao.replaceAgentTags(seen, found, sure)

@@ -13,7 +13,7 @@ object Certainty {
         // guesses made before this was remembered: what the model itself thinks is close enough
         val left = wanted - result.keys
         if (left.isEmpty()) return result
-        val meaning = Concepts(knownTags(context), dao.recipes()).meaningOf(tag) ?: return result
+        val meaning = Concepts.of(knownTags(context), dao).meaningOf(tag) ?: return result
         left.chunked(500).flatMap(dao::looksFor).forEach { if (it.guesses.isNotEmpty()) result[it.ckey] = meaning(Agent.readGuesses(it.guesses)) }
         return result
     }

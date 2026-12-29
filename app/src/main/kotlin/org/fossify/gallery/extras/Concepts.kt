@@ -8,7 +8,12 @@ typealias Meaning = (Map<Int, Float>) -> Float
  * These are given from the first run on. Examples tagged by hand bend them, like any other tag the model knows.
  * The owner's own [recipes] put new words together from others.
  */
-class Concepts(vocabulary: List<KnownTag>, recipes: List<RecipePart> = emptyList()) {
+class Concepts(vocabulary: List<KnownTag>, recipes: List<RecipePart> = emptyList(), banned: Set<String> = emptySet()) {
+    // a banned word that has one of the owner's tags among its parts is another name for it: seen, but the owner's tag is given
+    private val otherNames = recipes.filter { it.kind == PART_NEEDED && it.tag in banned }.let { names ->
+        names.map { it.part }.distinct().associateWith { (RecipeEditor.madeOf(it, names) - it).toList() }
+    }
+
     // "dog girl" with "monster girl", which can be a dog girl or a cat girl: that says what comes along, not how to tell a dog girl
     private val recipeOf = run {
         val above = recipes.map { it.tag }.distinct().associateWith { tag ->
@@ -129,15 +134,23 @@ class Concepts(vocabulary: List<KnownTag>, recipes: List<RecipePart> = emptyList
     }
 
     private fun plainMeaning(tag: String): Meaning? {
+        val all = (listOf(tag) + otherNames[tag].orEmpty()).mapNotNull(::meaningOfWord)
+        return if (all.size < 2) all.firstOrNull() else { seen -> all.maxOf { it(seen) } }
+    }
+
+    private fun meaningOfWord(tag: String): Meaning? {
         val plain = tag.replace('-', ' ').replace('_', ' ')
         own[plain]?.let { return it }
         own[SAME[plain]]?.let { return it }
         return (byName[tag] ?: byName[tag.removeSuffix("s")])?.let { index -> { seen -> seen[index] ?: 0f } }
     }
 
-    private companion object {
-        const val LEAGUE = "league of legends"
-        val SAME = mapOf(
+    companion object {
+        /** With everything the owner has said about the words. */
+        fun of(vocabulary: List<KnownTag>, dao: ExtrasDao) = Concepts(vocabulary, dao.recipes(), dao.bannedTags().toSet())
+
+        private const val LEAGUE = "league of legends"
+        private val SAME = mapOf(
             "man" to "male", "woman" to "female", "human man" to "human male", "human woman" to "human female", "male human" to "human male", "female human" to "human female",
             "males" to "male", "females" to "female", "humans" to "human", "monsters" to "monster", "wolves" to "wolf", "elves" to "elf",
             "children" to "child", "kid" to "child", "kids" to "child", "half human man" to "half human male", "half human woman" to "half human female", "lol" to LEAGUE

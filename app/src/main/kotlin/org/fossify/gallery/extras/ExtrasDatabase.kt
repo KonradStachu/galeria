@@ -207,7 +207,7 @@ abstract class ExtrasDao {
 
     /** A banned word is only kept from the photos: tags made of it still need it, so there it stays. */
     @Transaction
-    open fun removeTag(tag: String, reason: Int = DELETED_EVERYWHERE) {
+    open fun removeTag(tag: String, reason: Int = DELETED_EVERYWHERE, keepsRecipe: Boolean = false) {
         val rows = rowsWithTag(tag)
         if (reason == DELETED_EVERYWHERE) {
             val official = if (tag in mainTags()) listOf(TagRow("*", tag, TAG_FROM_USER)) else emptyList()
@@ -218,7 +218,7 @@ abstract class ExtrasDao {
         deleteTagEverywhere(tag)
         unlikeTag(tag)
         removeMainTag(tag)
-        if (recipes().none { it.part == tag }) deleteRecipe(tag)
+        if (!keepsRecipe && recipes().none { it.part == tag }) deleteRecipe(tag)
         reject(listOf(RejectedTag("*", tag)))
     }
 

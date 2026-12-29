@@ -363,6 +363,9 @@
     <string name="agent_photo_done">✓ Done</string>
     <string name="agent_hide_done">Hide those done (%d)</string>
     <string name="agent_finish">Finish (%d)</string>
+    <string name="tag_ban_known_as">\"%1$s\" = %2$s. The AI keeps that in mind: where it sees \"%1$s\", it gives that tag instead.</string>
+    <string name="tag_ban_as">Same as my tag…</string>
+    <string name="tag_banned_as">Banned: %1$s = %2$s</string>
     <plurals name="story_photos">
         <item quantity="one">%d photo</item>
         <item quantity="other">%d photos</item>
