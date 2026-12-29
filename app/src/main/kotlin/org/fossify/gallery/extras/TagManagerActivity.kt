@@ -47,10 +47,15 @@ class TagManagerActivity : ExtrasListActivity() {
     private var byTag = emptyMap<String, Row>()
     private var banned = emptySet<String>()
     private var meanings = emptyMap<String, String>()
+    private var recipes = emptyList<RecipePart>()
     private var libraryNames = emptySet<String>()
 
-    // null for all words, true for characters only
-    private var characters: Boolean? = null
+    private enum class Kind(val title: Int) { ALL(R.string.library_all), CHARACTERS(R.string.library_characters), BANNED(R.string.library_only_banned) }
+
+    private var kind = Kind.ALL
+
+    // those the agent knows without the owner, only they can be another name of an own tag
+    private var bannedKnown = emptySet<String>()
     private lateinit var kinds: ChipGroup
 
     // set on entering the tab: the part with something to do
@@ -178,10 +183,10 @@ class TagManagerActivity : ExtrasListActivity() {
 
     private fun drawKinds() {
         kinds.removeAllViews()
-        listOf(null to R.string.library_all, false to R.string.library_words, true to R.string.library_characters).forEach { (kind, name) ->
-            kinds.addView(makeChip(getString(name), if (kind == characters) ChipLook.ON else ChipLook.OFF).apply {
+        Kind.entries.forEach { one ->
+            kinds.addView(makeChip(getString(one.title), if (one == kind) ChipLook.ON else ChipLook.OFF).apply {
                 setOnClickListener {
-                    characters = kind
+                    kind = one
                     drawKinds()
                     show()
                     binding.extrasList.scrollToPosition(0)
@@ -191,8 +196,14 @@ class TagManagerActivity : ExtrasListActivity() {
     }
 
     private fun showLibrary(typed: String) {
-        val here = library.filter { characters == null || it.isCharacter == characters }
+        val here = when (kind) {
+            Kind.ALL -> library
+            Kind.CHARACTERS -> library.filter { it.isCharacter }
+            // also own words, which the library does not have
+            Kind.BANNED -> library.filter { it.tag in banned }.associateBy { it.tag }.let { known -> banned.map { known[it] ?: LibraryTag(it, 0, false) } }
+        }
         found = if (typed.isEmpty()) here else Library.search(here, typed)
+        if (kind == Kind.BANNED) tagsMadeWith(recipes, typed).let { made -> found = (found + here.filter { it.tag in made }).distinct() }
     }
 
     private fun banFromLibrary(known: LibraryTag) {
@@ -230,8 +241,13 @@ class TagManagerActivity : ExtrasListActivity() {
         }
     }
 
-    private fun unban(tag: String) = load({ Extras.dao(this).allow(listOf("*"), tag) }) {
-        toast(getString(R.string.tag_unbanned, tag))
+    /** An own word would be nowhere to be found if it did not become official again. */
+    private fun unban(tag: String) = load({
+        val isOwn = tag !in FILE_TAGS && Library.read(this).none { it.tag == tag }
+        if (isOwn) Extras.dao(this).acceptTag(tag, false) else Extras.dao(this).allow(listOf("*"), tag)
+        isOwn
+    }) { isOwn ->
+        toast(getString(if (isOwn) R.string.tag_unbanned_own else R.string.tag_unbanned, tag))
         reload()
     }
 
@@ -283,7 +299,7 @@ class TagManagerActivity : ExtrasListActivity() {
         }
     }
 
-    /** Tags beginning with the typed letters come first. */
+    /** Tags beginning with the typed letters come first, those only made of such a tag last. */
     private fun show() {
         val typed = cleanTag(search.text.toString())
         val (official, guessed) = all.partition { it.isMain }
@@ -300,12 +316,14 @@ class TagManagerActivity : ExtrasListActivity() {
         if (isLibrary) {
             showLibrary(typed)
             tagsAdapter.notifyDataSetChanged()
-            binding.extrasPlaceholder.setText(R.string.library_none)
+            binding.extrasPlaceholder.setText(if (kind != Kind.BANNED) R.string.library_none else if (banned.isEmpty()) R.string.tags_banned_none else R.string.tag_search_none)
             binding.extrasPlaceholder.beVisibleIf(isLoaded && found.isEmpty())
             return
         }
         val here = if (isAcceptance) waiting else if (isAgentTab) proposed else official
-        rows = if (typed.isEmpty()) here else here.filter { it.tag.contains(typed) }.sortedBy { !it.tag.startsWith(typed) }
+        val made = tagsMadeWith(recipes, typed)
+        rows = if (typed.isEmpty()) here else here.filter { it.tag.contains(typed) || it.tag in made }
+            .sortedBy { if (it.tag.startsWith(typed)) 0 else if (it.tag.contains(typed)) 1 else 2 }
         tagsAdapter.notifyDataSetChanged()
         binding.extrasPlaceholder.setText(if (here.isNotEmpty()) R.string.tag_search_none else if (isAcceptance) R.string.tags_to_accept_none else if (isAgentTab) R.string.tags_of_agent_none else R.string.tags_empty)
         binding.extrasPlaceholder.beVisibleIf(isLoaded && rows.isEmpty())
@@ -326,12 +344,13 @@ class TagManagerActivity : ExtrasListActivity() {
         val given = Extras.tagsOf(this, tagged.paths).values.flatten().distinct()
         val counts = given.groupingBy { it.tag }.eachCount()
         val undecided = given.filter { it.source == TAG_FROM_AGENT }.groupingBy { it.tag }.eachCount()
-        val recipes = dao.recipes().groupBy { it.tag }.mapValues { recipeText(it.value) }
-        meanings = recipes
-        (dao.tagCounts().map { it.tag } + liked + main).distinct().map { Row(it, counts[it] ?: 0, it in liked, it in main, recipes[it], undecided[it] ?: 0) }
+        recipes = dao.recipes()
+        meanings = recipes.groupBy { it.tag }.mapValues { recipeText(it.value) }
+        (dao.tagCounts().map { it.tag } + liked + main).distinct().map { Row(it, counts[it] ?: 0, it in liked, it in main, meanings[it], undecided[it] ?: 0) }
             .also { list ->
                 byTag = list.associateBy { it.tag }
                 banned = dao.bannedTags().toSet()
+                bannedKnown = if (banned.isEmpty()) emptySet() else Concepts(knownTags(this)).let { known -> banned.filterTo(HashSet()) { known.meaningOf(it) != null } }
                 if (library.isEmpty()) library = Library.read(this)
                 libraryNames = library.mapTo(HashSet()) { it.tag }
             }
@@ -501,6 +520,7 @@ class TagManagerActivity : ExtrasListActivity() {
         tagHolder.setOnClickListener {
             when {
                 photos > 0 -> TagPhotosActivity.start(this@TagManagerActivity, known.tag)
+                isBanned && known.tag !in bannedKnown -> toast(R.string.library_banned_own, android.widget.Toast.LENGTH_LONG)
                 isBanned -> banAs(known.tag) { reload() }
                 else -> toast(R.string.library_no_photos)
             }

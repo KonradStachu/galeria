@@ -938,10 +938,117 @@ class ScreensTest {
             val vocabulary = knownTags(app)
             val index = vocabulary.first { it.name == "hatsune miku" }.index
             assertEquals(0.9f, Concepts(vocabulary, dao.recipes()).meaningOf("miku")!!(mapOf(index to 0.9f)), 0.001f)
-            // the tag itself deleted
+            // the tag itself deleted, what it is made of stays for later
             Extras.removeTag(app, "miku")
-            assertTrue(dao.recipes().isEmpty())
+            assertEquals(listOf("miku" to "hatsune miku"), dao.recipes().map { it.tag to it.part })
+            assertTrue("but its parts do not matter now", Concepts.partsInUse(vocabulary, dao.recipes(), dao.bannedTags().toSet()).isEmpty())
+            dao.acceptTag("miku", false)
+            assertEquals(setOf("hatsune miku"), Concepts.partsInUse(vocabulary, dao.recipes(), dao.bannedTags().toSet()))
+            // one that only says what must not be there
+            dao.saveRecipe("inny", listOf(RecipePart("inny", "knight", PART_BANNED)))
+            Extras.removeTag(app, "inny")
+            assertTrue(dao.recipes().any { it.tag == "inny" })
+            // another tag takes over the name
+            dao.acceptTag("nowy", false)
+            dao.renameTag("nowy", "inny")
+            assertTrue("inny" in dao.mainTags() && "inny" !in dao.bannedTags() && dao.recipes().none { it.tag == "inny" })
         }
+    }
+
+    @Test
+    fun searchingAlsoFindsTagsMadeOfTheWord() {
+        makeStoryAndTags()
+        background {
+            val dao = Extras.dao(app)
+            Extras.changeTags(app, listOf(path("Ninja/cien.png")), setOf("wojowniczka", "ronin"), emptySet())
+            dao.saveRecipe("wojowniczka", listOf(RecipePart("wojowniczka", "female", PART_NEEDED), RecipePart("wojowniczka", "long sword", PART_EITHER, 1), RecipePart("wojowniczka", "bow", PART_EITHER, 1)))
+            dao.saveRecipe("ronin", listOf(RecipePart("ronin", "samurai", PART_NEEDED), RecipePart("ronin", "bow", PART_BANNED, 1)))
+            assertEquals(setOf("wojowniczka"), tagsMadeWith(dao.recipes(), "swor"))
+            assertEquals("what must not be there is no part", setOf("wojowniczka"), tagsMadeWith(dao.recipes(), "bow"))
+            assertEquals("female is not male", emptySet<String>(), tagsMadeWith(dao.recipes(), "male"))
+            assertEquals(emptySet<String>(), tagsMadeWith(dao.recipes(), ""))
+        }
+        val screen = open(TagManagerActivity::class.java)
+        settle(800)
+        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
+        fun names() = (0 until list.childCount).map { list.getChildAt(it).findViewById<TextView>(R.id.tag_name).text.toString() }
+        screen.findViewById<TextView>(R.id.tag_search).text = "samurai"
+        settle(500)
+        assertEquals("the tag itself first", listOf("samurai", "ronin"), names())
+        val tags = open(TagsActivity::class.java)
+        settle(800)
+        tags.findViewById<View>(R.id.tags_arrow).performClick()
+        settle(300)
+        assertTrue("Mają to w składzie" !in texts(tags.window.decorView))
+        tags.findViewById<TextView>(R.id.tags_field).text = "samurai"
+        settle(300)
+        assertTrue("${texts(tags.window.decorView)}", "Mają to w składzie" in texts(tags.window.decorView))
+        assertTrue(chip(tags, "ronin") != null && chip(tags, "wojowniczka") == null)
+        shoot(tags, "tags_made_with")
+    }
+
+    @Test
+    fun bannedTagsHaveTheirPlaceInTheLibrary() {
+        background {
+            val dao = Extras.dao(app)
+            dao.acceptTag("moj", false)
+            dao.saveRecipe("wojowniczka", listOf(RecipePart("wojowniczka", "female", PART_NEEDED), RecipePart("wojowniczka", "sword", PART_NEEDED)))
+            listOf("wojowniczka", "samurai", "frieren").forEach { Extras.removeTag(app, it) }
+        }
+        val screen = open(TagManagerActivity::class.java)
+        settle(800)
+        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
+        fun rows() = (0 until list.childCount).map { list.getChildAt(it) }
+        fun names() = rows().map { it.findViewById<TextView>(R.id.tag_name).text.toString() }
+        fun row(name: String) = rows()[names().indexOf(name)]
+        fun line(name: String) = row(name).findViewById<TextView>(R.id.tag_recipe).text.toString()
+        screen.findViewById<com.google.android.material.tabs.TabLayout>(R.id.tag_tabs).getTabAt(2)!!.select()
+        settle(500)
+        val kinds = screen.findViewById<ViewGroup>(R.id.tag_kinds)
+        assertEquals(listOf("Wszystkie", "Postacie", "Zbanowane"), (0 until kinds.childCount).map { (kinds.getChildAt(it) as TextView).text.toString() })
+        kinds.getChildAt(2).performClick()
+        settle(500)
+        assertEquals(listOf("frieren", "samurai", "wojowniczka"), names())
+        assertEquals("what it is made of is still there", "zbanowany = female + sword", line("wojowniczka"))
+        shoot(screen, "library_only_banned")
+        val field = screen.findViewById<TextView>(R.id.tag_search)
+        field.text = "samu"
+        settle(500)
+        assertEquals(listOf("samurai"), names())
+        field.text = "sword"
+        settle(500)
+        assertEquals(listOf("wojowniczka"), names())
+        field.text = ""
+        settle(500)
+
+        // a tap makes it another name of an own tag
+        row("samurai").performClick()
+        settle(1500)
+        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+        dialog.findViewById<TextView>(R.id.tags_input)!!.text = "moj"
+        dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+        settle(2000)
+        assertEquals("zbanowany = moj", line("samurai"))
+        assertEquals(listOf("frieren", "samurai", "wojowniczka"), background { Extras.dao(app).bannedTags() })
+
+        // the AI could never see an own word
+        row("wojowniczka").performClick()
+        settle(800)
+        assertTrue(org.robolectric.shadows.ShadowToast.getTextOfLatestToast().startsWith("To Twoje słowo"))
+        row("wojowniczka").findViewById<View>(R.id.tag_like).performClick()
+        settle(1000)
+        assertEquals(listOf("frieren", "samurai"), names())
+        background {
+            assertTrue("wojowniczka" in Extras.dao(app).mainTags())
+            assertEquals(2, Extras.dao(app).recipes().count { it.tag == "wojowniczka" })
+        }
+        listOf("frieren", "samurai").forEach {
+            row(it).findViewById<View>(R.id.tag_like).performClick()
+            settle(1000)
+        }
+        assertTrue("a word of the AI does not become official", background { Extras.dao(app).mainTags() }.none { it == "frieren" || it == "samurai" })
+        assertEquals("Nie ma zbanowanych tagów", screen.findViewById<TextView>(R.id.extras_placeholder).text.toString())
+        assertTrue(screen.findViewById<View>(R.id.extras_placeholder).isShown)
     }
 
     @Test

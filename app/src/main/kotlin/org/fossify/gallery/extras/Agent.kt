@@ -371,7 +371,7 @@ object Agent {
         }
         dropForbidden(found, rules, found)
         val inUse = rows.filter { it.source == TAG_FROM_AGENT && it.ckey !in targets }.mapTo(HashSet()) { it.tag }
-        val parts = dao.recipes().mapTo(HashSet()) { it.part }
+        val parts = Concepts.partsInUse(known.vocabulary, dao.recipes(), dao.bannedTags().toSet())
         val proposed = proposals(chosen, known.vocabulary, known.main.toSet(), own, refused, inUse, parts, isBold)
         found.addAll(proposed)
         val numbers = known.vocabulary.associate { it.name to it.index }

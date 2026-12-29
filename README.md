@@ -90,18 +90,18 @@ Tagi należą do **zawartości pliku**, a nie do jego nazwy czy miejsca. Po prze
 | pomarańczowy | Twój tag dodany przez AI, czeka na decyzję |
 | sama obwódka | nowe słowo od AI, po przyjęciu dołącza do Twoich tagów |
 
-**Przeglądanie.** W zakładce „Tagi” stuknięcie tagu pokazuje tylko takie zdjęcia, drugie je ukrywa, a trzecie odznacza tag. Wynik jest od razu wylosowany, a ▶ włącza pokaz co 5 sekund.
+**Przeglądanie.** W zakładce „Tagi” stuknięcie tagu pokazuje tylko takie zdjęcia, drugie je ukrywa, a trzecie odznacza tag. Wyszukiwanie pokazuje też tagi, które mają szukany tag w składzie. Wynik jest od razu wylosowany, a ▶ włącza pokaz co 5 sekund.
 
 **Zarządzanie**
 
 - **Oficjalne:** Twoje tagi. Można zmienić nazwę (zmiana na istniejący tag łączy oba), usunąć tag, zobaczyć jego historię i ustawić składniki.
 - **AI:** *Akceptacja* to Twoje tagi dodane przez AI, a *Propozycje* to jego nowe słowa. Zdjęcia są ułożone od najpewniejszych.
-- **Biblioteka:** słowa, które AI zna od początku.
+- **Biblioteka:** słowa, które AI zna od początku. W części *Zbanowane* są wszystkie zbanowane tagi.
 - **Historia tagów:** każdą decyzję można później zmienić albo cofnąć.
 
 **Szybkie tagowanie.** „Nadaj tagi zdjęciom” prowadzi przez folder zdjęcie po zdjęciu i pamięta, gdzie skończyłeś.
 
-**Zbanowane tagi.** AI nie nada już takiego tagu, ale nadal może go używać do rozpoznawania innych. Jeśli słowo znaczy to samo co Twój tag, wybierz przy banowaniu **To samo co mój tag…**. Gdy AI je zobaczy, da Twój tag.
+**Zbanowane tagi.** AI nie nada już takiego tagu, ale nadal może go używać do rozpoznawania innych. Jeśli słowo znaczy to samo co Twój tag, wybierz przy banowaniu **To samo co mój tag…**. Gdy AI je zobaczy, da Twój tag. Już zbanowane słowo przypiszesz w **Biblioteka → Zbanowane**: stuknij jego nazwę i wpisz swój tag. Krzyżyk zdejmuje bana. Skład zbanowanego tagu zostaje zapisany.
 
 ## Składniki tagów
 

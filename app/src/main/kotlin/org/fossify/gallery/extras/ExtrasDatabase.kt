@@ -191,6 +191,11 @@ abstract class ExtrasDao {
     @Transaction
     open fun renameTag(old: String, new: String) {
         if (old == new) return
+        // a name banned before gets a new meaning
+        if (new in bannedTags() && new !in mainTags()) {
+            deleteRecipe(new)
+            allow(listOf("*"), new)
+        }
         val rows = rowsWithTag(old)
         addTags(rows.map { it.copy(tag = new) })
         note(mapOf(new to rows.size), RENAMED)
@@ -454,6 +459,9 @@ abstract class ExtrasDao {
 
     @Query("DELETE FROM recipes WHERE tag = :tag OR part = :tag")
     abstract fun forgetInRecipes(tag: String)
+
+    @Query("DELETE FROM recipes WHERE part = :tag")
+    abstract fun forgetAsPart(tag: String)
 
     @Transaction
     open fun saveRecipe(tag: String, parts: List<RecipePart>) {

@@ -58,6 +58,7 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
     private var tagsByPath = emptyMap<String, Set<String>>()
     private var groups = emptyList<Folders.StoryGroup>()
     private var mainTags = emptySet<String>()
+    private var recipes = emptyList<RecipePart>()
     private var comics = emptyList<Comic>()
     private var results = emptyList<Medium>()
     private var areComicsExpanded = false
@@ -227,19 +228,20 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
                     .toMutableMap()
                 Extras.tagsOfComicSets(this, withComics).forEach { (path, tags) -> own[path] = own[path].orEmpty() + tags }
                 val stories = Folders.storyGroups(this)
-                Loaded(withComics, stories, withStories(own, found, stories), Extras.dao(this).mainTags().toSet())
+                Loaded(withComics, stories, withStories(own, found, stories), Extras.dao(this).mainTags().toSet(), Extras.dao(this).recipes())
             }) {
                 comics = it.comics
                 groups = it.groups
                 tagsByPath = it.tags
                 mainTags = it.main
+                recipes = it.recipes
                 isLoaded = true
                 show()
             }
         }
     }
 
-    private class Loaded(val comics: List<Comic>, val groups: List<Folders.StoryGroup>, val tags: Map<String, Set<String>>, val main: Set<String>)
+    private class Loaded(val comics: List<Comic>, val groups: List<Folders.StoryGroup>, val tags: Map<String, Set<String>>, val main: Set<String>, val recipes: List<RecipePart>)
 
     /** A story is one whole: every photo in it answers to the tags of all of them. */
     private fun withStories(own: Map<String, Set<String>>, media: List<Medium>, stories: List<Folders.StoryGroup>): Map<String, Set<String>> {
@@ -361,6 +363,9 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
         })
         if (typed.isEmpty()) section(null, listOf(HEARTS, NO_TAGS).filter { it in counts }.map { tagChip(it, counts[it] ?: 0) })
         section(if (agents.isEmpty()) null else R.string.tags_mine, mine.take(MAX_CHIPS).map { tagChip(it, counts[it] ?: 0) })
+        val shown = all.toSet()
+        val made = tagsMadeWith(recipes, typed).filter { it in counts && it !in shown }.sortedWith(compareByDescending<String> { counts[it] ?: 0 }.thenBy { it })
+        section(R.string.tags_made_with, made.take(MAX_CHIPS).map { tagChip(it, counts[it] ?: 0) })
         section(R.string.tags_agent, agents.take(MAX_CHIPS).map { tag ->
             tagChip(tag, counts[tag] ?: 0).apply {
                 setCloseIconResource(org.fossify.commons.R.drawable.ic_plus_vector)

@@ -217,15 +217,16 @@ object Extras {
         return TagsToClear(files.keys.toList(), files.values.sumOf { it.size }, own, own.sumOf { rows.getValue(it).size })
     }
 
-    /** Tags made of a banned word still work, unless nobody but the photos that have just lost it could tell what it means. */
+    /**
+     * What the tag is made of is remembered, for when the ban is taken off. Tags made of a banned word still work, unless nobody
+     * but the photos that have just lost it could tell what it means.
+     */
     fun removeTag(context: Context, tag: String) {
         val dao = dao(context)
-        val vocabulary = knownTags(context)
-        val isKnown = Concepts.of(vocabulary, dao).meaningOf(tag) != null
-        // what a word of the AI means to the owner is remembered, an own tag is gone for good
-        dao.removeTag(tag, keepsRecipe = Concepts(vocabulary).meaningOf(tag) != null)
+        val isKnown = Concepts.of(knownTags(context), dao).meaningOf(tag) != null
+        dao.removeTag(tag, keepsRecipe = true)
         if (!isKnown) {
-            dao.forgetInRecipes(tag)
+            dao.forgetAsPart(tag)
             dao.forgetInFolderBans(tag)
         }
     }

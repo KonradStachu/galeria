@@ -149,6 +149,13 @@ class Concepts(vocabulary: List<KnownTag>, recipes: List<RecipePart> = emptyList
         /** With everything the owner has said about the words. */
         fun of(vocabulary: List<KnownTag>, dao: ExtrasDao) = Concepts(vocabulary, dao.recipes(), dao.bannedTags().toSet())
 
+        /** Without those of banned own words, whose recipes are only kept for later. */
+        fun partsInUse(vocabulary: List<KnownTag>, recipes: List<RecipePart>, banned: Set<String>): Set<String> {
+            val parts = recipes.mapTo(HashSet()) { it.part }
+            val plain = Concepts(vocabulary)
+            return recipes.filter { it.tag !in banned || it.tag in parts || plain.meaningOf(it.tag) != null }.mapTo(HashSet()) { it.part }
+        }
+
         private const val LEAGUE = "league of legends"
         private val SAME = mapOf(
             "man" to "male", "woman" to "female", "human man" to "human male", "human woman" to "human female", "male human" to "human male", "female human" to "human female",

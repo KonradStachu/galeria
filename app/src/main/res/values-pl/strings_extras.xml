@@ -266,8 +266,10 @@
     <string name="tag_taken_off">Zdjęto ze zdjęć: %d</string>
     <string name="tags_library">Biblioteka</string>
     <string name="library_all">Wszystkie</string>
-    <string name="library_words">Zwykłe</string>
     <string name="library_characters">Postacie</string>
+    <string name="tags_made_with">Mają to w składzie</string>
+    <string name="library_only_banned">Zbanowane</string>
+    <string name="library_banned_own">To Twoje słowo, AI go nie zna, więc nie zamieni go na inny tag. Krzyżyk przywraca je do oficjalnych.</string>
     <string name="library_none">AI nie zna takiego słowa</string>
     <string name="library_word">AI poznało na %d obrazkach</string>
     <string name="library_character">postać, AI poznało na %d obrazkach</string>
@@ -286,6 +288,7 @@
     <string name="tag_not_linked">AI uczy się go tylko z Twoich zdjęć</string>
     <string name="library_unban">Zdejmij bana</string>
     <string name="tag_unbanned">Już niezbanowany: %s</string>
+    <string name="tag_unbanned_own">Znów w oficjalnych: %s</string>
     <string name="feed_tags_more">Pokaż wszystkie tagi</string>
     <string name="feed_tags_less">Zwiń</string>
     <string name="feed_undo">Cofnij</string>
