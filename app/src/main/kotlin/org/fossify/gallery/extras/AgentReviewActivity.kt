@@ -18,17 +18,18 @@ import org.fossify.gallery.R
 import java.io.File
 
 /**
- * Photos from the last run of the agent with their tags. One tap takes a wrong tag off, then the photos seen so far can be approved with
- * what is left on them. Both teach the agent. Approved photos are gone from here.
+ * Photos from the last run of the agent with their tags. One tap takes a wrong tag off, one button on each photo accepts the rest. Both teach
+ * the agent. A photo is done when nothing on it waits for an answer any more.
  */
 class AgentReviewActivity : ExtrasListActivity() {
-    private class Row(val key: String?, var path: String, var cover: String?, var tags: List<TagRow>, val sure: Map<String, Float>, val removed: LinkedHashSet<String> = LinkedHashSet())
+    private class Row(val key: String?, var path: String, var cover: String?, var tags: List<TagRow>, val sure: Map<String, Float>, val removed: LinkedHashSet<String> = LinkedHashSet()) {
+        var isDone = false
+        val isWaiting get() = tags.any { it.source == TAG_FROM_AGENT }
+    }
 
     private class Holder(val image: ImageView, val chips: ChipGroup, view: LinearLayout) : RecyclerView.ViewHolder(view)
 
     private var rows = emptyList<Row>()
-    private var seenCount = 0
-    private var isBusy = false
     private var main = emptySet<String>()
     private val noteId by lazy { intent.getLongExtra(NOTE, 0) }
 
@@ -56,10 +57,7 @@ class AgentReviewActivity : ExtrasListActivity() {
         binding.extrasPlaceholder.setText(R.string.agent_review_empty)
         binding.extrasList.layoutManager = LinearLayoutManager(this)
         binding.extrasList.adapter = Adapter()
-        binding.extrasList.addOnScrollListener(object : RecyclerView.OnScrollListener() {
-            override fun onScrolled(list: RecyclerView, dx: Int, dy: Int) = showApprove()
-        })
-        binding.extrasButton.setOnClickListener { approve() }
+        binding.extrasButton.setOnClickListener { hideDone() }
         load({
             main = Extras.dao(this).mainTags().toSet()
             val paths = AgentNotes.photos(this, noteId)
@@ -76,38 +74,40 @@ class AgentReviewActivity : ExtrasListActivity() {
             rows = it
             binding.extrasList.adapter?.notifyDataSetChanged()
             binding.extrasPlaceholder.beVisibleIf(it.isEmpty())
-            binding.extrasList.post(::showApprove)
         }
     }
 
-    /** With many tags a photo can be higher than the screen, so it counts as seen once its end has been. */
-    private fun showApprove() {
+    /** Only photos where every guess has got its answer can go, being on the screen for a moment is not one. */
+    private fun showDone() {
+        val count = rows.count { it.isDone }
+        binding.extrasButton.beVisibleIf(count > 0)
+        binding.extrasButton.text = getString(if (count < rows.size) R.string.agent_hide_done else R.string.agent_finish, count)
+    }
+
+    /** Everything is saved already, this only clears the list. The photo that is being worked on stays where it is. */
+    private fun hideDone() {
         val list = binding.extrasList
-        if (!list.hasPendingAdapterUpdates()) {
-            val ended = (0 until list.childCount).map(list::getChildAt).filter { it.bottom <= list.height }.maxOfOrNull(list::getChildAdapterPosition) ?: -1
-            seenCount = maxOf(seenCount, ended + 1)
+        val here = (0 until list.childCount).map(list::getChildAt).firstNotNullOfOrNull { view ->
+            rows.getOrNull(list.getChildAdapterPosition(view))?.takeIf { !it.isDone }?.let { it to view.top }
         }
-        binding.extrasButton.beVisibleIf(seenCount > 0 && rows.isNotEmpty())
-        binding.extrasButton.text = getString(if (seenCount < rows.size) R.string.agent_approve_seen else R.string.agent_approve_all, seenCount)
+        rows = rows.filter { !it.isDone }
+        if (rows.isEmpty()) return finish()
+        list.adapter?.notifyDataSetChanged()
+        here?.let { (row, top) -> (list.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(rows.indexOf(row), top - list.paddingTop) }
+        showDone()
     }
 
-    private fun approve() {
-        if (isBusy) return
-        isBusy = true
-        val seen = rows.take(seenCount)
-        // the same photo can lie in two folders
-        val photos = seen.filter { it.key != null }.groupBy { it.key!! }.mapValues { (_, same) ->
-            val removed = same.flatMapTo(HashSet()) { it.removed }
-            same.flatMap { it.tags }.filter { it.source == TAG_FROM_AGENT && it.tag !in removed }.mapTo(HashSet()) { it.tag }
-        }
-        load({ Extras.dao(this).approve(photos) }) {
-            isBusy = false
-            rows = rows.drop(seen.size)
-            seenCount = 0
-            binding.extrasList.adapter?.notifyDataSetChanged()
-            binding.extrasList.scrollToPosition(0)
-            toast(getString(R.string.agent_approved, seen.size))
-            if (rows.isEmpty()) finish() else binding.extrasList.post(::showApprove)
+    /** What is still waiting on this photo is right. */
+    private fun acceptRest(row: Row) {
+        val key = row.key ?: return
+        // one that has just been tapped may still be on its way out
+        val right = row.tags.filter { it.source == TAG_FROM_AGENT && it.tag !in row.removed }.mapTo(HashSet()) { it.tag }
+        load({
+            Extras.dao(this).approve(mapOf(key to right))
+            Extras.tagsOf(this, listOf(row.path))[row.path].orEmpty()
+        }) {
+            row.isDone = true
+            update(row, it)
         }
     }
 
@@ -121,8 +121,18 @@ class AgentReviewActivity : ExtrasListActivity() {
     }
 
     private fun update(row: Row, tags: List<TagRow>) {
-        row.tags = tags
-        binding.extrasList.adapter?.notifyItemChanged(rows.indexOf(row), Unit)
+        // the last guess has been answered one by one
+        val isAnswered = !row.isDone && row.isWaiting && tags.none { it.source == TAG_FROM_AGENT }
+        // the same photo can lie in two folders
+        rows.filter { it === row || it.key != null && it.key == row.key }.forEach {
+            it.tags = tags
+            it.isDone = row.isDone || isAnswered
+            it.removed.addAll(row.removed)
+            it.removed.retainAll(row.removed)
+            binding.extrasList.adapter?.notifyItemChanged(rows.indexOf(it), Unit)
+        }
+        showDone()
+        if (isAnswered && row.key != null) load({ Extras.dao(this).approve(mapOf(row.key to emptySet())) }) {}
     }
 
     private fun taken(gone: Map<String, Set<String>>) = load({ Extras.tagsOf(this, gone.keys.toList()) }) { now ->
@@ -149,6 +159,11 @@ class AgentReviewActivity : ExtrasListActivity() {
         chips.addView(makeChip("+", ChipLook.OFF).apply {
             contentDescription = getString(R.string.tags)
             setOnClickListener { editAll(row) }
+        })
+        if (row.key == null) return
+        chips.addView(makeChip(getString(if (row.isDone) R.string.agent_photo_done else if (row.isWaiting) R.string.agent_accept_photo else R.string.agent_accept_nothing), if (row.isDone) ChipLook.OFF else ChipLook.WANTED).apply {
+            id = R.id.agent_accept_photo
+            if (!row.isDone) setOnClickListener { acceptRest(row) } else isEnabled = false
         })
     }
 

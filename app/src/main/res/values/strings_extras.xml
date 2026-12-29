@@ -124,7 +124,7 @@
     <string name="agent_no_photos">There are no photos to tag here</string>
     <string name="agent_is_busy">The agent is still working</string>
     <string name="agent_review">Check the tags</string>
-    <string name="agent_review_help">Tap the tags that are wrong, leave the right ones and approve. Tags with an outline only are new words: left on, they join your tags. The AI learns from both.</string>
+    <string name="agent_review_help">Tap the tags that are wrong and accept the rest with the green button. A photo is done only when no tag on it waits any more. Tags with an outline only are new words: accepted, they join your tags.</string>
     <string name="agent_review_empty">Nothing to check</string>
     <string name="sort_title">Match folders</string>
     <string name="sort_help">Nothing is moved until you press the button. Tap a photo to choose another folder or skip it.</string>
@@ -357,10 +357,12 @@
     <string name="peek_pages">Pages the AI looks at</string>
     <string name="film_pause">Play or pause the film</string>
     <string name="film_sound">Sound of films</string>
-    <string name="agent_approve_seen">Approve those seen so far (%d)</string>
-    <string name="agent_approve_all">Approve (%d)</string>
-    <string name="agent_approved">Approved photos: %d</string>
     <string name="tags_for_comics">Tags for %d comics</string>
+    <string name="agent_accept_photo">✓ The rest is right</string>
+    <string name="agent_accept_nothing">✓ Nothing to add</string>
+    <string name="agent_photo_done">✓ Done</string>
+    <string name="agent_hide_done">Hide those done (%d)</string>
+    <string name="agent_finish">Finish (%d)</string>
     <plurals name="story_photos">
         <item quantity="one">%d photo</item>
         <item quantity="other">%d photos</item>

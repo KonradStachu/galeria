@@ -124,7 +124,7 @@
     <string name="agent_no_photos">Nie ma tu zdjęć do otagowania</string>
     <string name="agent_is_busy">Agent jeszcze pracuje</string>
     <string name="agent_review">Przejrzyj tagi</string>
-    <string name="agent_review_help">Stuknij tagi, które nie pasują, dobre zostaw i zatwierdź. Te z samą obwódką to nowe słowa: zostawione dołączą do Twoich tagów. AI uczy się na jednym i drugim.</string>
+    <string name="agent_review_help">Stuknij tagi, które nie pasują, a resztę przyjmij zielonym przyciskiem. Zdjęcie jest gotowe dopiero, gdy żaden tag na nim nie czeka. Te z samą obwódką to nowe słowa: przyjęte dołączą do Twoich tagów.</string>
     <string name="agent_review_empty">Nie ma czego przeglądać</string>
     <string name="sort_title">Dopasuj foldery</string>
     <string name="sort_help">Nic się nie przenosi, dopóki nie naciśniesz przycisku. Stuknij zdjęcie, żeby wybrać inny folder albo je pominąć.</string>
@@ -357,10 +357,12 @@
     <string name="peek_pages">Strony, które ogląda AI</string>
     <string name="film_pause">Odtwórz albo zatrzymaj film</string>
     <string name="film_sound">Dźwięk filmów</string>
-    <string name="agent_approve_seen">Zatwierdź przejrzane (%d)</string>
-    <string name="agent_approve_all">Zatwierdź (%d)</string>
-    <string name="agent_approved">Zatwierdzone zdjęcia: %d</string>
     <string name="tags_for_comics">Tagi dla komiksów: %d</string>
+    <string name="agent_accept_photo">✓ Reszta pasuje</string>
+    <string name="agent_accept_nothing">✓ Jest dobrze</string>
+    <string name="agent_photo_done">✓ Gotowe</string>
+    <string name="agent_hide_done">Schowaj gotowe (%d)</string>
+    <string name="agent_finish">Zakończ (%d)</string>
     <plurals name="story_photos">
         <item quantity="one">%d zdjęcie</item>
         <item quantity="few">%d zdjęcia</item>
