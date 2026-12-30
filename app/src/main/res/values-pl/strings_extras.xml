@@ -412,4 +412,38 @@
         <item quantity="many">%d zdjęć</item>
         <item quantity="other">%d zdjęcia</item>
     </plurals>
+    <string name="bell_waiting">Do przejrzenia</string>
+    <string name="bell_settled">Załatwione</string>
+    <string name="bell_details">Szczegóły</string>
+    <string name="bell_look">Przejrzyj</string>
+    <string name="bell_open_again">Otwórz</string>
+    <string name="bell_to_check">do sprawdzenia</string>
+    <string name="bell_to_move">do przeniesienia</string>
+    <string name="bell_wrong_folder">chyba w złym folderze</string>
+    <string name="bell_wrong_tags">z tagami do sprawdzenia</string>
+    <string name="bell_more_photos">+%d</string>
+    <plurals name="bell_tags">
+        <item quantity="one">%d tag</item>
+        <item quantity="few">%d tagi</item>
+        <item quantity="many">%d tagów</item>
+        <item quantity="other">%d tagu</item>
+    </plurals>
+    <plurals name="bell_photos">
+        <item quantity="one">%d zdjęcie</item>
+        <item quantity="few">%d zdjęcia</item>
+        <item quantity="many">%d zdjęć</item>
+        <item quantity="other">%d zdjęcia</item>
+    </plurals>
+    <plurals name="bell_stories">
+        <item quantity="one">%d historia</item>
+        <item quantity="few">%d historie</item>
+        <item quantity="many">%d historii</item>
+        <item quantity="other">%d historii</item>
+    </plurals>
+    <plurals name="bell_on_photos">
+        <item quantity="one">do sprawdzenia na %d zdjęciu</item>
+        <item quantity="few">do sprawdzenia na %d zdjęciach</item>
+        <item quantity="many">do sprawdzenia na %d zdjęciach</item>
+        <item quantity="other">do sprawdzenia na %d zdjęcia</item>
+    </plurals>
 </resources>

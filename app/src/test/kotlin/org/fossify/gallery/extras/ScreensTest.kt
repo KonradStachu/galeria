@@ -2375,6 +2375,62 @@ class ScreensTest {
     }
 
     @Test
+    fun theBellShowsWhatStillWaitsAndWhatIsSettled() {
+        val names = knownTags(app).map { it.name }
+        fun note(job: Agent.Job, state: Agent.State = Agent.State(Agent.Phase.DONE), lines: List<String> = emptyList()) = AgentNotes.add(app, job, state, lines)
+        fun texts() = open(AgentBellActivity::class.java).let { screen ->
+            settle(1000)
+            screen to texts(screen.findViewById(R.id.extras_list))
+        }
+        note(Agent.Job.CHECK_TAGS, Agent.State(Agent.Phase.FAILED, error = "brak"))
+        background { StoryFinder.save(app, StoryFinding(emptyList(), 5)) }
+        note(Agent.Job.STORIES, Agent.State(Agent.Phase.DONE, stories = StoryFinding(emptyList(), 5)))
+        background { Agent.work(app, listOf(path("Samuraje")), Agent.Job.TAGS) { FakeEyes(names, ArrayList()) } }
+        note(Agent.Job.EXPAND, lines = listOf("sword"))
+        val rows = background { Extras.tagsOf(app, File(path("Samuraje")).listFiles()!!.filter { it.isFile }.map { it.path }) }.filterValues { list -> list.any { it.source == TAG_FROM_AGENT } }
+        val keys = background { Extras.index(app, rows.keys.toList()) }.values.toSet()
+        val guesses = background { Extras.dao(app).agentTags() }
+        assertEquals(keys, guesses.map { it.ckey }.toSet())
+        val swords = guesses.count { it.tag == "sword" }
+
+        val (screen, shown) = texts()
+        shoot(screen, "bell_waiting")
+        fun screenLine(count: Int, plural: Int) = screen.resources.getQuantityString(plural, count, count)
+        assertEquals("Do przejrzenia", shown.first())
+        assertTrue("$shown", "Rozszerz tag: sword" in shown && "${screenLine(swords, R.plurals.bell_photos)} do sprawdzenia" in shown)
+        assertTrue("$shown", "${screenLine(guesses.size, R.plurals.bell_tags)} ${screenLine(keys.size, R.plurals.bell_on_photos)}" in shown)
+        val settled = shown.drop(shown.indexOf("Załatwione"))
+        assertTrue("$settled", shown.indexOf("Załatwione") > 0 && "Tworzenie historii" in settled && "Sprawdź tagi" in settled && "Przypisz tagi" !in settled)
+
+        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
+        fun card(title: String) = (0 until list.childCount).map(list::getChildAt).first { title in texts(it) }
+        assertTrue("small photos", card("Przypisz tagi").findViewById<ViewGroup>(R.id.bell_photos).let { it.isShown && it.getChildAt(0) is android.widget.ImageView })
+        assertTrue(!card("Przypisz tagi").findViewById<View>(R.id.bell_details).isShown)
+        card("Przypisz tagi").findViewById<View>(R.id.bell_more).performClick()
+        settle(800)
+        assertTrue(card("Przypisz tagi").findViewById<TextView>(R.id.bell_details).let { it.isShown && it.text.startsWith("Gotowe") })
+        card("Przypisz tagi").findViewById<View>(R.id.bell_open).performClick()
+        assertEquals(AgentReviewActivity::class.java.name, shadowOf(screen).nextStartedActivity.component!!.className)
+        card("Tworzenie historii").performClick()
+        settle(800)
+        card("Tworzenie historii").findViewById<View>(R.id.bell_open).performClick()
+        assertEquals(StoryProposalsActivity::class.java.name, shadowOf(screen).nextStartedActivity.component!!.className)
+        card("Sprawdź tagi").performClick()
+        settle(800)
+        assertTrue("nothing to open after a failure", !card("Sprawdź tagi").findViewById<View>(R.id.bell_open).isShown)
+
+        // one tag decided about, then all of them
+        background { Extras.dao(app).acceptGuesses("sword", guesses.filter { it.tag == "sword" }.map { it.ckey }) }
+        val later = texts().second
+        assertTrue("$later", later.indexOf("Rozszerz tag: sword") > later.indexOf("Załatwione") && later.indexOf("Przypisz tagi") < later.indexOf("Załatwione"))
+        background { Extras.dao(app).agentTags().groupBy { it.tag }.forEach { (tag, rows) -> Extras.dao(app).acceptGuesses(tag, rows.map { it.ckey }) } }
+        val (end, last) = texts()
+        assertEquals("Załatwione", last.first())
+        assertTrue("$last", "Przypisz tagi" in last)
+        shoot(end, "bell_settled")
+    }
+
+    @Test
     fun aResultOfTheAgentIsCancelledWithoutTeachingIt() {
         (1..2).forEach { picture("DCIM/Ninja/n$it.png", it, 60, 60) }
         val names = knownTags(app).map { it.name }
@@ -2498,9 +2554,10 @@ class ScreensTest {
         assertEquals(1, AgentNotes.unseen(app))
         shoot(gallery, "bell_dot")
         val bell = open(AgentBellActivity::class.java)
+        settle(1000)
         shoot(bell, "bell")
         assertEquals(0, AgentNotes.unseen(app))
-        val row = bell.findViewById<RecyclerView>(R.id.extras_list).findViewHolderForAdapterPosition(0)!!.itemView
+        val row = bell.findViewById<RecyclerView>(R.id.extras_list).findViewHolderForAdapterPosition(1)!!.itemView
         row.performClick()
         assertEquals(AgentReviewActivity::class.java.name, shadowOf(bell).nextStartedActivity.component!!.className)
         AgentNotes.forgetForTests()

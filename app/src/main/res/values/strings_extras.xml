@@ -410,4 +410,30 @@
         <item quantity="one">%d photo</item>
         <item quantity="other">%d photos</item>
     </plurals>
+    <string name="bell_waiting">To look through</string>
+    <string name="bell_settled">Settled</string>
+    <string name="bell_details">Details</string>
+    <string name="bell_look">Look through</string>
+    <string name="bell_open_again">Open</string>
+    <string name="bell_to_check">to check</string>
+    <string name="bell_to_move">to move</string>
+    <string name="bell_wrong_folder">probably in a wrong folder</string>
+    <string name="bell_wrong_tags">with tags to check</string>
+    <string name="bell_more_photos">+%d</string>
+    <plurals name="bell_tags">
+        <item quantity="one">%d tag</item>
+        <item quantity="other">%d tags</item>
+    </plurals>
+    <plurals name="bell_photos">
+        <item quantity="one">%d photo</item>
+        <item quantity="other">%d photos</item>
+    </plurals>
+    <plurals name="bell_stories">
+        <item quantity="one">%d story</item>
+        <item quantity="other">%d stories</item>
+    </plurals>
+    <plurals name="bell_on_photos">
+        <item quantity="one">to check on %d photo</item>
+        <item quantity="other">to check on %d photos</item>
+    </plurals>
 </resources>

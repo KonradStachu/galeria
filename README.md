@@ -132,7 +132,7 @@ Rodzaj może też pociągać za sobą całość: `elf` może mieć w składzie `
 
 ## Agent AI
 
-Pracuje w tle, można wyjść z ekranu. Wynik czeka pod dzwonkiem.
+Pracuje w tle, można wyjść z ekranu. Wynik czeka pod dzwonkiem: u góry *Do przejrzenia* z liczbą tego, co jeszcze czeka na decyzję, niżej *Załatwione*.
 
 **Informacje o AI** (menu ⋮ w galerii i w zakładce Agent AI) pokazują, jak często AI ma rację: ogólnie i dla każdego tagu, o którym zdecydowałeś co najmniej 5 razy. Liczą się propozycje zaakceptowane i wyrzucone, a nie anulowane.
 
