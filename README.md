@@ -163,7 +163,8 @@ Z filmu AI ogląda kilka klatek, a z komiksu kilka stron. Po powiększeniu wida�
 1. Gotowy model rozpoznaje na zdjęciu tysiące rzeczy i opisuje je liczbami.
 2. Dla każdego Twojego tagu z co najmniej 5 zdjęciami aplikacja uczy na telefonie osobną, małą regułę.
 3. Tagi, które model zna, działają od razu. Twoje przykłady tylko je poprawiają.
-4. Postacie łatwo pomylić, więc przy nich AI musi być pewniejsze niż przy zwykłych tagach.
+4. Postacie łatwo pomylić, więc przy nich AI musi być pewniejsze niż przy zwykłych tagach. Sam wygląd w składzie (`female`, `fox ears`) nie wystarcza, żeby rozpoznać postać. Własną postać, której AI nie zna, rozpoznaje dopiero po co najmniej 5 Twoich zdjęciach.
+5. Przy włączonej opcji **Jedna postać na zdjęcie** (ekran AI) zostaje tylko postać, którą widać najlepiej na całym zdjęciu i w jego środku. Dwie równie wyraźne zostają obie, a w komiksach zostają wszystkie.
 
 | Twoja decyzja | Czego uczy |
 | --- | --- |

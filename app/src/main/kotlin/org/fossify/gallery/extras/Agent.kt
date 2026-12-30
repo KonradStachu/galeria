@@ -133,7 +133,7 @@ object Agent {
                 val everything = subjects(context, null)
                 look(context, everything.mapValues { it.value.files }, emptySet(), open)
                 state = State(Phase.TAGGING, state.done, state.total)
-                val result = expand(context, everything.keys, only.orEmpty())
+                val result = expand(context, everything, only.orEmpty(), open)
                 // what the message leads to: also to what was found earlier and still waits
                 val dao = Extras.dao(context)
                 tagged = only.orEmpty().filter { tag -> dao.rowsWithTag(tag).any { it.source == TAG_FROM_AGENT } }
@@ -154,7 +154,7 @@ object Agent {
             }
             if (only == null && !isStopped) context.config.wasGalleryAnalyzed = true
             state = State(Phase.TAGGING, state.done, state.total)
-            val report = tag(context, everything.keys, targets.keys, isBold = job == Job.TAGS)
+            val report = tag(context, everything, targets.keys, isBold = job == Job.TAGS, open)
             val shown = if (only == null) report.taggedKeys else report.seenKeys
             tagged = targets.filterKeys(shown::contains).values.map { it.path }
             State(Phase.DONE, report = report)
@@ -252,8 +252,11 @@ object Agent {
     /** [unseen] by photo: judged as if its tags were not known. The tag is given above [from], which for characters is more than the rule asks for. */
     private class Rule(
         val tag: String, val meaning: Meaning?, val rule: TagRule, val most: Int, val unseen: Map<String, Float>, val doubt: Float, val belongs: Float, val from: Float,
-        val veto: ((Map<Int, Float>) -> Boolean)?, val strangers: List<String>
+        val veto: ((Map<Int, Float>) -> Boolean)?, val strangers: List<String>, val isCharacter: Boolean
     ) {
+        /** Characters are mistaken too easily to be bold with them. */
+        val boldFrom get() = if (isCharacter) from else from - BOLDER
+
         fun allows(photo: Photo) = veto?.invoke(photo.guesses) != true
 
         /** From 0 to 1, where just enough is the same for every tag, however it was learned. */
@@ -262,7 +265,8 @@ object Agent {
 
     private class Knowledge(
         val vocabulary: List<KnownTag>, val photos: List<Photo>, val mean: FloatArray, val rows: List<TagRow>, val own: Map<String, Set<String>>,
-        val refused: Map<String, Set<String>>, val main: List<String>, val rules: List<Rule>, val learned: List<String>, val waiting: List<TagCount>
+        val refused: Map<String, Set<String>>, val main: List<String>, val rules: List<Rule>, val learned: List<String>, val waiting: List<TagCount>,
+        val concepts: Concepts, val characters: Characters
     )
 
     /** Learns from everything in [present], all tags or [only] some. */
@@ -295,7 +299,10 @@ object Agent {
         // guesses still to be accepted or taken off teach nothing yet
         val cancelled = AgentCancel.undecided(context, dao.reviewed().mapTo(HashSet()) { it.ckey })
         val waitingFor = rows.filter { it.source == TAG_FROM_AGENT }.groupBy({ it.tag }, { it.ckey }).mapValues { it.value.toSet() }
-            .let { now -> (now.keys + cancelled.keys).associateWith { now[it].orEmpty() + cancelled[it].orEmpty() } }
+            .let { now ->
+                val passed = PassedOver.all(context)
+                (now.keys + cancelled.keys + passed.keys).associateWith { now[it].orEmpty() + cancelled[it].orEmpty() + passed[it].orEmpty() }
+            }
 
         val characters = Characters.of(context)
         val learned = ArrayList<String>()
@@ -305,24 +312,26 @@ object Agent {
             val veto = concepts.vetoOf(tag)
             val strangers = concepts.strangersIn(tag)
             val isCharacter = tag in characters
+            // somebody the model has never met, so what he looks like fits many others and only examples can tell
+            val isUnique = isCharacter && !concepts.knowsCharacter(tag)
             val yes = photos.count { tag in own[it.key].orEmpty() }
             when {
                 yes >= TagRule.MIN_EXAMPLES -> {
                     learned.add(tag)
                     val lessons = lessons(photos, tag, meaning, own, refused[tag].orEmpty(), mean, gone, waitingFor[tag].orEmpty())
-                    val study = studyTag(lessons, meaning != null)
+                    val study = studyTag(lessons, meaning != null, isStrict = meaning == null || isUnique)
                     val unseen = lessons.indices.associate { lessons[it].key to study.unseen[it] }
-                    Rule(tag, meaning, study.rule, if (meaning != null) Int.MAX_VALUE else maxOf(20, yes * 3), unseen, study.doubt, study.belongs,
-                        if (isCharacter) maxOf(study.rule.threshold, study.belongs) else study.rule.threshold, veto, strangers)
+                    Rule(tag, meaning, study.rule, if (meaning != null && !isUnique) Int.MAX_VALUE else maxOf(20, yes * 3), unseen, study.doubt, study.belongs,
+                        if (isCharacter) maxOf(study.rule.threshold, study.belongs) else study.rule.threshold, veto, strangers, isCharacter)
                 }
-                meaning != null -> (if (isCharacter) TagRule.KNOWN_CHARACTER else 0f).let { from ->
-                    Rule(tag, meaning, TagRule.known(), Int.MAX_VALUE, emptyMap(), TagRule.KNOWN_DOUBT, from, from, veto, strangers)
+                meaning != null && !isUnique -> (if (isCharacter) TagRule.KNOWN_CHARACTER else 0f).let { from ->
+                    Rule(tag, meaning, TagRule.known(), Int.MAX_VALUE, emptyMap(), TagRule.KNOWN_DOUBT, from, from, veto, strangers, isCharacter)
                 }
                 else -> null.also { if (yes > 0) waiting.add(TagCount(tag, yes)) }
             }
         }
 
-        return Knowledge(vocabulary, photos, mean, rows, own, refused, main, rules, learned, waiting)
+        return Knowledge(vocabulary, photos, mean, rows, own, refused, main, rules, learned, waiting, concepts, characters)
     }
 
     /** Looks for tags that do not fit their photo and for those that seem to be missing. Changes nothing. */
@@ -331,18 +340,26 @@ object Agent {
         val settled = Extras.dao(context).confirmed().mapTo(HashSet()) { it.ckey to it.tag }
         val tags = known.rows.groupBy({ it.ckey }, { it.tag }).mapValues { it.value.toSet() }
         val chosen = known.photos.filter { it.key in targets && tags[it.key].orEmpty().any { tag -> tag !in FILE_TAGS } }
+        val isOneEnough = context.config.oneCharacter
+        val kin = Kin(known.characters, Extras.dao(context).recipes())
         val doubts = chosen.mapNotNull { photo ->
             val x = unpackFeatures(photo.packed, known.mean)
             val here = tags.getValue(photo.key)
             val wrong = ArrayList<Pair<Float, String>>()
             val missing = ArrayList<Pair<Float, String>>()
+            val names = here.filter { it in known.characters }.associateWithTo(HashMap()) { 1f }
             known.rules.forEach { rule ->
                 val score = rule.unseen[photo.key] ?: rule.rule.score(x, priorOf(photo, rule.meaning))
                 if (rule.tag in here) {
                     if (score < rule.doubt && (photo.key to rule.tag) !in settled) wrong.add(rule.doubt - score to rule.tag)
                 } else if (score > rule.belongs && rule.allows(photo) && isFree(photo.key, rule.tag, known.own, known.refused)) {
                     missing.add(score - rule.belongs to rule.tag)
+                    if (rule.isCharacter) names[rule.tag] = rule.sureness(score)
                 }
+            }
+            if (isOneEnough && targets.getValue(photo.key).files.size == 1) {
+                val kept = mainCharacters(names, known.concepts.crowd(photo.guesses) >= 0.5f, kin::isSame)
+                missing.removeAll { it.second in names && it.second !in kept }
             }
             if (wrong.isEmpty() && missing.isEmpty()) return@mapNotNull null
             wrong.sortByDescending { it.first }
@@ -354,11 +371,11 @@ object Agent {
     }
 
     /**
-     * Gives tags to [targets] with what was learned from [present]. When [isBold] the owner is going to look through these very photos,
+     * Gives tags to [targets] with what was learned from [everything]. When [isBold] the owner is going to look through these very photos,
      * and taking a wrong tag off is quicker for him than typing a missing one, so there are also some it is less sure of.
      */
-    private fun tag(context: Context, present: Set<String>, targets: Set<String>, isBold: Boolean): Report {
-        val known = learn(context, present) ?: return Report(0, 0, emptyList(), emptyList(), emptyList())
+    private fun tag(context: Context, everything: Map<String, Subject>, targets: Set<String>, isBold: Boolean, open: () -> Eyes): Report {
+        val known = learn(context, everything.keys) ?: return Report(0, 0, emptyList(), emptyList(), emptyList())
         val dao = Extras.dao(context)
         val mean = known.mean
         val own = known.own
@@ -374,7 +391,7 @@ object Agent {
             rules.forEachIndexed { i, rule ->
                 val score = rule.rule.score(x, priorOf(photo, rule.meaning))
                 val isEnough = score > rule.from
-                if ((isEnough || isBold && score > rule.from - BOLDER) && rule.allows(photo) && isFree(photo.key, rule.tag, own, refused)) {
+                if ((isEnough || isBold && score > rule.boldFrom) && rule.allows(photo) && isFree(photo.key, rule.tag, own, refused)) {
                     if (isEnough) scored[i].add(score to photo.key) else weak.add(score to i)
                 }
             }
@@ -396,7 +413,8 @@ object Agent {
         val guessesOf = chosen.associate { it.key to it.guesses }
         proposed.mapTo(sure) { GuessScore(it.ckey, it.tag, numbers[it.tag]?.let(guessesOf.getValue(it.ckey)::get) ?: 0f) }
 
-        addCompanions(Concepts.of(known.vocabulary, dao), Companions(dao.recipes()), chosen, own, refused, found, sure)
+        keepMain(context, known, everything, targets, null, found, sure, open)
+        addCompanions(known.concepts, Companions(dao.recipes()), chosen, own, refused, found, sure)
 
         val seen = chosen.mapTo(HashSet()) { it.key }
         dao.replaceAgentTags(seen, found, sure, leastPhotos)
@@ -435,17 +453,17 @@ object Agent {
      * Looks through the whole gallery for a few chosen tags only. The owner goes through everything it finds, so it may be bolder
      * than usual. All other tags stay as they are.
      */
-    private fun expand(context: Context, present: Set<String>, tags: List<String>): Expansion {
+    private fun expand(context: Context, everything: Map<String, Subject>, tags: List<String>, open: () -> Eyes): Expansion {
         val dao = Extras.dao(context)
         // choosing a word from the library makes it an own one
         val main = dao.mainTags().toSet()
         tags.filter { it !in main }.forEach { dao.acceptTag(it, false) }
-        val known = learn(context, present, tags.toSet()) ?: return Expansion(emptyList(), tags, !isStopped)
+        val known = learn(context, everything.keys, tags.toSet()) ?: return Expansion(emptyList(), tags, !isStopped)
         val sure = ArrayList<GuessScore>()
         val found = known.rules.flatMap { rule ->
             known.photos.filter { rule.allows(it) && isFree(it.key, rule.tag, known.own, known.refused) }
                 .map { rule.rule.score(unpackFeatures(it.packed, known.mean), priorOf(it, rule.meaning)) to it.key }
-                .filter { it.first > rule.from - BOLDER }
+                .filter { it.first > rule.boldFrom }
                 .sortedByDescending { it.first }.take(rule.most)
                 .onEach { (score, key) -> sure.add(GuessScore(key, rule.tag, rule.sureness(score))) }
                 .map { TagRow(it.second, rule.tag, TAG_FROM_AGENT) }
@@ -453,9 +471,105 @@ object Agent {
         dropForbidden(found, known.rules, found + known.rows)
         val before = known.rows.filter { it.source == TAG_FROM_AGENT }.mapTo(HashSet()) { it.ckey to it.tag }
         val able = known.rules.map { it.tag }
-        dao.replaceAgentTagsOf(able, present, found, sure)
+        keepMain(context, known, everything, everything.keys, able.toSet(), found, sure, open)
+        dao.replaceAgentTagsOf(able, everything.keys, found, sure)
         val fresh = found.filter { (it.ckey to it.tag) !in before }.groupingBy { it.tag }.eachCount()
         return Expansion(able.map { TagCount(it, fresh[it] ?: 0) }.sortedByDescending { it.cnt }, tags - able.toSet(), !isStopped)
+    }
+
+    /**
+     * Leaves only the character each photo is about, see [mainCharacters]. Also one that the owner has put there, or that the model
+     * is sure of but nobody asked about, can turn out to be that one. When [only] some tags are looked for, the others stay as they are.
+     */
+    private fun keepMain(
+        context: Context, known: Knowledge, everything: Map<String, Subject>, targets: Set<String>, only: Set<String>?,
+        found: MutableList<TagRow>, sure: MutableList<GuessScore>, open: () -> Eyes
+    ) {
+        if (!context.config.oneCharacter) return PassedOver.replace(context, targets, only, emptyList())
+        val dao = Extras.dao(context)
+        val characters = known.characters
+        val kin = Kin(characters, dao.recipes())
+        val rules = known.rules.associateBy { it.tag }
+        val names = known.vocabulary.filter { it.isCharacter && it.name.isNotEmpty() }.associateBy { it.index }
+        val numbers = names.values.associate { it.name to it.index }
+        val sureOf = sure.associate { (it.ckey to it.tag) to it.sure }
+        // a comic is about many
+        val here = found.filter { it.tag in characters && everything[it.ckey]?.files?.size == 1 }.groupBy({ it.ckey }, { it.tag })
+        val others = if (only == null) emptyMap() else {
+            val waiting = known.rows.filter { it.source == TAG_FROM_AGENT && it.tag !in only && it.ckey in here && it.tag in characters }.mapTo(HashSet()) { it.ckey to it.tag }
+            waiting.map { it.first }.distinct().chunked(500).flatMap(dao::scoresOn).filter { (it.ckey to it.tag) in waiting }.groupBy { it.ckey }
+        }
+        // whom the model takes somebody unknown to it for
+        val mistaken = here.values.flatten().distinct().filter { !known.concepts.knowsCharacter(it) }.associateWith { tag ->
+            val examples = known.photos.filter { tag in known.own[it.key].orEmpty() }
+            examples.flatMap { photo -> photo.guesses.filter { it.key in names && it.value >= 0.5f }.keys }.groupingBy { it }.eachCount()
+                .filter { it.value >= 2 && it.value * 5 >= examples.size }.keys.mapTo(HashSet()) { names.getValue(it).name }
+        }
+
+        class Contest(val photo: Photo, val tags: List<String>, val sure: Map<String, Float>, val lost: Set<String>)
+
+        val contests = known.photos.mapNotNull { photo ->
+            val tags = here[photo.key] ?: return@mapNotNull null
+            val all = HashMap<String, Float>()
+            fun add(tag: String, value: Float) {
+                all[tag] = maxOf(all[tag] ?: 0f, value)
+            }
+            tags.forEach { add(it, sureOf[photo.key to it] ?: 0f) }
+            photo.guesses.forEach { (index, value) -> names[index]?.name?.takeIf { value >= 0.75f && photo.key !in known.refused[it].orEmpty() }?.let { add(it, value) } }
+            others[photo.key].orEmpty().forEach { add(it.tag, it.sure) }
+            val own = known.own[photo.key].orEmpty().filter { it in characters }
+            own.forEach { add(it, 1f) }
+            val lost = tags.flatMapTo(HashSet()) { mistaken[it].orEmpty() } - own.toSet()
+            all.keys.removeAll(lost)
+            if (lost.none(tags::contains) && mainCharacters(all, false, kin::isSame).size == all.size) null else Contest(photo, tags, all, lost)
+        }
+        val unclear = contests.filter { mainCharacters(it.sure, false, kin::isSame).size < it.sure.size }
+        val middles = lookAtMiddles(context, unclear.associate { it.photo.key to everything.getValue(it.photo.key).files[0] }, open)
+        val gone = HashSet<Pair<String, String>>()
+        contests.forEach { contest ->
+            val key = contest.photo.key
+            val own = known.own[key].orEmpty()
+            val middle = middles[key]?.takeIf { it.features.isNotEmpty() }?.let {
+                Photo(key, it.features, known.concepts.withOwnTags(readGuesses(it.guesses), own, known.refused.filterValues { keys -> key in keys }.keys))
+            }
+            val x = middle?.let { unpackFeatures(it.packed, known.mean) }
+            val visible = contest.sure.mapValues { (tag, whole) ->
+                val rule = rules[tag]
+                val inside = when {
+                    middle == null || tag in own -> whole
+                    rule != null && tag in contest.tags -> rule.sureness(rule.rule.score(x!!, priorOf(middle, rule.meaning)))
+                    tag in numbers -> middle.guesses[numbers.getValue(tag)] ?: 0f
+                    else -> whole
+                }
+                (whole + inside) / 2
+            }
+            val kept = mainCharacters(visible, known.concepts.crowd(contest.photo.guesses) >= 0.5f, kin::isSame)
+            contest.tags.filter { it !in kept }.mapTo(gone) { key to it }
+        }
+        found.removeAll { (it.ckey to it.tag) in gone }
+        sure.removeAll { (it.ckey to it.tag) in gone }
+        PassedOver.replace(context, targets, only, gone.map { TagRow(it.first, it.second, TAG_FROM_AGENT) })
+    }
+
+    /** Each is looked at once. Those left out when it was stopped are judged by the whole photo. */
+    private fun lookAtMiddles(context: Context, paths: Map<String, String>, open: () -> Eyes): Map<String, Middle> {
+        val dao = Extras.dao(context)
+        val result = paths.keys.chunked(500).flatMap(dao::middlesOf).associateByTo(HashMap()) { it.ckey }
+        val left = paths.filter { it.key !in result && fileTagOf(it.value) == null }
+        if (left.isEmpty() || isStopped) return result
+        open().use { eyes ->
+            var done = 0
+            for ((key, path) in left) {
+                if (isStopped) break
+                state = State(Phase.LOOKING, done++, left.size)
+                val sight = eyes.lookAtMiddle(path) ?: continue
+                val middle = remember(key, listOf(sight)).let { Middle(key, it.features, it.guesses) }
+                dao.putMiddles(listOf(middle))
+                result[key] = middle
+            }
+        }
+        state = State(Phase.TAGGING, state.done, state.total)
+        return result
     }
 
     /** A tag that must not stand next to a learned one is given up where that one has just been found, or was before. */
@@ -480,7 +594,7 @@ object Agent {
             // words the owner has made own tags of matter to him, also plain ones that are not proposed otherwise
             val used = seen.filter { (tag, sure) -> tag.name in parts && tag.name !in main && sure >= 0.5f }
             val others = seen
-                .filter { (tag, sure) -> tag.canPropose && tag.name !in main && sure >= (if (tag.isCharacter) 0.75f else 0.5f) - (if (isBold) 0.15f else 0f) }
+                .filter { (tag, sure) -> tag.canPropose && tag.name !in main && sure >= (if (tag.isCharacter) 0.75f else if (isBold) 0.35f else 0.5f) }
                 .sortedByDescending { (tag, sure) -> sure * ln(1e7f / tag.count) }
                 .take(if (isBold) BOLD_PROPOSALS else PROPOSALS)
             (used + others).distinctBy { it.first.name }

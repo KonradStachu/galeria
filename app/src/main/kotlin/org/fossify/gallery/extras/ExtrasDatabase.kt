@@ -64,6 +64,10 @@ data class MainTag(@PrimaryKey val tag: String)
 @Entity(tableName = "looks")
 class Look(@PrimaryKey val ckey: String, val features: ByteArray, val guesses: String)
 
+/** What the model saw in the middle of a photo only. Looked at when more than one character is found. */
+@Entity(tableName = "middles")
+class Middle(@PrimaryKey val ckey: String, val features: ByteArray, val guesses: String)
+
 /** A tag taken off a photo never comes back from the agent. ckey "*" stands for every photo. */
 @Entity(tableName = "rejected_tags", primaryKeys = ["ckey", "tag"])
 data class RejectedTag(val ckey: String, val tag: String)
@@ -371,6 +375,12 @@ abstract class ExtrasDao {
 
     @Query("DELETE FROM placed WHERE ckey = :key")
     abstract fun removePlaced(key: String)
+
+    @Query("SELECT * FROM middles WHERE ckey IN (:keys)")
+    abstract fun middlesOf(keys: List<String>): List<Middle>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract fun putMiddles(rows: List<Middle>)
 
     @Query("SELECT * FROM looks WHERE ckey IN (:keys)")
     abstract fun looksFor(keys: List<String>): List<Look>
@@ -826,8 +836,8 @@ abstract class ExtrasDao {
 @Database(
     entities = [MediaKey::class, TagRow::class, Story::class, StoryItem::class, Reaction::class, ViewStat::class,
         FolderType::class, PhotoOrder::class, LikedTag::class, MainTag::class,
-        Look::class, RejectedTag::class, AgentBefore::class, Placed::class, TagChange::class, ConfirmedTag::class, Reviewed::class, RecipePart::class, AcceptedTag::class, FolderBan::class, LogPhoto::class, GuessScore::class, HeldTag::class],
-    version = 14,
+        Look::class, RejectedTag::class, AgentBefore::class, Placed::class, TagChange::class, ConfirmedTag::class, Reviewed::class, RecipePart::class, AcceptedTag::class, FolderBan::class, LogPhoto::class, GuessScore::class, HeldTag::class, Middle::class],
+    version = 15,
     exportSchema = false
 )
 abstract class ExtrasDatabase : RoomDatabase() {
@@ -839,7 +849,7 @@ abstract class ExtrasDatabase : RoomDatabase() {
 
         fun get(context: Context): ExtrasDatabase = db ?: synchronized(this) {
             db ?: Room.databaseBuilder(context.applicationContext, ExtrasDatabase::class.java, "extras.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
                 .build().also { db = it }
         }
 
@@ -868,6 +878,12 @@ abstract class ExtrasDatabase : RoomDatabase() {
         private val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE IF NOT EXISTS `placed` (`ckey` TEXT NOT NULL, PRIMARY KEY(`ckey`))")
+            }
+        }
+
+        private val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `middles` (`ckey` TEXT NOT NULL, `features` BLOB NOT NULL, `guesses` TEXT NOT NULL, PRIMARY KEY(`ckey`))")
             }
         }
 

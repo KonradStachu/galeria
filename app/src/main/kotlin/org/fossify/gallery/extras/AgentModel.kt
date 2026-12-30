@@ -28,6 +28,9 @@ interface Eyes : AutoCloseable {
 
     /** Also looks at parts of the picture, to see things too small in the whole one. Takes several times longer. */
     fun lookClosely(path: String): Sight? = look(path)
+
+    /** Only what is in the middle of the picture. */
+    fun lookAtMiddle(path: String): Sight? = null
 }
 
 private val OFF_LIMITS = Regex("\\b(loli|shota)(s|con)?\\b")
@@ -85,6 +88,14 @@ class ModelEyes(context: Context) : Eyes {
         val picture = open(path, SIDE) ?: return null
         val turn = turnOf(path)
         paint(picture, turn, 0.5f, 0.5f, 1f)
+        picture.recycle()
+        return see()
+    }
+
+    override fun lookAtMiddle(path: String): Sight? {
+        if (fileTagOf(path) != null) return null
+        val picture = open(path, (SIDE / PART).toInt()) ?: return null
+        paint(picture, turnOf(path), 0.5f, 0.5f, PART)
         picture.recycle()
         return see()
     }

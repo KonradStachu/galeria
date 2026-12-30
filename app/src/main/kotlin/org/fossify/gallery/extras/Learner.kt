@@ -54,7 +54,8 @@ fun learnTag(all: List<Example>, isKnown: Boolean): TagRule = studyTag(all, isKn
  */
 class TagStudy(val rule: TagRule, val unseen: FloatArray, val doubt: Float, val belongs: Float)
 
-fun studyTag(all: List<Example>, isKnown: Boolean): TagStudy {
+/** [isStrict] for a tag that must not be mistaken for anything the owner has already said no to. */
+fun studyTag(all: List<Example>, isKnown: Boolean, isStrict: Boolean = !isKnown): TagStudy {
     val first = unseenScores(all, isKnown)
     val typical = all.indices.filter { all[it].isYes }.map { first[it] }.sorted().let { it[it.size / 4] }
     val examples = all.filterIndexed { i, e -> e.weight >= 1f || first[i] < typical }
@@ -79,7 +80,7 @@ fun studyTag(all: List<Example>, isKnown: Boolean): TagStudy {
     }
     val belongs = maxOf(threshold, typical)
     // a made-up tag has nothing but these examples behind it, so it must beat every sure counterexample
-    if (!isKnown) examples.indices.filter { !examples[it].isYes && examples[it].weight >= 1f }.maxOfOrNull { scores[it] }?.let { threshold = maxOf(threshold, it) }
+    if (isStrict) examples.indices.filter { !examples[it].isYes && examples[it].weight >= 1f }.maxOfOrNull { scores[it] }?.let { threshold = maxOf(threshold, it) }
     val without = all.indices.filter { !all[it].isYes }
     val looked = without.filter { all[it].weight >= 1f }.ifEmpty { without }.map { first[it] }.sorted()
     // where the tag is easy to tell, everything below nearly all of its photos is suspicious, not only what looks like most of the others

@@ -69,7 +69,10 @@ class AgentActivity : ExtrasListActivity() {
     private lateinit var stories: Card
     private lateinit var expand: Card
     private lateinit var analyze: Card
+    private lateinit var oneSwitch: com.google.android.material.materialswitch.MaterialSwitch
     private var looked = -1
+    private var wasTagging = false
+    private lateinit var one: Card
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -107,11 +110,19 @@ class AgentActivity : ExtrasListActivity() {
         stories = card(R.id.agent_stories, R.drawable.ic_story_vector, R.string.agent_stories, R.string.agent_stories_help) {
             AgentPickActivity.start(this, Agent.Job.STORIES)
         }
+        one = card(R.id.agent_one_character, R.drawable.ic_agent_plain_vector, R.string.one_character, R.string.one_character_help) { oneSwitch.toggle() }
+        oneSwitch = com.google.android.material.materialswitch.MaterialSwitch(this).apply {
+            id = R.id.agent_one_character_switch
+            contentDescription = getString(R.string.one_character)
+            isChecked = config.oneCharacter
+            setOnCheckedChangeListener { _, isOn -> config.oneCharacter = isOn }
+        }
+        one.view.addView(oneSwitch, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = margin / 2 })
         analyze = card(R.id.agent_analyze, R.drawable.ic_agent_plain_vector, R.string.agent_analyze, R.string.agent_analyze_first, ::chooseAnalysis)
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(margin, margin / 2, margin, margin)
-            listOf(status, progress, tags.view, expand.view, folders.view, checkTags.view, checkFolders.view, recipes.view, stories.view, analyze.view).forEach {
+            listOf(status, progress, tags.view, expand.view, folders.view, checkTags.view, checkFolders.view, recipes.view, stories.view, analyze.view, one.view).forEach {
                 addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = margin })
             }
         }
@@ -199,11 +210,16 @@ class AgentActivity : ExtrasListActivity() {
         val state = Agent.state
         val isReady = config.wasGalleryAnalyzed
         listOf(tags, folders, checkTags, checkFolders, recipes, stories, expand).forEach { paint(it, isReady && !state.isBusy) }
+        paint(one, !state.isBusy)
+        oneSwitch.isEnabled = !state.isBusy
         paint(analyze, !state.isBusy, isGreen = !isReady && !state.isBusy)
         analyze.text.setText(if (isReady) R.string.agent_analyze_again else R.string.agent_analyze_first)
 
         progress.beVisibleIf(state.isBusy)
         binding.extrasButton.beVisibleIf(state.isBusy)
+        // a second look at some photos can be stopped as well
+        if (wasTagging && state.phase == Agent.Phase.LOOKING) binding.extrasButton.isEnabled = true
+        wasTagging = state.phase == Agent.Phase.TAGGING
         if (state.phase == Agent.Phase.TAGGING) binding.extrasButton.isEnabled = false else if (!state.isBusy) binding.extrasButton.isEnabled = true
         if (state.isBusy) {
             val isUnknown = state.total == 0 || state.phase == Agent.Phase.TAGGING

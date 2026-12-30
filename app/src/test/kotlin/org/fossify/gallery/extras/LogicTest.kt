@@ -322,6 +322,38 @@ class LogicTest {
     }
 
     @Test
+    fun thereIsOneMainCharacterUnderAllItsNames() {
+        val recipes = listOf(RecipePart("moja ahri", "ahri (league of legends)", PART_NEEDED), RecipePart("moja ahri", "hat", PART_NEEDED), RecipePart("jinx", "hat", PART_NEEDED))
+        val library = listOf(LibraryTag("ahri (league of legends)", 9, true), LibraryTag("star guardian ahri", 9, true), LibraryTag("jinx", 9, true), LibraryTag("hat", 9, false))
+        val kin = Kin(Characters(library, recipes, emptySet(), emptySet(), emptySet()), recipes)
+        fun main(isCrowd: Boolean, vararg sure: Pair<String, Float>) = mainCharacters(sure.toMap(), isCrowd, kin::isSame)
+        assertTrue(kin.isSame("moja ahri", "ahri (league of legends)") && kin.isSame("ahri (league of legends)", "star guardian ahri"))
+        assertTrue("a hat is not a person", !kin.isSame("moja ahri", "jinx"))
+        assertEquals(setOf("jinx"), main(false, "jinx" to 0.9f, "moja ahri" to 0.85f))
+        assertEquals(setOf("jinx", "moja ahri"), main(true, "jinx" to 0.9f, "moja ahri" to 0.85f))
+        assertEquals("somebody behind", setOf("jinx"), main(true, "jinx" to 0.9f, "moja ahri" to 0.6f))
+        assertEquals(setOf("moja ahri", "ahri (league of legends)", "star guardian ahri"), main(false, "moja ahri" to 0.9f, "jinx" to 0.8f, "star guardian ahri" to 0.4f, "ahri (league of legends)" to 0.5f))
+        assertEquals(emptySet<String>(), main(false))
+    }
+
+    @Test
+    fun looksAloneDoNotMakeACharacter() {
+        val vocabulary = File("src/main/assets/agent/tags.tsv").readLines().mapIndexed { i, line -> line.split('\t').let { KnownTag(i, it[0], it[1] == "4", it[2].toInt(), it[3] == "1") } }
+        val number = vocabulary.associate { it.name to it.index }
+        val ahri = "ahri (league of legends)"
+        val concepts = Concepts(vocabulary, listOf(
+            RecipePart(ahri, "fox ears", PART_NEEDED), RecipePart("moja ahri", ahri, PART_NEEDED), RecipePart("moja ahri", "sword", PART_NEEDED), RecipePart("moja", "fox ears", PART_NEEDED)
+        ))
+        fun sure(tag: String, vararg seen: Pair<String, Float>) = concepts.meaningOf(tag)!!(seen.associate { number.getValue(it.first) to it.second })
+        assertEquals(0f, sure(ahri, "fox ears" to 0.9f), 0.001f)
+        assertEquals(0.8f, sure(ahri, ahri to 0.8f), 0.001f)
+        assertEquals(0.7f, sure("moja ahri", ahri to 0.8f, "sword" to 0.7f), 0.001f)
+        assertEquals(listOf(true, true, false), listOf(ahri, "moja ahri", "moja").map(concepts::knowsCharacter))
+        fun crowd(vararg seen: Pair<String, Float>) = concepts.crowd(seen.associate { number.getValue(it.first) to it.second }) >= 0.5f
+        assertEquals(listOf(true, true, false, false), listOf(crowd("2girls" to 0.9f), crowd("1girl" to 0.9f, "1boy" to 0.8f), crowd("1girl" to 0.9f), crowd("1girl" to 0.9f, "1boy" to 0.8f, "solo" to 0.9f)))
+    }
+
+    @Test
     fun aTagCanBeMadeOfOthers() {
         val vocabulary = File("src/main/assets/agent/tags.tsv").readLines().mapIndexed { i, line -> line.split('\t').let { KnownTag(i, it[0], it[1] == "4", it[2].toInt(), it[3] == "1") } }
         val number = vocabulary.associate { it.name to it.index }

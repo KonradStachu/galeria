@@ -1030,6 +1030,103 @@ class ScreensTest {
     }
 
     @Test
+    fun aPhotoIsAboutOneCharacter() {
+        (1..4).forEach { picture("DCIM/Ninja/n$it.png", it, 60, 60) }
+        val vocabulary = knownTags(app)
+        val (ahri, jinx, girls) = listOf("ahri (league of legends)", "jinx (league of legends)", "multiple girls").map { name -> vocabulary.first { it.name == name }.index }
+        val seen = ArrayList<String>()
+        fun sight(vararg scores: Pair<Int, Float>) = Sight(FloatArray(768) { 0.1f }, FloatArray(vocabulary.size).also { all -> scores.forEach { all[it.first] = it.second } })
+        val eyes = object : Eyes {
+            override fun look(path: String) = when (File(path).name) {
+                "n1.png", "n3.png" -> sight(ahri to 0.8f, jinx to 0.9f)
+                "n2.png" -> sight(ahri to 0.9f, jinx to 0.93f, girls to 0.95f)
+                "n4.png" -> sight(jinx to 0.9f)
+                else -> sight()
+            }
+
+            override fun lookAtMiddle(path: String): Sight? {
+                seen.add(File(path).name)
+                return if (path.endsWith("n1.png")) sight(ahri to 0.9f, jinx to 0.1f) else if (path.endsWith("n2.png")) sight(ahri to 0.9f, jinx to 0.9f) else null
+            }
+
+            override fun close() = Unit
+        }
+        val names = setOf("ahri (league of legends)", "jinx (league of legends)")
+        fun tags(at: Int) = background { Extras.tagsOf(app, listOf(path("Ninja/n$at.png"))).values.flatten() }.map { it.tag }.filter { it in names }.toSet()
+        fun run() = background { Agent.work(app, null, Agent.Job.ANALYZE) { eyes } }
+        background {
+            fillGalleryCache()
+            names.forEach { Extras.dao(app).acceptTag(it, false) }
+        }
+        run()
+        assertEquals("the one in the middle", setOf("ahri (league of legends)"), tags(1))
+        assertEquals("both are as clear", names, tags(2))
+        assertEquals("the surer one", setOf("jinx (league of legends)"), tags(3))
+        assertEquals(setOf("jinx (league of legends)"), tags(4))
+        assertEquals("only where it is needed", setOf("n1.png", "n2.png", "n3.png"), seen.toSet())
+        background {
+            val key = Extras.index(app, listOf(path("Ninja/n1.png"))).values.first()
+            assertEquals("it may be there, so nothing is learned", setOf(key), PassedOver.all(app)["jinx (league of legends)"])
+            assertTrue(Extras.dao(app).rejected().isEmpty())
+        }
+        seen.clear()
+        run()
+        assertTrue("each middle is looked at once", "n1.png" !in seen && "n2.png" !in seen)
+        // looking for one tag knows about the others
+        background { Agent.work(app, listOf("jinx (league of legends)"), Agent.Job.EXPAND) { eyes } }
+        assertEquals(setOf("ahri (league of legends)"), tags(1))
+        // what the owner has put there counts most
+        background { Extras.changeTags(app, listOf(path("Ninja/n4.png")), setOf("ahri (league of legends)"), emptySet()) }
+        run()
+        assertEquals(setOf("ahri (league of legends)"), tags(4))
+
+        val screen = open(AgentActivity::class.java)
+        settle(500)
+        screen.findViewById<View>(R.id.agent_one_character).performClick()
+        assertTrue(!app.config.oneCharacter)
+        shoot(screen, "one_character")
+        run()
+        assertEquals(names, tags(1))
+        assertTrue(background { PassedOver.all(app) }.isEmpty())
+        app.config.oneCharacter = true
+    }
+
+    @Test
+    fun anOwnCharacterIsKnownFromExamplesAndNotFromLooksAlone() {
+        (1..30).forEach { picture("DCIM/Ninja/n$it.png", it, 60, 60) }
+        val vocabulary = knownTags(app)
+        val girl = vocabulary.first { it.name == "1girl" }.index
+        // all are girls, the first fifteen are her
+        val eyes = object : Eyes {
+            override fun look(path: String): Sight {
+                val at = File(path).name.filter(Char::isDigit).toIntOrNull() ?: 0
+                val random = kotlin.random.Random(at)
+                return Sight(FloatArray(768) { random.nextFloat() - 0.5f + if (it < 100 && at in 1..15) 1.5f else if (it in 100..200) 1.5f else 0f }, FloatArray(vocabulary.size).also { it[girl] = 0.95f })
+            }
+
+            override fun close() = Unit
+        }
+        fun photos(range: IntRange) = range.map { path("Ninja/n$it.png") }
+        fun has(at: Int) = background { Extras.tagsOf(app, photos(at..at)).values.flatten() }.any { it.tag == "moja" }
+        background {
+            fillGalleryCache()
+            Extras.dao(app).acceptTag("moja", false)
+            Extras.dao(app).saveRecipe("moja", listOf(RecipePart("moja", "female", PART_NEEDED)))
+        }
+        app.config.characterTags = setOf("moja")
+        background { Agent.work(app, null, Agent.Job.ANALYZE) { eyes } }
+        assertTrue("every girl would be her", (1..30).none(::has))
+        background {
+            Extras.changeTags(app, photos(1..10), setOf("moja"), emptySet())
+            Extras.changeTags(app, photos(16..25), setOf("inna"), emptySet())
+            Agent.work(app, null, Agent.Job.ANALYZE) { eyes }
+        }
+        assertTrue("some of the others are found: ${(11..15).filter(::has)}", (11..15).count(::has) >= 3)
+        assertEquals("and nobody else", emptyList<Int>(), (16..30).filter(::has))
+        app.config.characterTags = emptySet()
+    }
+
+    @Test
     fun charactersAreTiedToWhatTheAgentKnowsAndNeedMoreCertainty() {
         (1..2).forEach { picture("DCIM/Ninja/n$it.png", it, 60, 60) }
         val vocabulary = knownTags(app)
@@ -1094,10 +1191,10 @@ class ScreensTest {
         settle(500)
         assertEquals(listOf("ahri"), waiting())
         shoot(again, "tags_agent_characters")
-        // chosen photos get less certain ones too, the owner looks through them anyway
+        // chosen photos get less certain words too, the owner looks through them anyway, but not less certain characters
         background {
             Agent.work(app, listOf(path("Ninja/n2.png")), Agent.Job.TAGS) { eyes }
-            assertEquals(setOf("sword", "ahri", "league of legends"), tags(2))
+            assertEquals(setOf("sword", "league of legends"), tags(2))
             // a long name the owner uses himself is not taken away
             Extras.dao(app).acceptTag("miku", false)
             Extras.changeTags(app, listOf(path("Ninja/n1.png")), setOf("hatsune miku"), emptySet())

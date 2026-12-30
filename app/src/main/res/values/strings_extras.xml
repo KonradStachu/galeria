@@ -138,6 +138,8 @@
     <string name="agent_undo_question">Take off the tags from the last run? Your own tags stay.</string>
     <string name="agent_cancel_question">Throw away what the AI has proposed and is still waiting (%d)? What is approved stays. The AI will not take the rest for mistakes.</string>
     <string name="tag_cancel_question">Take “%1$s” off all photos that wait for a decision (%2$d)? Accepted ones stay. The AI learns nothing from it.</string>
+    <string name="one_character">One character per photo</string>
+    <string name="one_character_help">The AI keeps only the one that is seen best. Two equally clear ones both stay. Works from the next analysis on.</string>
     <string name="agent_cancel_nothing">Nothing is waiting here any more</string>
     <string name="agent_cancelled">Cancelled</string>
     <string name="agent_undone">Undone</string>

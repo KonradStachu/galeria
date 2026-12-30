@@ -25,6 +25,7 @@ class Concepts(vocabulary: List<KnownTag>, recipes: List<RecipePart> = emptyList
     // numbers of parts the owner has put on a photo by hand, below those of the model
     private val partNumbers = recipes.map { it.part }.distinct().withIndex().associate { it.value to -1 - it.index }
     private val byName = vocabulary.associate { it.name to it.index }
+    private val characterNames = vocabulary.filter { it.isCharacter && it.name.isNotEmpty() }.mapTo(HashSet()) { it.name }
 
     private fun any(vararg names: String): Meaning = anyOf(names.mapNotNull(byName::get))
 
@@ -34,6 +35,13 @@ class Concepts(vocabulary: List<KnownTag>, recipes: List<RecipePart> = emptyList
 
     private val female = any("1girl", "2girls", "3girls", "4girls", "5girls", "6+girls", "multiple girls", "mature female", "old woman", "furry female", "monster girl")
     private val male = any("1boy", "2boys", "3boys", "4boys", "5boys", "6+boys", "multiple boys", "male focus", "mature male", "old man", "furry male", "monster boy")
+
+    /** More than one person, judged by the model. */
+    val crowd: Meaning = run {
+        val many = any("2girls", "3girls", "4girls", "5girls", "6+girls", "multiple girls", "2boys", "3boys", "4boys", "5boys", "6+boys", "multiple boys")
+        val alone = any("solo");
+        { seen -> maxOf(many(seen), minOf(female(seen), male(seen))) * (1 - alone(seen)) }
+    }
 
     private val halfAnimal: Meaning = run {
         val ears = any("animal ears", "cat ears", "dog ears", "fox ears", "wolf ears", "rabbit ears")
@@ -83,6 +91,16 @@ class Concepts(vocabulary: List<KnownTag>, recipes: List<RecipePart> = emptyList
     /** Given even before the owner uses them. */
     val names get() = own.keys
 
+    /** The model has learned this very character, maybe under another name. */
+    private fun isNamed(tag: String) = (listOf(tag) + otherNames[tag].orEmpty()).any { it in characterNames || it.replace('-', ' ').replace('_', ' ') in characterNames }
+
+    /** Whether the model can tell this character by a name, its own or that of a part. If not, only examples can show who it is. */
+    fun knowsCharacter(tag: String): Boolean {
+        val done = HashSet<String>()
+        fun isKnown(one: String): Boolean = done.add(one) && (isNamed(one) || recipeOf[one].orEmpty().any { it.kind != PART_BANNED && isKnown(it.part) })
+        return isKnown(tag)
+    }
+
     /** Null for a word the model has never heard of, which it can only learn from examples. */
     fun meaningOf(tag: String): Meaning? = meaningOf(tag, emptySet())
 
@@ -101,9 +119,11 @@ class Concepts(vocabulary: List<KnownTag>, recipes: List<RecipePart> = emptyList
         val needed = parts.filter { it.kind == PART_NEEDED && !(isForbidden && it.part in all) }.map { partMeaning(it.part, all, isForbidden) } + either
         val banned = parts.filter { it.kind == PART_BANNED && it.part !in all }.map { partMeaning(it.part, all, true) }
         if (needed.isEmpty() && alone == null) return null
+        // many have fox ears: that comes along with a character the model knows by name, but does not tell who it is
+        val isOnlyLooks = alone != null && isNamed(tag) && parts.none { it.kind != PART_BANNED && knowsCharacter(it.part) }
         return { seen ->
             // what the model itself knows about the word still counts
-            val whole = if (needed.isEmpty()) 0f else needed.minOf { it(seen) }
+            val whole = if (needed.isEmpty() || isOnlyLooks) 0f else needed.minOf { it(seen) }
             minOf(maxOf(alone?.invoke(seen) ?: 0f, whole), 1 - (banned.maxOfOrNull { it(seen) } ?: 0f))
         }
     }

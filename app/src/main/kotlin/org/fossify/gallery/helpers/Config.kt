@@ -622,6 +622,10 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getLong("last_backup", 0)
         set(lastBackup) = prefs.edit().putLong("last_backup", lastBackup).apply()
 
+    var oneCharacter: Boolean
+        get() = prefs.getBoolean("one_character", true)
+        set(oneCharacter) = prefs.edit().putBoolean("one_character", oneCharacter).apply()
+
     var backupFailed: Boolean
         get() = prefs.getBoolean("backup_failed", false)
         set(backupFailed) = prefs.edit().putBoolean("backup_failed", backupFailed).apply()
