@@ -137,6 +137,7 @@
     <string name="agent_undo">Cofnij ostatnie tagowanie</string>
     <string name="agent_undo_question">Zdjąć tagi z ostatniego uruchomienia? Twoje tagi zostaną.</string>
     <string name="agent_cancel_question">Wyrzucić propozycje AI, które jeszcze czekają (%d)? Zatwierdzone zostaną. AI nie uzna wyrzuconych za błędy.</string>
+    <string name="tag_cancel_question">Zdjąć „%1$s” ze wszystkich zdjęć, które czekają na decyzję (%2$d)? Zatwierdzone zostaną. AI niczego się z tego nie nauczy.</string>
     <string name="agent_cancel_nothing">Nic już tu nie czeka</string>
     <string name="agent_cancelled">Anulowano</string>
     <string name="agent_undone">Cofnięte</string>

@@ -65,6 +65,7 @@ class TagPhotosActivity : ExtrasListActivity() {
     private lateinit var acceptRest: MaterialButton
     private lateinit var accept: MenuItem
     private lateinit var acceptAll: MenuItem
+    private lateinit var cancel: MenuItem
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -99,7 +100,10 @@ class TagPhotosActivity : ExtrasListActivity() {
             ConfirmationDialog(this, getString(R.string.tag_accept_everywhere, tag, count), positive = R.string.tag_accept) { acceptTheRest(items.toList()) }
             true
         }.setVisible(false)
-        addCancel(binding.extrasToolbar, ::leave)
+        cancel = binding.extrasToolbar.menu.add(0, R.id.agent_cancel, 100, org.fossify.commons.R.string.cancel).setOnMenuItemClickListener {
+            askToCancel()
+            true
+        }.setVisible(false)
         binding.extrasList.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             // also called after every layout
             override fun onScrolled(list: RecyclerView, dx: Int, dy: Int) = showAccept()
@@ -252,6 +256,7 @@ class TagPhotosActivity : ExtrasListActivity() {
         binding.extrasButton.text = getString(R.string.tag_take_off, wrong.size)
         val left = items.count { it.isWaiting && it.path !in wrong }
         acceptAll.isVisible = left > 0
+        cancel.isVisible = items.any { it.isWaiting }
         showAccept()
     }
 
@@ -303,6 +308,17 @@ class TagPhotosActivity : ExtrasListActivity() {
             if (at >= 0) grid.scrollToPositionWithOffset(at, 0)
             showState()
             binding.extrasList.post(::showAccept)
+        }
+    }
+
+    /** For a tag that went wrong everywhere, for example because of what it is made of. Unlike taking it off, this teaches nothing. */
+    private fun askToCancel() = ConfirmationDialog(this, getString(R.string.tag_cancel_question, tag, items.count { it.isWaiting })) {
+        load({ AgentCancel.cancel(this, tag) }) {
+            toast(R.string.agent_cancelled)
+            if (items.all { it.isWaiting }) return@load leave()
+            // those with the tag for good stay, also what is marked among them
+            wrong.removeAll(items.filter { it.isWaiting }.mapTo(HashSet()) { it.path })
+            reload()
         }
     }
 

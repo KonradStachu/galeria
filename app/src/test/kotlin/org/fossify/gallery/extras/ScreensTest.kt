@@ -2788,9 +2788,47 @@ class ScreensTest {
         assertTrue(cancel(TagPhotosActivity::class.java).isFinishing)
         assertEquals(null, tags("Samuraje/zbroja 2.png")["sword"])
         assertEquals(TAG_FROM_AGENT, tags("Samuraje/zbroja 2.png")["armor"])
-        // not opened from the bell, so there is nothing to cancel
-        val plain = open(TagPhotosActivity::class.java, TagPhotosActivity.waiting(app, "armor"))
-        assertEquals(null, plain.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.extras_toolbar).menu.findItem(R.id.agent_cancel))
+        assertTrue("its message is gone", AgentNotes.all(app).none { it.job == Agent.Job.EXPAND })
+
+        // one tag of many, opened from the list of tags: a message stays while another of its tags waits
+        background {
+            val keys = Extras.index(app, two)
+            Extras.dao(app).acceptTag("elf", false)
+            Extras.dao(app).putTags(two.map { TagRow(keys.getValue(it), "elf", TAG_FROM_AGENT) })
+            Extras.changeTags(app, listOf(path(zbroja)), setOf("elf"), emptySet())
+        }
+        note(Agent.Job.EXPAND, listOf("elf", "armor"))
+        fun cancelTag(tag: String, onlyWaiting: Boolean): TagPhotosActivity {
+            val screen = open(TagPhotosActivity::class.java, Intent(app, TagPhotosActivity::class.java).putExtra("tag", tag).putExtra("only_waiting", onlyWaiting))
+            settle(1000)
+            val item = screen.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.extras_toolbar).menu.findItem(R.id.agent_cancel)
+            assertTrue(item.isVisible)
+            // a marked photo is not refused either
+            screen.findViewById<RecyclerView>(R.id.extras_list).getChildAt(0).performClick()
+            screen.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.extras_toolbar).menu.performIdentifierAction(R.id.agent_cancel, 0)
+            settle(500)
+            val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+            if (tag == "elf") shootDialog(dialog, "tag_cancel")
+            dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+            settle(1500)
+            return screen
+        }
+        val all = cancelTag("elf", false)
+        assertTrue("one photo has it for good", !all.isFinishing)
+        assertEquals(1, all.findViewById<RecyclerView>(R.id.extras_list).adapter!!.itemCount)
+        assertTrue(!all.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.extras_toolbar).menu.findItem(R.id.agent_cancel).isVisible)
+        assertEquals(TAG_FROM_USER, tags(zbroja)["elf"])
+        assertEquals(null, tags("Ninja/n1.png")["elf"])
+        assertEquals("other tags stay", TAG_FROM_AGENT, tags("Samuraje/zbroja 2.png")["armor"])
+        assertEquals(1, AgentNotes.all(app).count { it.job == Agent.Job.EXPAND })
+        assertTrue(cancelTag("armor", true).isFinishing)
+        assertEquals(null, tags("Samuraje/zbroja 2.png")["armor"])
+        assertEquals(0, AgentNotes.all(app).count { it.job == Agent.Job.EXPAND })
+        background {
+            assertTrue("nothing is refused", Extras.dao(app).rejected().isEmpty())
+            val key = Extras.index(app, two).getValue(two[0])
+            assertTrue(key in AgentCancel.undecided(app, emptySet())["elf"].orEmpty())
+        }
     }
 
     private fun lastPhotos() = AgentNotes.photos(app, AgentNotes.all(app).first().id)

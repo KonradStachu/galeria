@@ -49,6 +49,17 @@ object AgentCancel {
         Agent.forgetResult()
     }
 
+    /** All guesses of one tag, wherever they came from. */
+    fun cancel(context: Context, tag: String) {
+        val gone = Extras.dao(context).agentTags().filter { it.tag == tag }
+        remember(context, gone)
+        Extras.dao(context).dropGuesses(gone)
+        // a message about this tag would lead to nothing
+        AgentNotes.all(context).filter { it.job == Agent.Job.EXPAND && !it.isFailed && tag in AgentNotes.lines(context, it.id) && count(context, it) == 0 }
+            .forEach { AgentNotes.remove(context, it.id) }
+        Agent.forgetResult()
+    }
+
     /**
      * A photo with own tags counts as one that does not show the tags missing on it. Not here: those were cancelled, not refused,
      * so they teach nothing until the owner approves the photo without them.

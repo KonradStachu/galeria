@@ -141,7 +141,7 @@ Pracuje w tle, można wyjść z ekranu. Wynik czeka pod dzwonkiem: u góry *Do p
 
 **Podobne zdjęcia** (⋮ po zaznaczeniu jednego zdjęcia albo na otwartym zdjęciu) pokazują do 60 najbardziej podobnych z całej galerii, także bez tagów.
 
-Cały wynik wyrzucisz przez **⋮ → Anuluj** po otwarciu powiadomienia. Znika tylko to, co jeszcze czeka na decyzję, a AI nie uczy się z tego, że się pomyliło.
+Cały wynik wyrzucisz przez **⋮ → Anuluj** po otwarciu powiadomienia. Znika tylko to, co jeszcze czeka na decyzję, a AI nie uczy się z tego, że się pomyliło. Tak samo wyrzucisz jeden tag: otwórz jego zdjęcia i wybierz **⋮ → Anuluj**. Przydaje się, gdy błąd był w składzie tagu: popraw skład i wybierz przy tagu **⋮ → Rozszerz tag**.
 
 | Zadanie | Co robi |
 | --- | --- |
