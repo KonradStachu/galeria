@@ -107,6 +107,7 @@ class AgentInfoActivity : ExtrasListActivity() {
             getString(R.string.ai_seen, number.format(now.seen)),
             getString(R.string.ai_learned, TagRule.MIN_EXAMPLES, number.format(now.learned)),
             getString(R.string.ai_waiting, number.format(now.waiting)),
+            now.held.takeIf { it > 0 }?.let { getString(R.string.ai_held, Agent.leastPhotos, number.format(it)) },
             now.sure?.let { getString(R.string.ai_sure, (it * 100).roundToInt()) }
         ).joinToString("\n")
         binding.extrasHeader.beVisible()

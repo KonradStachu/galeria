@@ -40,6 +40,8 @@ object AgentCancel {
                 val gone = guesses(context, note)
                 remember(context, gone)
                 Extras.dao(context).dropGuesses(gone)
+                // those out of sight as well
+                if (note.job != Agent.Job.EXPAND) Extras.index(context, AgentNotes.photos(context, note.id)).values.distinct().chunked(500).forEach(Extras.dao(context)::dropHeldOn)
             }
         }
         // photos that were moved can still be moved back from there

@@ -95,7 +95,7 @@ Tagi należą do **zawartości pliku**, a nie do jego nazwy czy miejsca. Po prze
 **Zarządzanie**
 
 - **Oficjalne:** Twoje tagi, osobno *Zwykłe* i *Postacie*. Postacie, które AI zna, trafiają tam same, inne przeniesiesz w menu tagu. Aplikacja zapyta wtedy, czy to któraś ze znanych AI postaci: po wybraniu AI rozpoznaje ją od razu, a jej długa nazwa trafia do zbanowanych jako inna nazwa Twojego tagu. Można zmienić nazwę (zmiana na istniejący tag łączy oba), usunąć tag, zobaczyć jego historię i ustawić składniki.
-- **AI:** *Akceptacja* to Twoje tagi dodane przez AI, a *Propozycje* to jego nowe słowa, oba osobno dla zwykłych i postaci. Zdjęcia są ułożone od najpewniejszych.
+- **AI:** *Akceptacja* to Twoje tagi dodane przez AI, a *Propozycje* to jego nowe słowa, oba osobno dla zwykłych i postaci. Nowe słowo pokazuje się, także na zdjęciach, dopiero gdy AI znajdzie je na co najmniej 10 zdjęciach. Zdjęcia są ułożone od najpewniejszych.
 - **Biblioteka:** słowa, które AI zna od początku. W części *Zbanowane* są wszystkie zbanowane tagi.
 - **Historia tagów:** jedna karta na jedno działanie, np. całe uruchomienie AI, z filtrami *Wszystko*, *Moje decyzje* i *AI*. Każdą decyzję można później zmienić albo cofnąć.
 

@@ -135,6 +135,8 @@ class ScreensTest {
             "android.permission.READ_MEDIA_VISUAL_USER_SELECTED", "android.permission.READ_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE"
         )
         app.config.appRunCount = 5
+        // the simulated gallery is small
+        Agent.leastPhotos = 1
         applyDarkLook(app)
         app.config.avoidShowingAllFilesPrompt = true
         picture("DCIM/rynek_01.png", 1, 600, 800)
@@ -2372,6 +2374,59 @@ class ScreensTest {
         assertEquals("sword", texts(list)[0])
         list.getChildAt(0).performClick()
         assertEquals(TagHistoryActivity::class.java.name, shadowOf(screen).nextStartedActivity.component!!.className)
+    }
+
+    @Test
+    fun wordsOfTheAgentOnFewPhotosStayOutOfSight() {
+        val dao = background { Extras.dao(app) }
+        fun guess(key: Int, tag: String) = TagRow("k$key", tag, TAG_FROM_AGENT)
+        fun shown() = background { dao.agentTags() }.groupBy { it.tag }.mapValues { it.value.size }
+        fun run(keys: IntRange, vararg tags: String) = background {
+            val rows = keys.flatMap { key -> tags.map { guess(key, it) } }
+            dao.replaceAgentTags(keys.map { "k$it" }, rows, rows.map { GuessScore(it.ckey, it.tag, 0.7f) }, 10)
+        }
+        background { dao.acceptTag("moj", false) }
+        run(1..6, "moj", "cape", "hat", "boots")
+        assertEquals("own tags are always shown", mapOf("moj" to 6), shown())
+        assertEquals("the history does not name them", setOf("moj"), background { dao.tagLog("") }.map { it.tag }.toSet())
+        assertEquals(3, background { dao.heldCount() })
+        run(7..9, "cape", "hat")
+        assertEquals("nine are not enough", mapOf("moj" to 6), shown())
+        run(10..10, "cape", "hat")
+        assertEquals("with the tenth all of them appear", mapOf("moj" to 6, "cape" to 10, "hat" to 10), shown())
+        assertEquals(0.7f, background { dao.scoresOf("cape") }.first { it.ckey == "k1" }.sure)
+        // the same photos once more are not counted twice
+        run(1..6, "boots")
+        assertEquals(null, shown()["boots"])
+        assertEquals("fewer than ten again", null, shown()["cape"])
+        background { dao.acceptTag("boots", false) }
+        assertEquals("made official, they wait to be accepted", 6, shown()["boots"])
+        background { dao.removeTag("cape") }
+        assertTrue(background { dao.heldTags() }.none { it.tag == "cape" })
+
+        // what was there before the update
+        background { dao.putTags((1..9).map { guess(it, "rare") } + (1..10).map { guess(it, "common") } + (1..3).map { guess(it, "moj") }) }
+        ExtrasDatabase.closeForTests()
+        android.database.sqlite.SQLiteDatabase.openDatabase(app.getDatabasePath("extras.db").path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
+            it.execSQL("DROP TABLE held_tags")
+            it.version = 13
+        }
+        Agent.leastPhotos = 10
+        background {
+            val now = Extras.dao(app)
+            val counts = now.agentTags().groupBy { it.tag }.mapValues { it.value.size }
+            assertEquals(null, counts["rare"])
+            assertEquals(10, counts["common"])
+            assertEquals(3, counts["moj"])
+            assertEquals(9, now.heldTags().count { it.tag == "rare" })
+        }
+
+        // a real run: the message counts only what is shown
+        val names = knownTags(app).map { it.name }
+        background { Agent.work(app, listOf(path("Samuraje")), Agent.Job.TAGS) { FakeEyes(names, ArrayList()) } }
+        assertEquals("nothing but words on a few photos", 0, background { Agent.state.report!!.tags })
+        assertTrue(background { Extras.tagsOf(app, listOf(path("Samuraje/zbroja 1.png"))) }.values.flatten().none { it.source == TAG_FROM_AGENT })
+        assertTrue(background { Extras.dao(app).heldTags() }.any { it.tag == "sword" })
     }
 
     @Test

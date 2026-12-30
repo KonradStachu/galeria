@@ -41,6 +41,10 @@ object Agent {
         val isBusy get() = phase == Phase.LOOKING || phase == Phase.TAGGING
     }
 
+    /** Own words of the agent are shown only from this many photos on. */
+    @Volatile
+    var leastPhotos = 10
+
     @Volatile
     var state = State()
         private set(value) {
@@ -388,7 +392,9 @@ object Agent {
         addCompanions(Concepts.of(known.vocabulary, dao), Companions(dao.recipes()), chosen, own, refused, found, sure)
 
         val seen = chosen.mapTo(HashSet()) { it.key }
-        dao.replaceAgentTags(seen, found, sure)
+        dao.replaceAgentTags(seen, found, sure, leastPhotos)
+        val held = dao.heldTags().mapTo(HashSet()) { it.ckey to it.tag }
+        found.removeAll { (it.ckey to it.tag) in held }
         val counts = found.groupingBy { it.tag }.eachCount().map { TagCount(it.key, it.value) }.sortedByDescending { it.cnt }
         val taggedKeys = found.mapTo(HashSet()) { it.ckey }
         return Report(taggedKeys.size, found.size, counts, known.learned, known.waiting.sortedByDescending { it.cnt }, seen, taggedKeys)

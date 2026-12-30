@@ -163,6 +163,7 @@
     <string name="ai_seen">Files looked at: %s</string>
     <string name="ai_learned">Tags with at least %1$d examples of yours: %2$s</string>
     <string name="ai_waiting">Tags waiting for a decision: %s</string>
+    <string name="ai_held">Hidden words of the AI (on fewer than %1$d photos): %2$s</string>
     <string name="ai_sure">Average certainty of those waiting: %d%%</string>
     <string name="ai_worst">Most often wrong</string>
     <string name="ai_best">Knows best</string>

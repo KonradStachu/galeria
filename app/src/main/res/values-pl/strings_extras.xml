@@ -163,6 +163,7 @@
     <string name="ai_seen">Obejrzane pliki: %s</string>
     <string name="ai_learned">Tagi z co najmniej %1$d Twoimi przykładami: %2$s</string>
     <string name="ai_waiting">Tagi czekające na decyzję: %s</string>
+    <string name="ai_held">Ukryte słowa AI (na mniej niż %1$d zdjęciach): %2$s</string>
     <string name="ai_sure">Średnia pewność czekających: %d%%</string>
     <string name="ai_worst">Najczęściej myli</string>
     <string name="ai_best">Najlepiej rozpoznaje</string>

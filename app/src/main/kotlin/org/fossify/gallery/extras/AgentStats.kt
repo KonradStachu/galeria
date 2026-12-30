@@ -11,7 +11,7 @@ class TagSkill(val tag: String, val right: Int, val judged: Int, val sure: Float
 class Judgement(val ckey: String, val tag: String, val reason: Int, val change: Int, val source: Int)
 
 /** How the agent is doing, from what the owner has decided about its guesses. */
-class AgentStats(val seen: Int, val learned: Int, val waiting: Int, val sure: Float?, val right: Int, val judged: Int, val skills: List<TagSkill>) {
+class AgentStats(val seen: Int, val learned: Int, val waiting: Int, val sure: Float?, val right: Int, val judged: Int, val skills: List<TagSkill>, val held: Int = 0) {
     companion object {
         /** With fewer decisions a percentage says nothing. */
         const val ENOUGH = 5
@@ -27,7 +27,7 @@ class AgentStats(val seen: Int, val learned: Int, val waiting: Int, val sure: Fl
             val skills = verdicts.entries.groupBy { it.key.second }.filterKeys { it !in banned }.map { (tag, all) -> TagSkill(tag, all.count { it.value }, all.size, sureOf[tag]) }
             return AgentStats(
                 dao.lookedAt().size, examples.count { it.value >= TagRule.MIN_EXAMPLES }, waiting.size, scores.map { it.sure }.average().toFloat().takeIf { !it.isNaN() },
-                verdicts.count { it.value }, verdicts.size, skills.filter { it.judged >= ENOUGH }
+                verdicts.count { it.value }, verdicts.size, skills.filter { it.judged >= ENOUGH }, dao.heldCount()
             )
         }
 

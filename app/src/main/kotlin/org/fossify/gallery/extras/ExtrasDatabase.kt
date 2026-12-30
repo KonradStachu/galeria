@@ -72,6 +72,10 @@ data class RejectedTag(val ckey: String, val tag: String)
 @Entity(tableName = "guess_scores", primaryKeys = ["ckey", "tag"], indices = [Index("tag")])
 data class GuessScore(val ckey: String, val tag: String, val sure: Float)
 
+/** A word of the agent itself that it has found on too few photos to be worth showing. It waits here, out of sight, until there are enough. */
+@Entity(tableName = "held_tags", primaryKeys = ["ckey", "tag"], indices = [Index("tag")])
+data class HeldTag(val ckey: String, val tag: String, val sure: Float)
+
 /** Tags of the agent from before its last run, for undoing it. */
 @Entity(tableName = "agent_before", primaryKeys = ["ckey", "tag"])
 data class AgentBefore(val ckey: String, val tag: String)
@@ -221,6 +225,7 @@ abstract class ExtrasDao {
             note(mapOf(tag to -rows.size), reason)
         }
         deleteTagEverywhere(tag)
+        dropHeld(tag)
         unlikeTag(tag)
         removeMainTag(tag)
         if (!keepsRecipe && recipes().none { it.part == tag }) deleteRecipe(tag)
@@ -442,6 +447,7 @@ abstract class ExtrasDao {
     open fun acceptTag(tag: String, onPhotos: Boolean) {
         addMainTags(listOf(MainTag(tag)))
         allow(listOf("*"), tag)
+        show(heldTags().filter { it.tag == tag })
         if (onPhotos) acceptGuesses(tag, rowsWithTag(tag).filter { it.source == TAG_FROM_AGENT }.map { it.ckey })
     }
 
@@ -705,6 +711,51 @@ abstract class ExtrasDao {
     @Query("DELETE FROM guess_scores WHERE NOT EXISTS (SELECT 1 FROM tags WHERE tags.ckey = guess_scores.ckey AND tags.tag = guess_scores.tag AND tags.source = 1)")
     abstract fun trimScores()
 
+    @Query("SELECT * FROM held_tags")
+    abstract fun heldTags(): List<HeldTag>
+
+    @Query("SELECT COUNT(DISTINCT tag) FROM held_tags")
+    abstract fun heldCount(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract fun hold(rows: List<HeldTag>)
+
+    @Query("DELETE FROM held_tags WHERE ckey IN (:keys)")
+    abstract fun dropHeldOn(keys: List<String>)
+
+    @Query("DELETE FROM held_tags WHERE tag = :tag")
+    abstract fun dropHeld(tag: String)
+
+    /** Out of hiding, as guesses like all others. */
+    private fun show(rows: List<HeldTag>) {
+        if (rows.isEmpty()) return
+        val refused = rejected().toHashSet()
+        val right = rows.filter { RejectedTag(it.ckey, it.tag) !in refused && RejectedTag("*", it.tag) !in refused }
+        right.chunked(5000).forEach { some -> addTags(some.map { TagRow(it.ckey, it.tag, TAG_FROM_AGENT) }) }
+        putScores(right.map { GuessScore(it.ckey, it.tag, it.sure) })
+        rows.mapTo(HashSet()) { it.tag }.forEach(::dropHeld)
+        trimScores()
+    }
+
+    /** Words of the agent on fewer than [least] photos of the whole gallery go out of sight, and those that have reached it come back. */
+    @Transaction
+    open fun holdRare(least: Int) {
+        val main = mainTags().toHashSet()
+        val shown = agentTags().filter { it.tag !in main }.groupBy({ it.tag }, { it.ckey })
+        val held = heldTags().groupBy { it.tag }
+        val (enough, rare) = (shown.keys + held.keys).partition { tag ->
+            tag in main || (shown[tag].orEmpty() + held[tag].orEmpty().map { it.ckey }).distinct().size >= least
+        }
+        show(enough.flatMap { held[it].orEmpty() })
+        rare.forEach { tag ->
+            val keys = shown[tag] ?: return@forEach
+            val sure = scoresOf(tag).associate { it.ckey to it.sure }
+            hold(keys.map { HeldTag(it, tag, sure[it] ?: 0f) })
+            keys.chunked(500).forEach { clearGuesses(tag, it) }
+        }
+        trimScores()
+    }
+
     private fun remember(sure: List<GuessScore>) {
         sure.chunked(5000).forEach(::putScores)
         trimScores()
@@ -712,15 +763,19 @@ abstract class ExtrasDao {
 
     /** Tags given by hand are never touched: the agent only replaces its own, and never writes over an existing one. */
     @Transaction
-    open fun replaceAgentTags(keys: Collection<String>, rows: List<TagRow>, sure: List<GuessScore> = emptyList()) {
+    open fun replaceAgentTags(keys: Collection<String>, rows: List<TagRow>, sure: List<GuessScore> = emptyList(), least: Int = 1) {
         val before = agentTags()
         clearAgentBefore()
         // the extra row tells that there is something to undo, even after the first run
         putAgentBefore(before.map { AgentBefore(it.ckey, it.tag) } + AgentBefore("*", "*"))
-        keys.chunked(500).forEach(::clearAgentTagsOf)
+        keys.chunked(500).forEach {
+            clearAgentTagsOf(it)
+            dropHeldOn(it)
+        }
         rows.chunked(5000).forEach(::addTags)
-        noteAgent(before, agentTags(), CHANGED_BY_AGENT)
         remember(sure)
+        holdRare(least)
+        noteAgent(before, agentTags(), CHANGED_BY_AGENT)
     }
 
     @Query("DELETE FROM tags WHERE source = 1 AND tag = :tag AND ckey IN (:keys)")
@@ -771,8 +826,8 @@ abstract class ExtrasDao {
 @Database(
     entities = [MediaKey::class, TagRow::class, Story::class, StoryItem::class, Reaction::class, ViewStat::class,
         FolderType::class, PhotoOrder::class, LikedTag::class, MainTag::class,
-        Look::class, RejectedTag::class, AgentBefore::class, Placed::class, TagChange::class, ConfirmedTag::class, Reviewed::class, RecipePart::class, AcceptedTag::class, FolderBan::class, LogPhoto::class, GuessScore::class],
-    version = 13,
+        Look::class, RejectedTag::class, AgentBefore::class, Placed::class, TagChange::class, ConfirmedTag::class, Reviewed::class, RecipePart::class, AcceptedTag::class, FolderBan::class, LogPhoto::class, GuessScore::class, HeldTag::class],
+    version = 14,
     exportSchema = false
 )
 abstract class ExtrasDatabase : RoomDatabase() {
@@ -784,7 +839,7 @@ abstract class ExtrasDatabase : RoomDatabase() {
 
         fun get(context: Context): ExtrasDatabase = db ?: synchronized(this) {
             db ?: Room.databaseBuilder(context.applicationContext, ExtrasDatabase::class.java, "extras.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
                 .build().also { db = it }
         }
 
@@ -813,6 +868,18 @@ abstract class ExtrasDatabase : RoomDatabase() {
         private val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE IF NOT EXISTS `placed` (`ckey` TEXT NOT NULL, PRIMARY KEY(`ckey`))")
+            }
+        }
+
+        private val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `held_tags` (`ckey` TEXT NOT NULL, `tag` TEXT NOT NULL, `sure` REAL NOT NULL, PRIMARY KEY(`ckey`, `tag`))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_held_tags_tag` ON `held_tags` (`tag`)")
+                // the same as holdRare, for what is there already
+                db.execSQL("INSERT OR REPLACE INTO held_tags (ckey, tag, sure) SELECT t.ckey, t.tag, COALESCE((SELECT s.sure FROM guess_scores s WHERE s.ckey = t.ckey AND s.tag = t.tag), 0) " +
+                    "FROM tags t WHERE t.source = 1 AND t.tag IN (SELECT tag FROM tags GROUP BY tag HAVING MIN(source) = 1 AND MAX(source) = 1 AND COUNT(*) < ${Agent.leastPhotos}) AND t.tag NOT IN (SELECT tag FROM main_tags)")
+                db.execSQL("DELETE FROM tags WHERE source = 1 AND EXISTS (SELECT 1 FROM held_tags h WHERE h.ckey = tags.ckey AND h.tag = tags.tag)")
+                db.execSQL("DELETE FROM guess_scores WHERE EXISTS (SELECT 1 FROM held_tags h WHERE h.ckey = guess_scores.ckey AND h.tag = guess_scores.tag)")
             }
         }
 
