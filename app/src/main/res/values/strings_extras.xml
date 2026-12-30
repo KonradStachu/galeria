@@ -305,6 +305,8 @@
     <string name="character_which">Which character is it? The AI will know it at once</string>
     <string name="character_none">None of them</string>
     <string name="character_tied">\"%1$s\" = %2$s. The AI will use it the next time it runs.</string>
+    <string name="tags_only_made">Made of tags</string>
+    <string name="tags_only_made_none">No tags made of others here</string>
     <string name="tags_made_with">Made of it</string>
     <string name="library_only_banned">Banned</string>
     <string name="library_banned_own">This is your own word. The AI does not know it, so it cannot be another name of a tag. The cross makes it official again.</string>

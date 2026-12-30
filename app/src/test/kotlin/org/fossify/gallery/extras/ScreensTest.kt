@@ -1141,6 +1141,58 @@ class ScreensTest {
     }
 
     @Test
+    fun onlyTagsMadeOfOthersCanBeShown() {
+        background {
+            val dao = Extras.dao(app)
+            listOf("moj", "drugi").forEach { dao.acceptTag(it, false) }
+            dao.saveRecipe("wojowniczka", listOf(RecipePart("wojowniczka", "female", PART_NEEDED), RecipePart("wojowniczka", "sword", PART_NEEDED)))
+            dao.saveRecipe("fanka", listOf(RecipePart("fanka", "hatsune miku", PART_NEEDED)))
+            dao.saveRecipe("knight", listOf(RecipePart("knight", "armor", PART_NEEDED)))
+            dao.saveRecipe("samurai", listOf(RecipePart("samurai", "katana", PART_NEEDED)))
+            listOf("samurai", "frieren").forEach { Extras.removeTag(app, it) }
+        }
+        val screen = open(TagManagerActivity::class.java)
+        settle(800)
+        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
+        fun rows() = (0 until list.childCount).map { list.getChildAt(it) }
+        fun names() = rows().map { it.findViewById<TextView>(R.id.tag_name).text.toString() }.toSet()
+        fun line(name: String) = rows().first { it.findViewById<TextView>(R.id.tag_name).text.toString() == name }.findViewById<TextView>(R.id.tag_recipe).text.toString()
+        val tabs = screen.findViewById<com.google.android.material.tabs.TabLayout>(R.id.tag_tabs)
+        val switch = screen.findViewById<TextView>(R.id.tag_only_made)
+        fun press(view: View) {
+            view.performClick()
+            settle(500)
+        }
+        assertEquals("Składnia", switch.text.toString())
+        assertTrue(switch.isShown && !switch.isSelected && tabs.getTabAt(1)!!.view.isShown)
+        assertEquals("everything at first", setOf("moj", "drugi", "wojowniczka", "knight"), names())
+        shoot(screen, "tags_only_made_off")
+        tabs.getTabAt(1)!!.select()
+        settle(500)
+        press(switch)
+        assertEquals("away from the tab that is gone", 0, tabs.selectedTabPosition)
+        assertTrue(switch.isSelected && !tabs.getTabAt(1)!!.view.isShown && tabs.getTabAt(2)!!.view.isShown)
+        assertEquals("Oficjalne (3)", tabs.getTabAt(0)!!.text.toString())
+        assertEquals(setOf("wojowniczka", "knight"), names())
+        shoot(screen, "tags_only_made")
+        press(screen.findViewById<ViewGroup>(R.id.tag_sorts).getChildAt(1))
+        assertEquals(setOf("fanka"), names())
+        tabs.getTabAt(2)!!.select()
+        settle(500)
+        val kinds = screen.findViewById<ViewGroup>(R.id.tag_kinds)
+        assertEquals(setOf("knight", "samurai"), names())
+        assertEquals("= armor", line("knight"))
+        press(kinds.getChildAt(2))
+        assertEquals("a banned tag made of nothing is left out", setOf("samurai"), names())
+        press(kinds.getChildAt(1))
+        assertEquals("Nie ma tu tagów, które się z czegoś składają", screen.findViewById<TextView>(R.id.extras_placeholder).text.toString())
+        press(kinds.getChildAt(2))
+        press(switch)
+        assertEquals("the second tap shows everything", setOf("samurai", "frieren"), names())
+        assertTrue(!switch.isSelected && tabs.getTabAt(1)!!.view.isShown)
+    }
+
+    @Test
     fun bannedTagsHaveTheirPlaceInTheLibrary() {
         background {
             val dao = Extras.dao(app)

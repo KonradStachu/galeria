@@ -79,6 +79,10 @@ class TagManagerActivity : ExtrasListActivity() {
     private var isLoaded = false
     private var tabAt = 0
 
+    // only tags made of others
+    private var isOnlyMade = false
+    private lateinit var onlyMade: MyTextView
+
     // tags the agent has just looked for, these go first
     private val searched by lazy { intent.getStringArrayExtra(SEARCHED).orEmpty().toSet() }
     private val isAgentTab get() = tabAt == 1
@@ -100,6 +104,7 @@ class TagManagerActivity : ExtrasListActivity() {
         setupSearch()
         setupTabs()
         setupKinds()
+        setupOnlyMade()
         if (searched.isNotEmpty()) {
             isAccepting = true
             tabs.getTabAt(1)?.select()
@@ -144,6 +149,44 @@ class TagManagerActivity : ExtrasListActivity() {
             showBanned()
             true
         }
+    }
+
+    /** Between the title and the plus: grey with a cross shows everything, green with a check only tags made of others. */
+    private fun setupOnlyMade() {
+        val margin = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.activity_margin)
+        onlyMade = MyTextView(this).apply {
+            id = R.id.tag_only_made
+            setText(R.string.tags_only_made)
+            textSize = 16f
+            gravity = Gravity.CENTER_VERTICAL
+            compoundDrawablePadding = margin / 4
+            minHeight = margin * 3
+            setPadding(margin / 2, 0, margin / 2, 0)
+            setOnClickListener {
+                isOnlyMade = !isOnlyMade
+                drawOnlyMade()
+                // proposals of the agent are made of nothing, so their tab is away
+                if (isOnlyMade && isAgentTab) tabs.getTabAt(0)?.select() else show()
+                binding.extrasList.scrollToPosition(0)
+            }
+        }
+        val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
+        binding.extrasToolbar.addView(onlyMade, androidx.appcompat.widget.Toolbar.LayoutParams(wrap, wrap, Gravity.END or Gravity.CENTER_VERTICAL))
+        drawOnlyMade()
+    }
+
+    private fun drawOnlyMade() {
+        val color = if (isOnlyMade) MADE_COLOR else getProperTextColor().adjustAlpha(0.55f)
+        val picture = if (isOnlyMade) org.fossify.commons.R.drawable.ic_check_vector else org.fossify.commons.R.drawable.ic_cross_vector
+        val size = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.activity_margin) * 5 / 4
+        val icon = androidx.appcompat.content.res.AppCompatResources.getDrawable(this, picture)!!.mutate().apply {
+            setTint(color)
+            setBounds(0, 0, size, size)
+        }
+        onlyMade.setTextColor(color)
+        onlyMade.setCompoundDrawablesRelative(null, null, icon, null)
+        onlyMade.isSelected = isOnlyMade
+        tabs.getTabAt(1)?.view?.beVisibleIf(!isOnlyMade)
     }
 
     private fun setupKinds() {
@@ -222,14 +265,15 @@ class TagManagerActivity : ExtrasListActivity() {
     }
 
     private fun showLibrary(typed: String) {
-        val here = when (kind) {
+        val all = when (kind) {
             Kind.ALL -> library
             Kind.CHARACTERS -> library.filter { it.isCharacter }
             // also own words, which the library does not have
             Kind.BANNED -> library.filter { it.tag in banned }.associateBy { it.tag }.let { known -> banned.map { known[it] ?: LibraryTag(it, 0, false) } }
         }
+        val here = if (isOnlyMade) all.filter { it.tag in meanings } else all
         found = if (typed.isEmpty()) here else Library.search(here, typed)
-        if (kind == Kind.BANNED) tagsMadeWith(recipes, typed).let { made -> found = (found + here.filter { it.tag in made }).distinct() }
+        if (kind == Kind.BANNED || isOnlyMade) tagsMadeWith(recipes, typed).let { made -> found = (found + here.filter { it.tag in made }).distinct() }
     }
 
     private fun banFromLibrary(known: LibraryTag) {
@@ -328,7 +372,8 @@ class TagManagerActivity : ExtrasListActivity() {
     /** Tags beginning with the typed letters come first, those only made of such a tag last. */
     private fun show() {
         val typed = cleanTag(search.text.toString())
-        val (official, guessed) = all.partition { it.isMain }
+        val (own, guessed) = all.partition { it.isMain }
+        val official = if (isOnlyMade) own.filter { it.recipe != null } else own
         // the agent's tags on photos deleted since are of no use
         proposed = guessed.filter { it.count > 0 }
         waiting = official.filter { it.waiting > 0 }.sortedWith(compareByDescending<Row> { it.tag in searched }.thenByDescending { it.waiting })
@@ -343,7 +388,7 @@ class TagManagerActivity : ExtrasListActivity() {
         if (isLibrary) {
             showLibrary(typed)
             tagsAdapter.notifyDataSetChanged()
-            binding.extrasPlaceholder.setText(if (kind != Kind.BANNED) R.string.library_none else if (banned.isEmpty()) R.string.tags_banned_none else R.string.tag_search_none)
+            binding.extrasPlaceholder.setText(if (isOnlyMade) R.string.tags_only_made_none else if (kind != Kind.BANNED) R.string.library_none else if (banned.isEmpty()) R.string.tags_banned_none else R.string.tag_search_none)
             binding.extrasPlaceholder.beVisibleIf(isLoaded && found.isEmpty())
             return
         }
@@ -358,7 +403,7 @@ class TagManagerActivity : ExtrasListActivity() {
         rows = if (shown) characters else words
         drawSorts(shown, words.size, characters.size)
         tagsAdapter.notifyDataSetChanged()
-        binding.extrasPlaceholder.setText(if (typed.isNotEmpty() && here.isNotEmpty()) R.string.tag_search_none else if (here.isNotEmpty()) R.string.tags_side_empty else if (isAcceptance) R.string.tags_to_accept_none else if (isAgentTab) R.string.tags_of_agent_none else R.string.tags_empty)
+        binding.extrasPlaceholder.setText(if (typed.isNotEmpty() && here.isNotEmpty()) R.string.tag_search_none else if (here.isNotEmpty()) R.string.tags_side_empty else if (isOnlyMade) R.string.tags_only_made_none else if (isAcceptance) R.string.tags_to_accept_none else if (isAgentTab) R.string.tags_of_agent_none else R.string.tags_empty)
         binding.extrasPlaceholder.beVisibleIf(isLoaded && rows.isEmpty())
     }
 
@@ -561,6 +606,7 @@ class TagManagerActivity : ExtrasListActivity() {
         tagName.setTextColor(color)
         tagRecipe.text = when {
             known.tag in banned -> getString(R.string.library_banned) + meanings[known.tag]?.let { " = $it" }.orEmpty()
+            isOnlyMade && known.tag in meanings -> "= ${meanings[known.tag]}"
             known.pictures == 0 -> getString(R.string.library_built_in)
             else -> getString(if (known.isCharacter) R.string.library_character else R.string.library_word, known.pictures)
         }
@@ -600,6 +646,7 @@ class TagManagerActivity : ExtrasListActivity() {
         fun toAccept(context: android.content.Context, tags: List<String>) =
             android.content.Intent(context, TagManagerActivity::class.java).putExtra(SEARCHED, tags.toTypedArray())
 
+        private const val MADE_COLOR = 0xFF43A047.toInt()
         const val ACCEPT_COLOR = 0xFF66BB6A.toInt()
         const val BAN_COLOR = 0xFFE57373.toInt()
     }

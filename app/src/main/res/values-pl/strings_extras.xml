@@ -305,6 +305,8 @@
     <string name="character_which">Która to postać? AI rozpozna ją od razu</string>
     <string name="character_none">Żadna z nich</string>
     <string name="character_tied">„%1$s” = %2$s. AI użyje tego przy następnym uruchomieniu.</string>
+    <string name="tags_only_made">Składnia</string>
+    <string name="tags_only_made_none">Nie ma tu tagów, które się z czegoś składają</string>
     <string name="tags_made_with">Mają to w składzie</string>
     <string name="library_only_banned">Zbanowane</string>
     <string name="library_banned_own">To Twoje słowo, AI go nie zna, więc nie zamieni go na inny tag. Krzyżyk przywraca je do oficjalnych.</string>
