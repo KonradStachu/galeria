@@ -15,4 +15,13 @@
     <item name="tag_photo_size" type="id" />
     <item name="tag_closed_note" type="id" />
     <item name="agent_cancel" type="id" />
+    <item name="history_filters" type="id" />
+    <item name="history_tags" type="id" />
+    <item name="history_more" type="id" />
+    <item name="history_change" type="id" />
+    <item name="ai_percent" type="id" />
+    <item name="ai_summary" type="id" />
+    <item name="ai_facts" type="id" />
+    <item name="ai_order" type="id" />
+    <item name="ai_version" type="id" />
 </resources>

@@ -107,7 +107,7 @@ import org.fossify.gallery.extensions.getSortedDirectories
 import org.fossify.gallery.extensions.handleExcludedFolderPasswordProtection
 import org.fossify.gallery.extensions.handleMediaManagementPrompt
 import org.fossify.gallery.extensions.isDownloadsFolder
-import org.fossify.gallery.extensions.launchAbout
+import org.fossify.gallery.extensions.launchAgentInfo
 import org.fossify.gallery.extensions.launchCamera
 import org.fossify.gallery.extensions.launchSettings
 import org.fossify.gallery.extensions.mediaDB
@@ -582,7 +582,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 R.id.duplicates -> DuplicatesActivity.start(this, mCurrentPathPrefix)
                 R.id.extras_data -> showExtrasData()
                 R.id.settings -> launchSettings()
-                R.id.about -> launchAbout()
+                R.id.ai_info -> launchAgentInfo()
                 else -> return@setOnMenuItemClickListener false
             }
             return@setOnMenuItemClickListener true

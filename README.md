@@ -97,7 +97,7 @@ Tagi należą do **zawartości pliku**, a nie do jego nazwy czy miejsca. Po prze
 - **Oficjalne:** Twoje tagi, osobno *Zwykłe* i *Postacie*. Postacie, które AI zna, trafiają tam same, inne przeniesiesz w menu tagu. Aplikacja zapyta wtedy, czy to któraś ze znanych AI postaci: po wybraniu AI rozpoznaje ją od razu, a jej długa nazwa trafia do zbanowanych jako inna nazwa Twojego tagu. Można zmienić nazwę (zmiana na istniejący tag łączy oba), usunąć tag, zobaczyć jego historię i ustawić składniki.
 - **AI:** *Akceptacja* to Twoje tagi dodane przez AI, a *Propozycje* to jego nowe słowa, oba osobno dla zwykłych i postaci. Zdjęcia są ułożone od najpewniejszych.
 - **Biblioteka:** słowa, które AI zna od początku. W części *Zbanowane* są wszystkie zbanowane tagi.
-- **Historia tagów:** każdą decyzję można później zmienić albo cofnąć.
+- **Historia tagów:** jedna karta na jedno działanie, np. całe uruchomienie AI, z filtrami *Wszystko*, *Moje decyzje* i *AI*. Każdą decyzję można później zmienić albo cofnąć.
 
 **Szybkie tagowanie.** „Nadaj tagi zdjęciom” prowadzi przez folder zdjęcie po zdjęciu i pamięta, gdzie skończyłeś.
 
@@ -133,6 +133,8 @@ Rodzaj może też pociągać za sobą całość: `elf` może mieć w składzie `
 ## Agent AI
 
 Pracuje w tle, można wyjść z ekranu. Wynik czeka pod dzwonkiem.
+
+**Informacje o AI** (menu ⋮ w galerii i w zakładce Agent AI) pokazują, jak często AI ma rację: ogólnie i dla każdego tagu, o którym zdecydowałeś co najmniej 5 razy. Liczą się propozycje zaakceptowane i wyrzucone, a nie anulowane.
 
 Cały wynik wyrzucisz przez **⋮ → Anuluj** po otwarciu powiadomienia. Znika tylko to, co jeszcze czeka na decyzję, a AI nie uczy się z tego, że się pomyliło.
 

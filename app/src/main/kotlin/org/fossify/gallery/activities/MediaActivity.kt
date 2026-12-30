@@ -73,7 +73,7 @@ import org.fossify.gallery.extensions.favoritesDB
 import org.fossify.gallery.extensions.getCachedMedia
 import org.fossify.gallery.extensions.getHumanizedFilename
 import org.fossify.gallery.extensions.isDownloadsFolder
-import org.fossify.gallery.extensions.launchAbout
+import org.fossify.gallery.extensions.launchAgentInfo
 import org.fossify.gallery.extensions.launchCamera
 import org.fossify.gallery.extensions.launchSettings
 import org.fossify.gallery.extensions.launchGesturePlayer
@@ -374,7 +374,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             findItem(R.id.arrange_folders).isVisible = isNormal && mSubfolders.size > 1
 
             findItem(R.id.folder_view).isVisible = mShowAll
-            findItem(R.id.about).isVisible = mShowAll
+            findItem(R.id.ai_info).isVisible = mShowAll
             findItem(R.id.create_new_folder).isVisible =
                 !mShowAll && mPath != RECYCLE_BIN && mPath != FAVORITES
 
@@ -414,7 +414,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 R.id.duplicates -> DuplicatesActivity.start(this, if (mShowAll) "" else mPath)
                 R.id.arrange_folders -> arrangeFolders()
                 R.id.settings -> launchSettings()
-                R.id.about -> launchAbout()
+                R.id.ai_info -> launchAgentInfo()
                 else -> return@setOnMenuItemClickListener false
             }
             return@setOnMenuItemClickListener true

@@ -1989,11 +1989,11 @@ class ScreensTest {
         val history = open(TagHistoryActivity::class.java)
         settle(800)
         val rows = history.findViewById<RecyclerView>(R.id.extras_list)
-        val first = rows.getChildAt(0) as TextView
-        assertTrue(first.text.toString(), first.text.startsWith("ninja: zaakceptowany, zdjęć: 3") && first.text.endsWith("Zmień decyzję"))
+        assertEquals("Dzisiaj", (rows.getChildAt(0) as TextView).text.toString())
+        assertTrue("${texts(rows)}", texts(rows).containsAll(listOf("Zaakceptowane", "ninja\u00A0✓3", "Zmień decyzję")))
         shoot(history, "tag_history_change")
         fun openDecision(): TagPhotosActivity {
-            rows.getChildAt(0).performClick()
+            rows.getChildAt(1).findViewById<View>(R.id.history_change).performClick()
             return open(TagPhotosActivity::class.java, shadowOf(history).nextStartedActivity).also { settle(800) }
         }
         fun tap(screen: Activity, name: String) = screen.findViewById<RecyclerView>(R.id.extras_list).let { grid ->
@@ -2276,6 +2276,102 @@ class ScreensTest {
         assertEquals("back to the first run, without what was removed by hand", null, tags("Samuraje/zbroja 10.png")["armor"])
         assertEquals(TAG_FROM_AGENT, tags("Ninja/n9.png")["moi ninja"])
         assertEquals(TAG_FROM_USER, tags("Ninja/n1.png")["moi ninja"])
+    }
+
+    @Test
+    fun theHistoryHasOneCardForEverythingDoneAtOnce() {
+        val now = System.currentTimeMillis().let { if (it - dayOf(it) < 600_000) dayOf(it) + 600_000 else it }
+        val day = android.text.format.DateUtils.DAY_IN_MILLIS
+        // the oldest first
+        val log = listOf(
+            TagChange(1, "elf", 7, ACCEPTED_BEFORE), TagChange(2, "orc", 2, ACCEPTED_BEFORE),
+            TagChange(now - day, "stary", -12, RENAMED), TagChange(now - day + 5, "nowy", 12, RENAMED)
+        ) + (1..12).map { TagChange(now - 300_000, "tag $it", it, CHANGED_BY_AGENT) } + TagChange(now - 299_990, "hood", -9, CHANGED_BY_AGENT) +
+            listOf(TagChange(now - 200_000, "sword", 1, CHANGED_BY_HAND), TagChange(now - 180_000, "sword", 1, CHANGED_BY_HAND), TagChange(now - 170_000, "sword", -1, CHANGED_BY_HAND))
+        val events = eventsOf(log.reversed())
+        assertEquals(listOf(CHANGED_BY_HAND, CHANGED_BY_AGENT, RENAMED, ACCEPTED_BEFORE), events.map { it.reason })
+        assertEquals("added and taken off apart", setOf("sword" to 2, "sword" to -1), events[0].changes.toSet())
+        assertEquals("nothing is lost", 13, events[1].changes.size)
+        assertEquals("tag 12" to 12, events[1].changes[0])
+        assertEquals("two runs one after another", 2, eventsOf(listOf(TagChange(now, "a", 1, CHANGED_BY_AGENT), TagChange(now - 10_000, "a", -1, CHANGED_BY_AGENT))).size)
+
+        background { Extras.dao(app).putLog(log) }
+        val screen = open(TagHistoryActivity::class.java)
+        settle(800)
+        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
+        fun card(title: String) = (0 until list.childCount).map(list::getChildAt).first { title in texts(it) }
+        fun tagsOn(title: String) = card(title).findViewById<TextView>(R.id.history_tags).text.toString()
+        shoot(screen, "tag_history_cards")
+        assertTrue("tag\u00A012\u00A0+12" in tagsOn("Agent AI") && "tag\u00A01\u00A0+1" !in tagsOn("Agent AI").split("    "))
+        val more = card("Agent AI").findViewById<TextView>(R.id.history_more)
+        assertEquals("Pokaż resztę (5)", more.text.toString())
+        more.performClick()
+        settle(800)
+        assertTrue(tagsOn("Agent AI"), "tag\u00A01\u00A0+1" in tagsOn("Agent AI").split("    ") && "hood\u00A0−9" in tagsOn("Agent AI"))
+        shoot(screen, "tag_history_unfolded")
+        val filters = screen.findViewById<ViewGroup>(R.id.history_filters)
+        filters.getChildAt(1).performClick()
+        settle(800)
+        assertTrue(texts(list).toString(), "Agent AI" !in texts(list) && "Ręcznie" in texts(list) && "Zmiana nazwy" in texts(list) && "Wczoraj" in texts(list))
+        shoot(screen, "tag_history_mine")
+        filters.getChildAt(2).performClick()
+        settle(800)
+        assertTrue(texts(list).toString(), "Agent AI" in texts(list) && "Ręcznie" !in texts(list))
+
+        // several decisions on one card are chosen from a list
+        background { listOf("jeden", "dwa").forEach { Extras.changeTags(app, listOf(path("Ninja/dach.png")), setOf(it), emptySet()) } }
+        val again = open(TagHistoryActivity::class.java)
+        settle(800)
+        val cards = again.findViewById<RecyclerView>(R.id.extras_list)
+        cards.getChildAt(1).findViewById<View>(R.id.history_change).performClick()
+        settle(800)
+        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+        val choices = dialog.findViewById<android.widget.RadioGroup>(org.fossify.commons.R.id.dialog_radio_group)!!
+        assertEquals(listOf("dwa  +1", "jeden  +1"), (0 until choices.childCount).map { (choices.getChildAt(it) as TextView).text.toString() })
+        choices.getChildAt(1).performClick()
+        settle(500)
+        assertEquals("jeden", shadowOf(again).nextStartedActivity.getStringExtra("tag"))
+    }
+
+    @Test
+    fun informationAboutTheAgentCountsWhatTheOwnerDecided() {
+        fun judged(tag: String, reason: Int, change: Int, source: Int, key: String = "k") = Judgement(key, tag, reason, change, source)
+        val verdicts = AgentStats.verdictsOf(listOf(
+            judged("a", ACCEPTED, 1, TAG_FROM_AGENT), judged("b", CHANGED_BY_HAND, -1, TAG_FROM_AGENT),
+            // an own tag taken off is no mistake of the agent
+            judged("c", CHANGED_BY_HAND, -1, TAG_FROM_USER), judged("d", CHANGED_BY_HAND, 1, TAG_FROM_USER),
+            judged("e", ACCEPTED, 1, TAG_FROM_AGENT), judged("e", CHANGED_BY_HAND, -1, TAG_FROM_USER),
+            judged("f", CHANGED_BY_HAND, -1, TAG_FROM_AGENT), judged("f", CHANGED_BY_HAND, 1, TAG_FROM_USER)
+        ))
+        assertEquals(mapOf("a" to true, "b" to false, "e" to false, "f" to true), verdicts.mapKeys { it.key.second })
+
+        val empty = open(AgentInfoActivity::class.java)
+        settle(800)
+        assertTrue(!empty.findViewById<View>(R.id.ai_percent).isShown && empty.findViewById<TextView>(R.id.ai_summary).text.startsWith("Za mało"))
+        assertTrue(empty.findViewById<View>(R.id.extras_placeholder).isShown)
+        background {
+            val dao = Extras.dao(app)
+            val keys = (1..10).map { "k$it" }
+            dao.replaceAgentTags(keys, keys.flatMap { listOf(TagRow(it, "sword", TAG_FROM_AGENT), TagRow(it, "hood", TAG_FROM_AGENT)) } + TagRow("k1", "armor", TAG_FROM_AGENT), listOf(GuessScore("k1", "armor", 0.6f)))
+            dao.acceptGuesses("sword", keys.take(9))
+            dao.changeTags(keys.drop(9), emptySet(), setOf("sword"))
+            dao.acceptGuesses("hood", keys.take(3))
+            dao.changeTags(keys.drop(3), emptySet(), setOf("hood"))
+        }
+        val screen = open(AgentInfoActivity::class.java)
+        settle(800)
+        shoot(screen, "ai_info")
+        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
+        assertEquals("60%", screen.findViewById<TextView>(R.id.ai_percent).text.toString())
+        assertTrue("12 z 20" in screen.findViewById<TextView>(R.id.ai_summary).text)
+        val facts = screen.findViewById<TextView>(R.id.ai_facts).text.toString()
+        assertTrue(facts, "czekające na decyzję: 1" in facts && "czekających: 60%" in facts && "przykładami: 1" in facts)
+        assertEquals("the weakest first", listOf("hood", "trafne: 3 z 10", "30%", "sword", "trafne: 9 z 10", "90%"), texts(list))
+        screen.findViewById<ViewGroup>(R.id.ai_order).getChildAt(1).performClick()
+        settle(500)
+        assertEquals("sword", texts(list)[0])
+        list.getChildAt(0).performClick()
+        assertEquals(TagHistoryActivity::class.java.name, shadowOf(screen).nextStartedActivity.component!!.className)
     }
 
     @Test
@@ -3120,7 +3216,7 @@ class ScreensTest {
         assertEquals(listOf(1 to CHANGED_BY_AGENT, -1 to CHANGED_BY_HAND), listOf(log.first(), log.last()))
         val history = open(TagHistoryActivity::class.java)
         shoot(history, "tag_history")
-        assertTrue("${texts(history.window.decorView)}", texts(history.window.decorView).any { "agent AI" in it })
+        assertTrue("${texts(history.window.decorView)}", texts(history.window.decorView).any { "Agent AI" in it })
     }
 
     @Test

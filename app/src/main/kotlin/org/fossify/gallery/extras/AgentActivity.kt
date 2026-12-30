@@ -75,6 +75,10 @@ class AgentActivity : ExtrasListActivity() {
         super.onCreate(savedInstanceState)
         binding.extrasToolbar.setTitle(R.string.agent)
         bellMenu = binding.extrasToolbar.menu
+        binding.extrasToolbar.menu.add(0, R.id.ai_info, 100, R.string.ai_info).setOnMenuItemClickListener {
+            startActivity(android.content.Intent(this, AgentInfoActivity::class.java))
+            true
+        }
         binding.extrasList.beGone()
         val margin = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.activity_margin)
         status = MyTextView(this).apply {

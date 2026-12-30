@@ -78,8 +78,8 @@
         android:title="@string/settings"
         app:showAsAction="never" />
     <item
-        android:id="@+id/about"
+        android:id="@+id/ai_info"
         android:icon="@drawable/ic_info_vector"
-        android:title="@string/about"
+        android:title="@string/ai_info"
         app:showAsAction="never" />
 </menu>

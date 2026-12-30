@@ -500,7 +500,7 @@ abstract class ExtrasDao {
     @Insert
     abstract fun putLog(rows: List<TagChange>)
 
-    @Query("SELECT * FROM tag_log WHERE (:tag = '' OR tag = :tag) ORDER BY id DESC LIMIT 1000")
+    @Query("SELECT * FROM tag_log WHERE (:tag = '' OR tag = :tag) ORDER BY id DESC LIMIT 5000")
     abstract fun tagLog(tag: String): List<TagChange>
 
     @Query("DELETE FROM tag_log WHERE id <= (SELECT MAX(id) FROM tag_log) - 5000")
@@ -520,6 +520,13 @@ abstract class ExtrasDao {
 
     @Query("SELECT * FROM tag_log_photos WHERE logId = :id")
     abstract fun decisionPhotos(id: Long): List<LogPhoto>
+
+    /** What the owner has decided about single photos, the oldest first. */
+    @Query("SELECT p.ckey AS ckey, l.tag AS tag, l.reason AS reason, l.`change` AS `change`, p.source AS source FROM tag_log l JOIN tag_log_photos p ON p.logId = l.id WHERE l.reason IN (0, 7) ORDER BY l.id")
+    abstract fun judgements(): List<Judgement>
+
+    @Query("SELECT s.* FROM guess_scores s JOIN tags t ON t.ckey = s.ckey AND t.tag = s.tag WHERE t.source = 1")
+    abstract fun scoresOfWaiting(): List<GuessScore>
 
     @Query("SELECT DISTINCT logId FROM tag_log_photos")
     abstract fun changeable(): List<Long>
