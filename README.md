@@ -76,7 +76,7 @@ Historia to kilka zdjęć, które zawsze idą razem i po kolei.
 
 ## Dla Ciebie
 
-Przewijany zestaw zdjęć z całej galerii. Uczy się z serduszek, z „Mniej takich” i z tego, co oglądasz. Zapamiętywanie oglądanych zdjęć można wyłączyć, a historię wyczyścić.
+Przewijany zestaw zdjęć z całej galerii. Uczy się z serduszek, z „Mniej takich” i z tego, co oglądasz. Zapamiętywanie oglądanych zdjęć można wyłączyć, a historię wyczyścić w menu ⋮ tej zakładki.
 
 ## Tagi
 
@@ -185,9 +185,9 @@ Zawsze zostaje co najmniej jedna sztuka, a przed usunięciem jest pytanie o potw
 
 ## Kopia danych
 
-**Kopia historii, tagów i serduszek** zapisuje dane do pliku, który można wczytać na drugim telefonie. Są w niej też składniki tagów, bany, typy folderów i kolejność stron.
+**Kopia danych** (menu ⋮ w galerii) zapisuje tagi, historie i serduszka do pliku, który można wczytać na drugim telefonie. Są w niej też składniki tagów, bany, typy folderów i kolejność stron.
 
-**Automatyczna kopia.** Raz w tygodniu, przy otwarciu galerii, taki sam plik zapisuje się w `Documents/Galeryon`. Zostaje 5 ostatnich. Folder zmienisz w tym samym menu.
+**Automatyczna kopia.** Raz w tygodniu, przy otwarciu galerii, taki sam plik zapisuje się w `Documents/Galeryon`. Zostaje 5 ostatnich, a na tym samym ekranie wczytasz każdą z nich i zmienisz folder. Wczytanie dodaje dane do obecnych, niczego nie usuwa.
 
 Nie ma w niej zdjęć, trzeba je skopiować osobno. Na drugim telefonie uruchom potem **Analizuj**, żeby AI obejrzało je od nowa.
 

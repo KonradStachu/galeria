@@ -32,4 +32,16 @@
     <item name="bell_open" type="id" />
     <item name="tag_only_made" type="id" />
     <item name="similar_source" type="id" />
+    <item name="backup_copies" type="id" />
+    <item name="backup_state_icon" type="id" />
+    <item name="backup_last" type="id" />
+    <item name="backup_make" type="id" />
+    <item name="backup_next" type="id" />
+    <item name="backup_folder" type="id" />
+    <item name="backup_weekly" type="id" />
+    <item name="backup_change" type="id" />
+    <item name="backup_load_file" type="id" />
+    <item name="backup_save_as" type="id" />
+    <item name="feed_remember" type="id" />
+    <item name="feed_forget" type="id" />
 </resources>

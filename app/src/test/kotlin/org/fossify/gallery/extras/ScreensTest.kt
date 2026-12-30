@@ -2434,7 +2434,7 @@ class ScreensTest {
         val folder = File(File(dcim.parentFile, "Kopie").path)
         app.config.backupFolder = folder.path
         val day = android.text.format.DateUtils.DAY_IN_MILLIS
-        val start = 1_800_000_000_000L
+        val start = 1_600_000_000_000L
         fun files() = folder.list().orEmpty().sorted()
         background {
             assertTrue("nothing to save", AutoBackup.runIfDue(app, start) && files().isEmpty())
@@ -2461,15 +2461,52 @@ class ScreensTest {
             assertTrue("the owner has to hear about it", !AutoBackup.runIfDue(app, start + 200 * day))
         }
         app.config.backupFolder = folder.path
-        val host = open(AgentBellActivity::class.java)
-        AutoBackup.showOptions(host)
-        settle(800)
-        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
-        assertEquals(3, dialog.listView.adapter.count)
-        shootDialog(dialog, "backup")
-        assertTrue(dialog.listView.adapter.getItem(1).toString().endsWith("Kopie"))
-        dialog.listView.performItemClick(null, 2, 2)
+        assertEquals(AutoBackup.State.FAILED, AutoBackup.state(app))
+        val screen = open(BackupActivity::class.java)
+        settle(1000)
+        shoot(screen, "backup_failed")
+        fun line(id: Int) = screen.findViewById<TextView>(id).text.toString()
+        fun copies() = screen.findViewById<ViewGroup>(R.id.backup_copies)
+        assertTrue(line(R.id.backup_last), line(R.id.backup_last).startsWith("Nie udało się"))
+        assertEquals("only its own files", 5, copies().childCount)
+        assertTrue(line(R.id.backup_folder), line(R.id.backup_folder).contains("Kopie"))
+        // a copy made now is the newest, and the oldest one goes
+        screen.findViewById<View>(R.id.backup_make).performClick()
+        settle(1500)
+        shoot(screen, "backup")
+        assertTrue(line(R.id.backup_last), line(R.id.backup_last).startsWith("Ostatnia: dzisiaj"))
+        assertEquals(5, files().count { it.startsWith("galeryon_kopia_") })
+        assertTrue(line(R.id.backup_next).startsWith("Następna: "))
+        screen.findViewById<View>(R.id.backup_weekly).performClick()
+        settle(500)
         assertTrue(!app.config.tagBackup)
+        assertEquals("Wyłączone", line(R.id.backup_next))
+
+        // reading one back, only after a yes
+        background { Extras.dao(app).deleteTagEverywhere("moj") }
+        val row = copies().getChildAt(0) as ViewGroup
+        fun ask(): androidx.appcompat.app.AlertDialog {
+            row.getChildAt(row.childCount - 1).performClick()
+            settle(500)
+            return org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+        }
+        ask().getButton(android.content.DialogInterface.BUTTON_NEGATIVE).performClick()
+        settle(1000)
+        assertTrue(background { Extras.dao(app).rowsWithTag("moj") }.isEmpty())
+        ask().getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+        settle(1500)
+        assertEquals(1, background { Extras.dao(app).rowsWithTag("moj") }.size)
+        app.config.tagBackup = true
+
+        // what is watched is about the feed
+        val feed = open(FeedActivity::class.java)
+        settle(800)
+        val menu = feed.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.extras_toolbar).menu
+        val before = app.config.rememberViews
+        menu.performIdentifierAction(R.id.feed_remember, 0)
+        assertEquals(!before, app.config.rememberViews)
+        assertEquals(app.getString(if (before) R.string.views_start else R.string.views_stop), menu.findItem(R.id.feed_remember).title.toString())
+        app.config.rememberViews = before
     }
 
     @Test

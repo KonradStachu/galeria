@@ -85,9 +85,7 @@ import org.fossify.gallery.dialogs.ChangeSortingDialog
 import org.fossify.gallery.dialogs.ChangeViewTypeDialog
 import org.fossify.gallery.dialogs.FilterMediaDialog
 import org.fossify.gallery.dialogs.GrantAllFilesDialog
-import androidx.activity.result.contract.ActivityResultContracts
 import org.fossify.commons.extensions.getAlertDialogBuilder
-import org.fossify.commons.extensions.getCurrentFormattedDateTime
 import android.os.Environment
 import org.fossify.gallery.extras.*
 import org.fossify.gallery.extensions.addTempFolderIfNeeded
@@ -192,14 +190,6 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private var mWasStartFolderOpened = false
     private var mWereExtrasRefreshed = false
     private val mTitleBar by lazy { TitleBar(binding.mainMenu, ::goTo) }
-
-    private val exportExtras = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        uri?.let { ExtrasTransfer.export(this, it) }
-    }
-
-    private val importExtras = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { ExtrasTransfer.import(this, it) }
-    }
 
     private var mDateFormat = ""
     private var mTimeFormat = ""
@@ -581,7 +571,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 R.id.column_count -> changeColumnCount()
                 R.id.more_apps_from_us -> launchMoreAppsFromUsIntent()
                 R.id.duplicates -> DuplicatesActivity.start(this, mCurrentPathPrefix)
-                R.id.extras_data -> showExtrasData()
+                R.id.extras_data -> startActivity(Intent(this, BackupActivity::class.java))
                 R.id.settings -> launchSettings()
                 R.id.ai_info -> launchAgentInfo()
                 else -> return@setOnMenuItemClickListener false
@@ -1555,29 +1545,6 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             setupAdapter(mDirs)
         }
         refreshMenuItems()
-    }
-
-    private fun showExtrasData() {
-        val history = getString(if (config.rememberViews) R.string.views_stop else R.string.views_start)
-        getAlertDialogBuilder()
-            .setTitle(R.string.extras_data)
-            .setItems(arrayOf(getString(R.string.extras_export), getString(R.string.extras_import), history, getString(R.string.views_clear), "${getString(R.string.backup_auto)}\n${org.fossify.gallery.extras.AutoBackup.stateOf(this)}")) { _, which ->
-                when (which) {
-                    0 -> exportExtras.launch("galeria_${getCurrentFormattedDateTime()}.json")
-                    1 -> importExtras.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
-                    2 -> {
-                        config.rememberViews = !config.rememberViews
-                        toast(if (config.rememberViews) R.string.views_started else R.string.views_stopped)
-                    }
-                    4 -> org.fossify.gallery.extras.AutoBackup.showOptions(this)
-                    3 -> ensureBackgroundThread {
-                        Extras.dao(this).clearViews()
-                        toast(R.string.views_cleared)
-                    }
-                }
-            }
-            .setNegativeButton(org.fossify.commons.R.string.cancel, null)
-            .show()
     }
 
     private fun checkPlaceholderVisibility(dirs: ArrayList<Directory>) {

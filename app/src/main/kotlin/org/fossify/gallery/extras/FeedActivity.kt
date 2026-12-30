@@ -20,6 +20,7 @@ import org.fossify.commons.extensions.getProperBackgroundColor
 import org.fossify.commons.extensions.getProperTextColor
 import org.fossify.commons.extensions.toast
 import org.fossify.commons.helpers.ensureBackgroundThread
+import org.fossify.gallery.extensions.config
 import org.fossify.gallery.R
 import org.fossify.gallery.databinding.ItemFeedBinding
 
@@ -51,6 +52,7 @@ class FeedActivity : ExtrasListActivity() {
         binding.extrasToolbar.setTitle(R.string.feed)
         binding.extrasToolbar.inflateMenu(R.menu.menu_feed)
         bellMenu = binding.extrasToolbar.menu
+        addViewOptions()
         binding.extrasToolbar.setOnMenuItemClickListener {
             restart()
             true
@@ -66,6 +68,22 @@ class FeedActivity : ExtrasListActivity() {
             }
         })
         restart()
+    }
+
+    /** What is watched decides about the feed, so it is chosen here whether it is remembered. */
+    private fun addViewOptions() {
+        val menu = binding.extrasToolbar.menu
+        fun name() = getString(if (config.rememberViews) R.string.views_stop else R.string.views_start)
+        menu.add(0, R.id.feed_remember, 100, name()).setOnMenuItemClickListener {
+            config.rememberViews = !config.rememberViews
+            it.title = name()
+            toast(if (config.rememberViews) R.string.views_started else R.string.views_stopped)
+            true
+        }
+        menu.add(0, R.id.feed_forget, 101, R.string.views_clear).setOnMenuItemClickListener {
+            load({ Extras.dao(this).clearViews() }) { toast(R.string.views_cleared) }
+            true
+        }
     }
 
     private fun restart() {
