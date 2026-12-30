@@ -322,7 +322,7 @@ object Agent {
                     val study = studyTag(lessons, meaning != null, isStrict = meaning == null || isUnique)
                     val unseen = lessons.indices.associate { lessons[it].key to study.unseen[it] }
                     Rule(tag, meaning, study.rule, if (meaning != null && !isUnique) Int.MAX_VALUE else maxOf(20, yes * 3), unseen, study.doubt, study.belongs,
-                        if (isCharacter) maxOf(study.rule.threshold, study.belongs) else study.rule.threshold, veto, strangers, isCharacter)
+                        if (isCharacter) study.halfway else study.rule.threshold, veto, strangers, isCharacter)
                 }
                 meaning != null && !isUnique -> (if (isCharacter) TagRule.KNOWN_CHARACTER else 0f).let { from ->
                     Rule(tag, meaning, TagRule.known(), Int.MAX_VALUE, emptyMap(), TagRule.KNOWN_DOUBT, from, from, veto, strangers, isCharacter)

@@ -52,7 +52,10 @@ fun learnTag(all: List<Example>, isKnown: Boolean): TagRule = studyTag(all, isKn
  * those without the tag, above [belongs] like those with it. Unlike the threshold of the rule, that one can be reached by a photo
  * the owner has already looked at.
  */
-class TagStudy(val rule: TagRule, val unseen: FloatArray, val doubt: Float, val belongs: Float)
+class TagStudy(val rule: TagRule, val unseen: FloatArray, val doubt: Float, val belongs: Float) {
+    /** For characters: more than just enough, but not as much as three of four examples have, or many right photos would be left out. */
+    val halfway get() = (rule.threshold + maxOf(rule.threshold, belongs)) / 2
+}
 
 /** [isStrict] for a tag that must not be mistaken for anything the owner has already said no to. */
 fun studyTag(all: List<Example>, isKnown: Boolean, isStrict: Boolean = !isKnown): TagStudy {
