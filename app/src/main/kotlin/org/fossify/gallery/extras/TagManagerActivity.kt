@@ -186,7 +186,6 @@ class TagManagerActivity : ExtrasListActivity() {
         onlyMade.setTextColor(color)
         onlyMade.setCompoundDrawablesRelative(null, null, icon, null)
         onlyMade.isSelected = isOnlyMade
-        tabs.getTabAt(1)?.view?.beVisibleIf(!isOnlyMade)
     }
 
     private fun setupKinds() {
@@ -379,6 +378,8 @@ class TagManagerActivity : ExtrasListActivity() {
         waiting = official.filter { it.waiting > 0 }.sortedWith(compareByDescending<Row> { it.tag in searched }.thenByDescending { it.waiting })
         tabs.getTabAt(0)?.text = getString(R.string.tags_official_count, official.size)
         tabs.getTabAt(1)?.text = getString(R.string.tags_of_agent_count, waiting.size + proposed.size)
+        // only now, as a new name makes a tab visible again
+        tabs.getTabAt(1)?.view?.beVisibleIf(!isOnlyMade)
         kinds.beVisibleIf(isLibrary)
         sorts.beVisibleIf(!isLibrary)
         parts.beVisibleIf(isAgentTab)
