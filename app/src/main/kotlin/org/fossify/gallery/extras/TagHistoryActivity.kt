@@ -92,16 +92,18 @@ class TagHistoryActivity : ExtrasListActivity() {
 
     private fun show() {
         val events = eventsOf(log.filter(filter::shows))
-        rows = events.groupBy { if (it.reason == ACCEPTED_BEFORE) null else dayOf(it.time) }.flatMap { (day, list) -> listOf(nameOf(day)) + list }
+        val today = dayOf(System.currentTimeMillis())
+        rows = events.groupBy { if (it.reason == ACCEPTED_BEFORE) null else dayOf(it.time) }.flatMap { (day, list) -> listOf(nameOf(day, today)) + list }
         binding.extrasList.adapter?.notifyDataSetChanged()
         binding.extrasPlaceholder.setText(if (log.isEmpty()) R.string.tag_history_empty else R.string.history_none_here)
         binding.extrasPlaceholder.beVisibleIf(rows.isEmpty())
     }
 
-    private fun nameOf(day: Long?): String = when {
+    private fun nameOf(day: Long?, today: Long): String = when {
         day == null -> getString(R.string.history_earlier)
-        DateUtils.isToday(day) -> getString(R.string.history_today)
-        DateUtils.isToday(day + DateUtils.DAY_IN_MILLIS) -> getString(R.string.history_yesterday)
+        day == today -> getString(R.string.history_today)
+        // a moment before today, as days with a change of the clock are not 24 hours long
+        day == dayOf(today - 1) -> getString(R.string.history_yesterday)
         else -> DateUtils.formatDateTime(this, day, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_WEEKDAY)
     }
 
