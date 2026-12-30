@@ -20,6 +20,7 @@ import org.fossify.commons.extensions.adjustAlpha
 import org.fossify.commons.extensions.applyColorFilter
 import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.getProperTextColor
+import org.fossify.commons.extensions.toast
 import org.fossify.commons.views.MyTextView
 import org.fossify.gallery.R
 
@@ -50,6 +51,7 @@ class AgentBellActivity : ExtrasListActivity() {
         super.onCreate(savedInstanceState)
         binding.extrasToolbar.setTitle(R.string.agent_bell)
         binding.extrasToolbar.menu.add(R.string.agent_bell_clear).setOnMenuItemClickListener {
+            NewPhotos.dismiss(this)
             AgentNotes.clear(this)
             notes = emptyList()
             show()
@@ -73,7 +75,8 @@ class AgentBellActivity : ExtrasListActivity() {
         }) { (found, tags) ->
             // cleared in the meantime
             val left = AgentNotes.all(this).mapTo(HashSet()) { it.id }
-            notes = now.filter { it.id in left }
+            // new photos that have been tagged since are no news
+            notes = now.filter { it.id in left && (it.job != Agent.Job.NEW || it.id in found) }
             waiting = found
             oneTag = tags
             show()
@@ -98,6 +101,7 @@ class AgentBellActivity : ExtrasListActivity() {
                 Agent.Job.CHECK_FOLDER -> R.string.agent_check_folder
                 Agent.Job.STORIES -> R.string.agent_stories
                 Agent.Job.EXPAND -> R.string.agent_expand
+                Agent.Job.NEW -> R.string.new_photos
             }
         )
         return oneTag[note.id]?.let { "$name: $it" } ?: name
@@ -111,6 +115,7 @@ class AgentBellActivity : ExtrasListActivity() {
         Agent.Job.CHECK_FOLDER -> R.drawable.ic_folder_check_vector
         Agent.Job.STORIES -> R.drawable.ic_story_vector
         Agent.Job.EXPAND -> R.drawable.ic_tag_search_vector
+        Agent.Job.NEW -> R.drawable.ic_agent_plain_vector
     }
 
     private fun headlineOf(note: AgentNote, waits: Waits): CharSequence {
@@ -122,10 +127,11 @@ class AgentBellActivity : ExtrasListActivity() {
             Agent.Job.CHECK_FOLDER -> number(R.plurals.bell_photos, waits.count) to getString(R.string.bell_wrong_folder)
             Agent.Job.CHECK_TAGS -> number(R.plurals.bell_photos, waits.count) to getString(R.string.bell_wrong_tags)
             Agent.Job.EXPAND -> number(R.plurals.bell_photos, waits.photos) to getString(R.string.bell_to_check)
+            Agent.Job.NEW -> number(R.plurals.bell_photos, waits.count) to getString(R.string.new_photos_unseen)
         }
         return buildSpannedString {
             bold { scale(1.4f) { append(what) } }
-            append(" $rest")
+            append(if (rest.startsWith(",")) rest else " $rest")
         }
     }
 
@@ -140,6 +146,19 @@ class AgentBellActivity : ExtrasListActivity() {
 
     private fun open(note: AgentNote) {
         note.screen(this)?.let(::startActivity)
+    }
+
+    private fun tagNew(note: AgentNote) = load({ AgentNotes.photos(this, note.id) }) { photos ->
+        Agent.startFor(this, photos, Agent.Job.TAGS) {
+            AgentNotes.remove(this, note.id)
+            drop(note)
+            toast(R.string.new_photos_started)
+        }
+    }
+
+    private fun drop(note: AgentNote) {
+        notes = notes.filter { it.id != note.id }
+        show()
     }
 
     private inner class Adapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
@@ -299,6 +318,19 @@ class AgentBellActivity : ExtrasListActivity() {
             holder.open.setTextColor(TagHistoryActivity.AGENT_COLOR)
             holder.open.setOnClickListener { open(note) }
             holder.itemView.setOnClickListener { open(note) }
+            if (note.job == Agent.Job.NEW) {
+                holder.details.beVisibleIf(false)
+                holder.more.setText(R.string.new_photos_later)
+                holder.more.setOnClickListener {
+                    NewPhotos.dismiss(this@AgentBellActivity)
+                    drop(note)
+                }
+                holder.open.setText(R.string.new_photos_tag)
+                holder.open.setOnClickListener { tagNew(note) }
+                // the agent starts only with its button, not with a stray tap
+                holder.itemView.setOnClickListener(null)
+                holder.itemView.isClickable = false
+            }
         }
 
         /** As many as fit, and in the last place how many more there are. */

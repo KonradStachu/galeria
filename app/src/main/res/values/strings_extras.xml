@@ -307,6 +307,26 @@
     <string name="character_tied">\"%1$s\" = %2$s. The AI will use it the next time it runs.</string>
     <string name="tags_only_made">Made of tags</string>
     <string name="tags_only_made_none">No tags made of others here</string>
+    <string name="similar">Similar photos</string>
+    <string name="similar_looking">Looking for similar ones…</string>
+    <string name="similar_none">No similar photos</string>
+    <string name="similar_unreadable">The AI cannot read this file</string>
+    <string name="backup_auto">Automatic copy</string>
+    <string name="backup_off">The automatic copy is off</string>
+    <string name="backup_never">Once a week, none so far</string>
+    <string name="backup_last">Once a week, the last one: %s</string>
+    <string name="backup_now">Make a copy now</string>
+    <string name="backup_folder">Change the folder: %s</string>
+    <string name="backup_turn_off">Turn off</string>
+    <string name="backup_turn_on">Turn on</string>
+    <string name="backup_done">Copy saved: %s</string>
+    <string name="backup_nothing">There is nothing to save yet</string>
+    <string name="backup_failed">The copy of tags could not be saved in: %s</string>
+    <string name="new_photos">New photos</string>
+    <string name="new_photos_unseen">the AI has not seen yet</string>
+    <string name="new_photos_tag">Tag them</string>
+    <string name="new_photos_later">Not now</string>
+    <string name="new_photos_started">The AI has started. The result will wait under the bell.</string>
     <string name="tags_made_with">Made of it</string>
     <string name="library_only_banned">Banned</string>
     <string name="library_banned_own">This is your own word. The AI does not know it, so it cannot be another name of a tag. The cross makes it official again.</string>

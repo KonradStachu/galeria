@@ -314,6 +314,7 @@ class MediaAdapter(
             findItem(R.id.cab_create_story_text).isVisible = isNormal
             findItem(R.id.cab_tags).isVisible = isNormal
             findItem(R.id.cab_clear_tags).isVisible = isNormal
+            findItem(R.id.cab_similar).isVisible = isNormal && isOneItemSelected && config.wasGalleryAnalyzed
             findItem(R.id.cab_add_comic).isVisible = isNormal && selectedItems.size > 1
             findItem(R.id.cab_add_to_favorites).isVisible = !isInRecycleBin
             findItem(R.id.cab_move_to).isVisible = !isInRecycleBin
@@ -337,6 +338,7 @@ class MediaAdapter(
             R.id.cab_create_story, R.id.cab_create_story_text -> createStory()
             R.id.cab_tags -> editTags()
             R.id.cab_clear_tags -> clearTags()
+            R.id.cab_similar -> showSimilar()
             R.id.cab_add_comic -> addComic()
             R.id.cab_rename -> checkMediaManagementAndRename()
             R.id.cab_edit -> editFile()
@@ -408,6 +410,12 @@ class MediaAdapter(
             finishActMode()
             listener?.refreshItems()
         }
+    }
+
+    private fun showSimilar() {
+        val path = getSelectedPaths().firstOrNull() ?: return
+        org.fossify.gallery.extras.SimilarActivity.start(activity, path)
+        finishActMode()
     }
 
     private fun editTags() {

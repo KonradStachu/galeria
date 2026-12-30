@@ -24,6 +24,10 @@
         android:title="@string/tags"
         app:showAsAction="never" />
     <item
+        android:id="@+id/menu_similar"
+        android:title="@string/similar"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/menu_shuffle"
         android:title="@string/shuffle_folder"
         app:showAsAction="never" />

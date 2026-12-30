@@ -20,7 +20,10 @@ object Agent {
     enum class Phase { IDLE, LOOKING, TAGGING, DONE, FAILED }
 
     enum class Job {
-        TAGS, SORT, ANALYZE, CHECK_TAGS, CHECK_FOLDER, STORIES, EXPAND;
+        TAGS, SORT, ANALYZE, CHECK_TAGS, CHECK_FOLDER, STORIES, EXPAND,
+
+        /** Not work, only a question about photos that have come since. */
+        NEW;
 
         val isAboutFolders get() = this == SORT || this == CHECK_FOLDER
     }
@@ -203,6 +206,10 @@ object Agent {
     /** The pages of a comic the agent judges it by, from all over it. */
     fun pagesSeen(pages: List<File>): List<String> =
         if (pages.isEmpty()) emptyList() else (0 until PAGES).map { pages[it * (pages.size - 1) / (PAGES - 1)].path }.distinct()
+
+    /** A single photo, quietly and without tagging it. */
+    fun lookAtOne(context: Context, key: String, path: String, open: () -> Eyes = { ModelEyes(context) }): Look =
+        (open().use { it.look(path) }?.let { remember(key, listOf(it)) } ?: Look(key, ByteArray(0), "")).also { Extras.dao(context).putLooks(listOf(it)) }
 
     private fun look(context: Context, subjects: Map<String, List<String>>, again: Set<String>, open: () -> Eyes) {
         val dao = Extras.dao(context)

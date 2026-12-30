@@ -137,6 +137,7 @@ class ScreensTest {
         app.config.appRunCount = 5
         // the simulated gallery is small
         Agent.leastPhotos = 1
+        Upkeep.isOn = false
         applyDarkLook(app)
         app.config.avoidShowingAllFilesPrompt = true
         picture("DCIM/rynek_01.png", 1, 600, 800)
@@ -2426,6 +2427,147 @@ class ScreensTest {
         assertEquals("sword", texts(list)[0])
         list.getChildAt(0).performClick()
         assertEquals(TagHistoryActivity::class.java.name, shadowOf(screen).nextStartedActivity.component!!.className)
+    }
+
+    @Test
+    fun aCopyOfTagsIsWrittenOnceAWeek() {
+        val folder = File(File(dcim.parentFile, "Kopie").path)
+        app.config.backupFolder = folder.path
+        val day = android.text.format.DateUtils.DAY_IN_MILLIS
+        val start = 1_800_000_000_000L
+        fun files() = folder.list().orEmpty().sorted()
+        background {
+            assertTrue("nothing to save", AutoBackup.runIfDue(app, start) && files().isEmpty())
+            Extras.changeTags(app, listOf(path("Ninja/dach.png")), setOf("moj"), emptySet())
+            assertTrue("tried a moment ago", AutoBackup.runIfDue(app, start + 1000) && files().isEmpty())
+            AutoBackup.runIfDue(app, start + day)
+            assertEquals(1, files().size)
+            AutoBackup.runIfDue(app, start + 7 * day)
+            assertEquals("not a week yet", 1, files().size)
+            File(folder, "moje.json").writeText("x")
+            (1..7).forEach { AutoBackup.runIfDue(app, start + day + it * 7 * day) }
+            assertEquals("five and a file of the owner", 6, files().size)
+            assertTrue("moje.json" in files() && files().none { it.endsWith(".tmp") })
+            // it can be read back
+            val newest = files().filter { it.startsWith("galeryon_kopia_") }.max()
+            Extras.dao(app).deleteTagEverywhere("moj")
+            Extras.importJson(app, File(folder, newest).readText())
+            assertEquals(TAG_FROM_USER, Extras.dao(app).rowsWithTag("moj").single().source)
+            // turned off, and a folder that cannot be made
+            app.config.tagBackup = false
+            assertTrue(AutoBackup.runIfDue(app, start + 100 * day) && files().size == 6)
+            app.config.tagBackup = true
+            app.config.backupFolder = File(folder, "moje.json/x").path
+            assertTrue("the owner has to hear about it", !AutoBackup.runIfDue(app, start + 200 * day))
+        }
+        app.config.backupFolder = folder.path
+        val host = open(AgentBellActivity::class.java)
+        AutoBackup.showOptions(host)
+        settle(800)
+        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+        assertEquals(3, dialog.listView.adapter.count)
+        shootDialog(dialog, "backup")
+        assertTrue(dialog.listView.adapter.getItem(1).toString().endsWith("Kopie"))
+        dialog.listView.performItemClick(null, 2, 2)
+        assertTrue(!app.config.tagBackup)
+    }
+
+    @Test
+    fun similarPhotosAreFoundWithoutTags() {
+        fun features(vararg on: Int) = ByteArray(768) { i -> if (on.any { i / 100 == it }) 100 else (i % 7).toByte() }
+        val photos = listOf("Ninja/dach.png", "Ninja/cien.png", "Samuraje/zbroja 1.png", "Samuraje/zbroja 2.png", "rynek_01.png").map(::path)
+        val keys = background { Extras.index(app, photos) }
+        background {
+            fillGalleryCache()
+            val looks = listOf(features(1, 2), features(1, 2, 3), features(5), features(1, 5), ByteArray(0))
+            Extras.dao(app).putLooks(photos.mapIndexed { i, path -> Look(keys.getValue(path), looks[i], "") })
+            val found = Similar.find(app, photos[0]) { throw AssertionError("it is known") }!!
+            assertEquals("the closest first, not itself", photos[1], found.first())
+            assertTrue("$found", photos[0] !in found && photos[4] !in found)
+            assertEquals("unreadable", null, Similar.find(app, photos[4]))
+            // one the agent has not seen is looked at once
+            var looked = 0
+            val fresh = path("rynek_02.png")
+            val eyes = object : Eyes {
+                override fun look(path: String): Sight {
+                    looked++
+                    return Sight(FloatArray(768) { i -> if (i / 100 == 1 || i / 100 == 2) 1f else 0f }, FloatArray(knownTags(app).size))
+                }
+
+                override fun close() = Unit
+            }
+            fun find() = Similar.find(app, fresh) { key -> Agent.lookAtOne(app, key, fresh) { eyes } }!!
+            assertEquals(photos[0], find().first())
+            find()
+            assertEquals(1, looked)
+        }
+        app.config.wasGalleryAnalyzed = true
+        val viewer = org.fossify.gallery.activities.ViewPagerActivity::class.java
+        val photo = open(viewer, Intent(app, viewer).putExtra(org.fossify.gallery.helpers.PATH, photos[0]).putExtra(org.fossify.gallery.helpers.SKIP_AUTHENTICATION, true))
+        settle(2500)
+        photo.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.medium_viewer_toolbar).menu.performIdentifierAction(R.id.menu_similar, 0)
+        val next = shadowOf(photo).nextStartedActivity
+        assertEquals(SimilarActivity::class.java.name, next.component!!.className)
+        val screen = open(SimilarActivity::class.java, next)
+        settle(1500)
+        shoot(screen, "similar")
+        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
+        assertEquals("the one looked at last is the closest", listOf("rynek_02.png", "cien.png"), (0..1).map { list.getChildAt(it).contentDescription })
+        assertTrue(!screen.findViewById<View>(R.id.extras_placeholder).isShown)
+        list.getChildAt(0).performClick()
+        settle(800)
+        assertTrue(org.robolectric.shadows.ShadowDialog.getLatestDialog() is PeekDialog)
+        app.config.wasGalleryAnalyzed = false
+    }
+
+    @Test
+    fun manyNewPhotosBringAQuestionUnderTheBell() {
+        val dao = background { Extras.dao(app) }
+        fun add(from: Int, to: Int) {
+            (from..to).forEach { File(dcim, "Ninja/nowe$it.png").writeText("new $it") }
+            background { fillGalleryCache() }
+        }
+        fun check() = background { NewPhotos.check(app) }
+        fun notes() = AgentNotes.all(app).filter { it.job == Agent.Job.NEW }
+        app.config.wasGalleryAnalyzed = false
+        add(1, 60)
+        check()
+        assertTrue("before the first analysis all are new", notes().isEmpty())
+        app.config.wasGalleryAnalyzed = true
+        fun seeAll() = background {
+            val paths = Extras.visibleMedia(app, withVideos = true).map { it.path }
+            dao.putLooks(Extras.index(app, paths).values.distinct().map { Look(it, ByteArray(0), "") })
+        }
+        seeAll()
+        add(61, 109)
+        check()
+        assertTrue("49 are not enough", notes().isEmpty())
+        add(110, 110)
+        check()
+        check()
+        assertEquals("asked once", 1, notes().size)
+        assertEquals(1, AgentNotes.unseen(app))
+        fun bell() = open(AgentBellActivity::class.java).also { settle(1200) }
+        val screen = bell()
+        shoot(screen, "bell_new_photos")
+        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
+        assertTrue("${texts(list)}", texts(list).containsAll(listOf("Nowe zdjęcia", "50 zdjęć, których AI jeszcze nie widziało", "Nie teraz", "Otaguj")))
+        list.getChildAt(1).performClick()
+        assertTrue("a stray tap starts nothing", !Agent.state.isBusy && shadowOf(screen).nextStartedActivity == null)
+        list.getChildAt(1).findViewById<View>(R.id.bell_more).performClick()
+        settle(500)
+        assertTrue(notes().isEmpty() && texts(list).isEmpty())
+        check()
+        assertTrue("not now", notes().isEmpty())
+        add(111, 160)
+        check()
+        assertEquals("after fifty more", 1, notes().size)
+        seeAll()
+        assertTrue("tagged meanwhile", "Nowe zdjęcia" !in texts(bell().findViewById(R.id.extras_list)))
+        check()
+        assertTrue(notes().isEmpty())
+        assertEquals(NewPhotos.ENOUGH, app.config.remindFrom)
+        app.config.wasGalleryAnalyzed = false
     }
 
     @Test

@@ -137,6 +137,10 @@ Pracuje w tle, można wyjść z ekranu. Wynik czeka pod dzwonkiem: u góry *Do p
 
 **Informacje o AI** (menu ⋮ w galerii i w zakładce Agent AI) pokazują, jak często AI ma rację: ogólnie i dla każdego tagu, o którym zdecydowałeś co najmniej 5 razy. Liczą się propozycje zaakceptowane i wyrzucone, a nie anulowane.
 
+**Nowe zdjęcia.** Gdy zbierze się ich 50, pod dzwonkiem pojawi się pytanie, czy je otagować. AI rusza dopiero po stuknięciu **Otaguj**.
+
+**Podobne zdjęcia** (⋮ po zaznaczeniu jednego zdjęcia albo na otwartym zdjęciu) pokazują do 60 najbardziej podobnych z całej galerii, także bez tagów.
+
 Cały wynik wyrzucisz przez **⋮ → Anuluj** po otwarciu powiadomienia. Znika tylko to, co jeszcze czeka na decyzję, a AI nie uczy się z tego, że się pomyliło.
 
 | Zadanie | Co robi |
@@ -182,6 +186,8 @@ Zawsze zostaje co najmniej jedna sztuka, a przed usunięciem jest pytanie o potw
 ## Kopia danych
 
 **Kopia historii, tagów i serduszek** zapisuje dane do pliku, który można wczytać na drugim telefonie. Są w niej też składniki tagów, bany, typy folderów i kolejność stron.
+
+**Automatyczna kopia.** Raz w tygodniu, przy otwarciu galerii, taki sam plik zapisuje się w `Documents/Galeryon`. Zostaje 5 ostatnich. Folder zmienisz w tym samym menu.
 
 Nie ma w niej zdjęć, trzeba je skopiować osobno. Na drugim telefonie uruchom potem **Analizuj**, żeby AI obejrzało je od nowa.
 

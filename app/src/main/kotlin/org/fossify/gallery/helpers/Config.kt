@@ -609,6 +609,28 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getStringSet("not_character_tags", emptySet())!!.toSet()
         set(notCharacterTags) = prefs.edit().putStringSet("not_character_tags", notCharacterTags).apply()
 
+    // a copy of tags and stories written once a week, an empty folder stands for the usual one
+    var tagBackup: Boolean
+        get() = prefs.getBoolean("tag_backup", true)
+        set(tagBackup) = prefs.edit().putBoolean("tag_backup", tagBackup).apply()
+
+    var backupFolder: String
+        get() = prefs.getString("backup_folder", "")!!
+        set(backupFolder) = prefs.edit().putString("backup_folder", backupFolder).apply()
+
+    var lastBackup: Long
+        get() = prefs.getLong("last_backup", 0)
+        set(lastBackup) = prefs.edit().putLong("last_backup", lastBackup).apply()
+
+    var lastBackupTry: Long
+        get() = prefs.getLong("last_backup_try", 0)
+        set(lastBackupTry) = prefs.edit().putLong("last_backup_try", lastBackupTry).apply()
+
+    // how many photos the agent has not seen bring the next message
+    var remindFrom: Int
+        get() = prefs.getInt("remind_from", 50)
+        set(remindFrom) = prefs.edit().putInt("remind_from", remindFrom).apply()
+
     var wasGalleryAnalyzed: Boolean
         get() = prefs.getBoolean("gallery_analyzed", false)
         set(wasGalleryAnalyzed) = prefs.edit().putBoolean("gallery_analyzed", wasGalleryAnalyzed).apply()

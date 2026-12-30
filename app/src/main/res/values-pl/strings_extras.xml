@@ -307,6 +307,26 @@
     <string name="character_tied">„%1$s” = %2$s. AI użyje tego przy następnym uruchomieniu.</string>
     <string name="tags_only_made">Składnia</string>
     <string name="tags_only_made_none">Nie ma tu tagów, które się z czegoś składają</string>
+    <string name="similar">Podobne zdjęcia</string>
+    <string name="similar_looking">Szukam podobnych…</string>
+    <string name="similar_none">Nie ma podobnych zdjęć</string>
+    <string name="similar_unreadable">AI nie potrafi odczytać tego pliku</string>
+    <string name="backup_auto">Automatyczna kopia</string>
+    <string name="backup_off">Automatyczna kopia jest wyłączona</string>
+    <string name="backup_never">Raz w tygodniu, jeszcze nie było żadnej</string>
+    <string name="backup_last">Raz w tygodniu, ostatnia: %s</string>
+    <string name="backup_now">Zrób kopię teraz</string>
+    <string name="backup_folder">Zmień folder: %s</string>
+    <string name="backup_turn_off">Wyłącz</string>
+    <string name="backup_turn_on">Włącz</string>
+    <string name="backup_done">Kopia zapisana: %s</string>
+    <string name="backup_nothing">Nie ma jeszcze czego zapisać</string>
+    <string name="backup_failed">Nie udało się zapisać kopii tagów w: %s</string>
+    <string name="new_photos">Nowe zdjęcia</string>
+    <string name="new_photos_unseen">, których AI jeszcze nie widziało</string>
+    <string name="new_photos_tag">Otaguj</string>
+    <string name="new_photos_later">Nie teraz</string>
+    <string name="new_photos_started">AI zaczęło tagować. Wynik będzie czekał pod dzwonkiem.</string>
     <string name="tags_made_with">Mają to w składzie</string>
     <string name="library_only_banned">Zbanowane</string>
     <string name="library_banned_own">To Twoje słowo, AI go nie zna, więc nie zamieni go na inny tag. Krzyżyk przywraca je do oficjalnych.</string>

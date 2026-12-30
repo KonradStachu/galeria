@@ -276,6 +276,7 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
             val rotationDegrees = getCurrentPhotoFragment()?.mCurrentRotationDegrees ?: 0
             binding.mediumViewerToolbar.menu.apply {
                 findItem(R.id.menu_tags).isVisible = !currentMedium.getIsInRecycleBin()
+                findItem(R.id.menu_similar).isVisible = config.wasGalleryAnalyzed && !currentMedium.getIsInRecycleBin() && !Folders.isComicLoaded(currentMedium.parentPath)
                 findItem(R.id.menu_shuffle).isVisible = !currentMedium.getIsInRecycleBin() && !Folders.isComicLoaded(currentMedium.parentPath)
                 findItem(R.id.menu_properties).isVisible = visibleBottomActions and BOTTOM_ACTION_PROPERTIES == 0
                 findItem(R.id.menu_delete).isVisible = visibleBottomActions and BOTTOM_ACTION_DELETE == 0
@@ -326,6 +327,7 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
                 R.id.menu_copy_to -> checkMediaManagementAndCopy(true)
                 R.id.menu_move_to -> moveFileTo()
                 R.id.menu_tags -> editTags()
+                R.id.menu_similar -> org.fossify.gallery.extras.SimilarActivity.start(this, getCurrentPath())
                 R.id.menu_shuffle -> shuffleFolder()
                 R.id.menu_delete -> checkDeleteConfirmation()
                 R.id.menu_rename -> checkMediaManagementAndRename()

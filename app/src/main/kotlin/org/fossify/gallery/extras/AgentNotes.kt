@@ -13,7 +13,7 @@ class AgentNote(val id: Long, val job: Agent.Job, val isFailed: Boolean, val tex
     fun screen(context: Context): Intent? = target(context)?.putExtra(ID, id)
 
     private fun target(context: Context): Intent? = when {
-        isFailed -> null
+        isFailed || job == Agent.Job.NEW -> null
         job.isAboutFolders -> Intent(context, FolderMatchActivity::class.java)
         job == Agent.Job.CHECK_TAGS -> Intent(context, TagCheckActivity::class.java)
         job == Agent.Job.STORIES -> Intent(context, StoryProposalsActivity::class.java)
@@ -79,6 +79,15 @@ object AgentNotes {
         val rest = all(context).filterNot(::isReplaced)
         save(context, listOf(AgentNote(id, job, isFailed, text, false)) + rest.take(29))
     }
+
+    /** Photos the agent has not seen, see [NewPhotos]. */
+    fun remind(context: Context, photos: List<String>) {
+        val id = maxOf(System.currentTimeMillis(), (all(context).maxOfOrNull { it.id } ?: 0) + 1)
+        photosFile(context, id).writeText(photos.joinToString("\n"))
+        save(context, listOf(AgentNote(id, Agent.Job.NEW, false, context.getString(R.string.new_photos), false)) + all(context).filter { it.job != Agent.Job.NEW }.take(29))
+    }
+
+    fun replaceLines(context: Context, id: Long, lines: List<String>) = photosFile(context, id).writeText(lines.joinToString("\n"))
 
     fun markSeen(context: Context) {
         if (unseen(context) > 0) save(context, all(context).map { AgentNote(it.id, it.job, it.isFailed, it.text, true) })

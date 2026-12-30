@@ -164,6 +164,12 @@
             android:label="@string/tag_history" />
 
         <activity
+            android:name=".extras.SimilarActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/similar" />
+
+        <activity
             android:name=".extras.AgentInfoActivity"
             android:configChanges="orientation"
             android:exported="false"

@@ -31,4 +31,5 @@
     <item name="bell_more" type="id" />
     <item name="bell_open" type="id" />
     <item name="tag_only_made" type="id" />
+    <item name="similar_source" type="id" />
 </resources>

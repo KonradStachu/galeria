@@ -320,6 +320,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         super.onResume()
         updateMenuColors()
         loadTagProgress()
+        if (!mIsThirdPartyIntent && hasAllPermissions(getPermissionsToRequest())) org.fossify.gallery.extras.Upkeep.run(this)
         config.isThirdPartyIntent = false
         mDateFormat = config.dateFormat
         mTimeFormat = getTimeFormat()
@@ -1560,7 +1561,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         val history = getString(if (config.rememberViews) R.string.views_stop else R.string.views_start)
         getAlertDialogBuilder()
             .setTitle(R.string.extras_data)
-            .setItems(arrayOf(getString(R.string.extras_export), getString(R.string.extras_import), history, getString(R.string.views_clear))) { _, which ->
+            .setItems(arrayOf(getString(R.string.extras_export), getString(R.string.extras_import), history, getString(R.string.views_clear), "${getString(R.string.backup_auto)}\n${org.fossify.gallery.extras.AutoBackup.stateOf(this)}")) { _, which ->
                 when (which) {
                     0 -> exportExtras.launch("galeria_${getCurrentFormattedDateTime()}.json")
                     1 -> importExtras.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
@@ -1568,6 +1569,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                         config.rememberViews = !config.rememberViews
                         toast(if (config.rememberViews) R.string.views_started else R.string.views_stopped)
                     }
+                    4 -> org.fossify.gallery.extras.AutoBackup.showOptions(this)
                     3 -> ensureBackgroundThread {
                         Extras.dao(this).clearViews()
                         toast(R.string.views_cleared)
