@@ -2473,6 +2473,7 @@ class ScreensTest {
     }
 
     @Test
+    @Config(shadows = [NoGifLibrary::class], instrumentedPackages = ["pl.droidsonroids.gif"])
     fun similarPhotosAreFoundWithoutTags() {
         fun features(vararg on: Int) = ByteArray(768) { i -> if (on.any { i / 100 == it }) 100 else (i % 7).toByte() }
         val photos = listOf("Ninja/dach.png", "Ninja/cien.png", "Samuraje/zbroja 1.png", "Samuraje/zbroja 2.png", "rynek_01.png").map(::path)
