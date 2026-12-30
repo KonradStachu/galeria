@@ -46,6 +46,7 @@ class AgentReviewActivity : ExtrasListActivity() {
             }
             true
         }
+        addCancel(binding.extrasToolbar)
         val margin = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.activity_margin)
         binding.extrasHeader.addView(MyTextView(this).apply {
             setText(R.string.agent_review_help)

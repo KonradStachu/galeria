@@ -119,6 +119,9 @@
     <string name="agent_waiting">Tych tagów nie zna i potrzebuje co najmniej %1$d zdjęć z każdym: %2$s</string>
     <string name="agent_undo">Cofnij ostatnie tagowanie</string>
     <string name="agent_undo_question">Zdjąć tagi z ostatniego uruchomienia? Twoje tagi zostaną.</string>
+    <string name="agent_cancel_question">Wyrzucić propozycje AI, które jeszcze czekają (%d)? Zatwierdzone zostaną. AI nie uzna wyrzuconych za błędy.</string>
+    <string name="agent_cancel_nothing">Nic już tu nie czeka</string>
+    <string name="agent_cancelled">Anulowano</string>
     <string name="agent_undone">Cofnięte</string>
     <string name="stories_empty_here">W tym folderze nie ma historii.</string>
     <string name="agent_no_photos">Nie ma tu zdjęć do otagowania</string>

@@ -10,7 +10,9 @@ import java.io.File
 /** A message from the agent, shown under the bell. */
 class AgentNote(val id: Long, val job: Agent.Job, val isFailed: Boolean, val text: String, val isSeen: Boolean) {
     /** Where a tap leads, null when there is nothing to look through. */
-    fun screen(context: Context): Intent? = when {
+    fun screen(context: Context): Intent? = target(context)?.putExtra(ID, id)
+
+    private fun target(context: Context): Intent? = when {
         isFailed -> null
         job.isAboutFolders -> Intent(context, FolderMatchActivity::class.java)
         job == Agent.Job.CHECK_TAGS -> Intent(context, TagCheckActivity::class.java)
@@ -19,6 +21,10 @@ class AgentNote(val id: Long, val job: Agent.Job, val isFailed: Boolean, val tex
             if (tags.isEmpty()) null else if (tags.size == 1) TagPhotosActivity.waiting(context, tags[0]) else TagManagerActivity.toAccept(context, tags)
         }
         else -> Intent(context, AgentReviewActivity::class.java).putExtra(AgentReviewActivity.NOTE, id)
+    }
+
+    companion object {
+        const val ID = "note_id"
     }
 }
 
@@ -77,6 +83,8 @@ object AgentNotes {
     fun markSeen(context: Context) {
         if (unseen(context) > 0) save(context, all(context).map { AgentNote(it.id, it.job, it.isFailed, it.text, true) })
     }
+
+    fun remove(context: Context, id: Long) = save(context, all(context).filter { it.id != id })
 
     fun clear(context: Context) = save(context, emptyList())
 

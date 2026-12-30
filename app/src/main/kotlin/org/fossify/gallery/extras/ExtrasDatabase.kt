@@ -731,6 +731,22 @@ abstract class ExtrasDao {
         remember(sure)
     }
 
+    /** Takes off guesses without refusing them. Undoing the last tagging does not bring them back either. */
+    @Transaction
+    open fun dropGuesses(rows: List<TagRow>) {
+        val before = agentTags()
+        rows.groupBy({ it.tag }, { it.ckey }).forEach { (tag, keys) ->
+            keys.chunked(500).forEach {
+                clearGuesses(tag, it)
+                forgetBefore(tag, it)
+            }
+        }
+        noteAgent(before, agentTags(), AGENT_UNDONE)
+    }
+
+    @Query("DELETE FROM agent_before WHERE tag = :tag AND ckey IN (:keys)")
+    abstract fun forgetBefore(tag: String, keys: List<String>)
+
     @Transaction
     open fun undoAgent() {
         // what was taken off by hand since then stays off

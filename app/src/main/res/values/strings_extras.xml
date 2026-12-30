@@ -119,6 +119,9 @@
     <string name="agent_waiting">He does not know these tags and needs at least %1$d photos of each: %2$s</string>
     <string name="agent_undo">Undo the last tagging</string>
     <string name="agent_undo_question">Take off the tags from the last run? Your own tags stay.</string>
+    <string name="agent_cancel_question">Throw away what the AI has proposed and is still waiting (%d)? What is approved stays. The AI will not take the rest for mistakes.</string>
+    <string name="agent_cancel_nothing">Nothing is waiting here any more</string>
+    <string name="agent_cancelled">Cancelled</string>
     <string name="agent_undone">Undone</string>
     <string name="stories_empty_here">No stories in this folder.</string>
     <string name="agent_no_photos">There are no photos to tag here</string>

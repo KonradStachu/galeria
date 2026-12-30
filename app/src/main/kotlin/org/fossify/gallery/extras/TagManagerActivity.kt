@@ -94,6 +94,7 @@ class TagManagerActivity : ExtrasListActivity() {
             true
         }
         binding.extrasToolbar.setTitle(R.string.tags)
+        addCancel(binding.extrasToolbar)
         binding.extrasList.layoutManager = LinearLayoutManager(this)
         binding.extrasList.adapter = tagsAdapter
         setupSearch()

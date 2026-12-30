@@ -28,6 +28,7 @@ class StoryProposalsActivity : ExtrasListActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding.extrasToolbar.setTitle(R.string.agent_stories)
+        addCancel(binding.extrasToolbar)
         val margin = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.activity_margin)
         binding.extrasHeader.addView(MyTextView(this).apply {
             setText(R.string.agent_stories_check)

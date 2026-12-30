@@ -27,6 +27,7 @@ class TagCheckActivity : ExtrasListActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding.extrasToolbar.setTitle(R.string.agent_check_tags)
+        addCancel(binding.extrasToolbar)
         val margin = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.activity_margin)
         binding.extrasHeader.addView(MyTextView(this).apply {
             setText(R.string.check_tags_help)

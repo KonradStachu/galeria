@@ -50,6 +50,7 @@ class FolderMatchActivity : ExtrasListActivity() {
             }
             true
         }
+        addCancel(binding.extrasToolbar) { if (FolderMatcher.canUndo(this)) reload() else finish() }
         val margin = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.activity_margin)
         summary = MyTextView(this).apply {
             alpha = 0.7f

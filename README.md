@@ -134,6 +134,8 @@ Rodzaj może też pociągać za sobą całość: `elf` może mieć w składzie `
 
 Pracuje w tle, można wyjść z ekranu. Wynik czeka pod dzwonkiem.
 
+Cały wynik wyrzucisz przez **⋮ → Anuluj** po otwarciu powiadomienia. Znika tylko to, co jeszcze czeka na decyzję, a AI nie uczy się z tego, że się pomyliło.
+
 | Zadanie | Co robi |
 | --- | --- |
 | **Analizuj** | Ogląda całą galerię albo wybrany folder, uczy się Twoich tagów i dodaje propozycje. |

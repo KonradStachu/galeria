@@ -282,7 +282,9 @@ object Agent {
         val gone = dao.reviewed().mapTo(HashSet()) { it.ckey }
         own.forEach { (key, tags) -> if ((tags - accepted[key].orEmpty()).isNotEmpty()) gone.add(key) }
         // guesses still to be accepted or taken off teach nothing yet
+        val cancelled = AgentCancel.undecided(context, dao.reviewed().mapTo(HashSet()) { it.ckey })
         val waitingFor = rows.filter { it.source == TAG_FROM_AGENT }.groupBy({ it.tag }, { it.ckey }).mapValues { it.value.toSet() }
+            .let { now -> (now.keys + cancelled.keys).associateWith { now[it].orEmpty() + cancelled[it].orEmpty() } }
 
         val characters = Characters.of(context)
         val learned = ArrayList<String>()
@@ -499,6 +501,11 @@ object Agent {
     fun readGuesses(text: String): Map<Int, Float> = if (text.isEmpty()) emptyMap() else text.split(';').associate {
         val at = it.indexOf(':')
         it.substring(0, at).toInt() to it.substring(at + 1).toInt() / 100f
+    }
+
+    /** The summary of a result that was thrown away. */
+    fun forgetResult() {
+        if (!state.isBusy) state = State()
     }
 
     fun undo(context: Context) {

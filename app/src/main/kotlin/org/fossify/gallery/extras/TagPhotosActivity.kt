@@ -99,6 +99,7 @@ class TagPhotosActivity : ExtrasListActivity() {
             ConfirmationDialog(this, getString(R.string.tag_accept_everywhere, tag, count), positive = R.string.tag_accept) { acceptTheRest(items.toList()) }
             true
         }.setVisible(false)
+        addCancel(binding.extrasToolbar, ::leave)
         binding.extrasList.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             // also called after every layout
             override fun onScrolled(list: RecyclerView, dx: Int, dy: Int) = showAccept()

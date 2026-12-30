@@ -2278,6 +2278,82 @@ class ScreensTest {
         assertEquals(TAG_FROM_USER, tags("Ninja/n1.png")["moi ninja"])
     }
 
+    @Test
+    fun aResultOfTheAgentIsCancelledWithoutTeachingIt() {
+        (1..2).forEach { picture("DCIM/Ninja/n$it.png", it, 60, 60) }
+        val names = knownTags(app).map { it.name }
+        fun tags(path: String) = background { Extras.tagsOf(app, listOf(path(path))).values.flatten() }.associate { it.tag to it.source }
+        fun <T : Activity> cancel(type: Class<T>, answer: Int = android.content.DialogInterface.BUTTON_POSITIVE): T {
+            val screen = open(type, AgentNotes.all(app).first().screen(app)!!)
+            settle(1000)
+            val menu = screen.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.extras_toolbar).menu
+            assertEquals("Anuluj", menu.findItem(R.id.agent_cancel).title.toString())
+            menu.performIdentifierAction(R.id.agent_cancel, 0)
+            settle(1500)
+            val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+            assertTrue(dialog.isShowing)
+            if (type == AgentReviewActivity::class.java) shootDialog(dialog, "agent_cancel")
+            dialog.getButton(answer).performClick()
+            settle(1500)
+            return screen
+        }
+        val zbroja = "Samuraje/zbroja 1.png"
+        // two photos with an own tag, one of them approved as a whole
+        background { Extras.changeTags(app, listOf(path(zbroja), path("Samuraje/zbroja 2.png")), setOf("moj"), emptySet()) }
+        fun run() = background { Agent.work(app, listOf(path("Samuraje")), Agent.Job.TAGS) { FakeEyes(names, ArrayList()) } }
+        run()
+        val found = tags(zbroja)
+        assertEquals(TAG_FROM_AGENT, found["sword"])
+        assertTrue("no is no", !cancel(AgentReviewActivity::class.java, android.content.DialogInterface.BUTTON_NEGATIVE).isFinishing)
+        assertEquals(found, tags(zbroja))
+        // one is accepted before
+        background { Extras.dao(app).acceptGuesses("sword", listOf(Extras.index(app, listOf(path(zbroja))).getValue(path(zbroja)))) }
+        assertTrue(cancel(AgentReviewActivity::class.java).isFinishing)
+        assertEquals("accepted and own ones stay", mapOf("moj" to TAG_FROM_USER, "sword" to TAG_FROM_USER), tags(zbroja))
+        assertEquals(mapOf("moj" to TAG_FROM_USER), tags("Samuraje/zbroja 2.png"))
+        assertTrue("the message is gone", AgentNotes.all(app).isEmpty())
+        background {
+            val dao = Extras.dao(app)
+            val key = Extras.index(app, listOf(path("Samuraje/zbroja 2.png"))).values.first()
+            assertTrue("nothing is refused", dao.rejected().isEmpty())
+            assertTrue("and it does not count as a photo without the tag", key in AgentCancel.undecided(app, emptySet())["sword"].orEmpty())
+            assertTrue("until it is approved like this", AgentCancel.undecided(app, setOf(key))["sword"].orEmpty().isEmpty())
+            Agent.undo(app)
+        }
+        assertEquals("undoing does not bring them back", mapOf("moj" to TAG_FROM_USER), tags("Samuraje/zbroja 2.png"))
+        run()
+        assertEquals("proposed again", TAG_FROM_AGENT, tags("Samuraje/zbroja 2.png")["sword"])
+
+        fun note(job: Agent.Job, lines: List<String> = emptyList()) = AgentNotes.add(app, job, Agent.State(Agent.Phase.DONE), lines)
+        val two = listOf(path("Ninja/n1.png"), path("Ninja/n2.png"))
+        background { StoryFinder.save(app, StoryFinding(listOf(two), 2)) }
+        note(Agent.Job.STORIES)
+        assertTrue(cancel(StoryProposalsActivity::class.java).isFinishing)
+        background { assertTrue(StoryFinder.last(app)!!.stories.isEmpty() && StoryFinder.refused(app).isEmpty()) }
+
+        background { TagCheck.save(app, TagCheck(listOf(TagDoubt(path(zbroja), listOf("moj"), listOf("night"))), 1)) }
+        note(Agent.Job.CHECK_TAGS)
+        assertTrue(cancel(TagCheckActivity::class.java).isFinishing)
+        background { assertTrue(TagCheck.last(app).doubts.isEmpty() && Extras.dao(app).confirmed().isEmpty() && Extras.dao(app).rejected().isEmpty()) }
+        assertEquals("tags in doubt stay", TAG_FROM_USER, tags(zbroja)["moj"])
+
+        background { FolderMatcher.save(app, Matching(two.map { Match(it, path("Samuraje"), listOf(path("Samuraje")), null) }, 1, 2)) }
+        note(Agent.Job.SORT)
+        assertTrue(cancel(FolderMatchActivity::class.java).isFinishing)
+        background { assertTrue(FolderMatcher.last(app)!!.matches.isEmpty()) }
+        assertTrue("no photo has moved", two.all { File(it).exists() })
+
+        // looking for one tag leaves the others alone
+        background { Extras.dao(app).acceptTag("sword", false) }
+        note(Agent.Job.EXPAND, listOf("sword"))
+        assertTrue(cancel(TagPhotosActivity::class.java).isFinishing)
+        assertEquals(null, tags("Samuraje/zbroja 2.png")["sword"])
+        assertEquals(TAG_FROM_AGENT, tags("Samuraje/zbroja 2.png")["armor"])
+        // not opened from the bell, so there is nothing to cancel
+        val plain = open(TagPhotosActivity::class.java, TagPhotosActivity.waiting(app, "armor"))
+        assertEquals(null, plain.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.extras_toolbar).menu.findItem(R.id.agent_cancel))
+    }
+
     private fun lastPhotos() = AgentNotes.photos(app, AgentNotes.all(app).first().id)
 
     @Test
