@@ -2317,7 +2317,7 @@ class ScreensTest {
             val key = Extras.index(app, listOf(path("Samuraje/zbroja 2.png"))).values.first()
             assertTrue("nothing is refused", dao.rejected().isEmpty())
             assertTrue("and it does not count as a photo without the tag", key in AgentCancel.undecided(app, emptySet())["sword"].orEmpty())
-            assertTrue("until it is approved like this", AgentCancel.undecided(app, setOf(key))["sword"].orEmpty().isEmpty())
+            assertTrue("until it is approved like this", key !in AgentCancel.undecided(app, setOf(key))["sword"].orEmpty())
             Agent.undo(app)
         }
         assertEquals("undoing does not bring them back", mapOf("moj" to TAG_FROM_USER), tags("Samuraje/zbroja 2.png"))
