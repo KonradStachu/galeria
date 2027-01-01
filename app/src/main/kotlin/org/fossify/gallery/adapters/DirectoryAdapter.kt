@@ -96,6 +96,7 @@ import org.fossify.commons.models.RadioItem
 import org.fossify.gallery.extras.CoverActivity
 import org.fossify.gallery.extras.CoverImageView
 import org.fossify.gallery.extras.Extras
+import org.fossify.gallery.extras.FolderCovers
 import org.fossify.gallery.extras.FolderTree
 import org.fossify.gallery.extras.Folders
 import org.fossify.gallery.extras.RandomActivity
@@ -195,7 +196,8 @@ class DirectoryAdapter(
             findItem(R.id.cab_move_to_bottom).isVisible = isDragAndDropping
 
             findItem(R.id.cab_rename).isVisible = !selectedPaths.contains(FAVORITES) && !selectedPaths.contains(RECYCLE_BIN)
-            findItem(R.id.cab_change_cover_image).isVisible = isOneItemSelected
+            // a comic always shows its first page
+            findItem(R.id.cab_change_cover_image).isVisible = isOneItemSelected && getSelectedItems().none { Folders.effectiveKind(it) == Folders.COMIC }
 
             findItem(R.id.cab_unlock).isVisible = selectedPaths.any { config.isFolderProtected(it) }
 
@@ -785,11 +787,12 @@ class DirectoryAdapter(
         val isSelected = selectedKeys.contains(directory.path.hashCode())
         bindItem(view).apply {
             dirPath?.text = "${directory.path.substringBeforeLast("/")}/"
+            val cover = FolderCovers.of(directory)
             val thumbnailType = when {
-                directory.tmb.isVideoFast() -> TYPE_VIDEOS
-                directory.tmb.isGif() -> TYPE_GIFS
-                directory.tmb.isRawFast() -> TYPE_RAWS
-                directory.tmb.isSvg() -> TYPE_SVGS
+                cover.isVideoFast() -> TYPE_VIDEOS
+                cover.isGif() -> TYPE_GIFS
+                cover.isRawFast() -> TYPE_RAWS
+                cover.isSvg() -> TYPE_SVGS
                 else -> TYPE_IMAGES
             }
 
@@ -844,7 +847,7 @@ class DirectoryAdapter(
                 (dirThumbnail as? CoverImageView)?.isCover = Folders.isComicLoaded(directory.path)
                 activity.loadImage(
                     type = thumbnailType,
-                    path = directory.tmb,
+                    path = cover,
                     target = dirThumbnail,
                     horizontalScroll = scrollHorizontally,
                     animateGifs = animateGifs,

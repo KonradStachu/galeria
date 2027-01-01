@@ -142,6 +142,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     private var mZoomListener: MyRecyclerView.MyZoomListener? = null
 
     private var mSubfolders = ArrayList<Directory>()
+    private var mCoversVersion = 0
 
     // mMedia is shared by all open folder screens, this one is ours
     private var mOwnMedia: ArrayList<ThumbnailItem>? = null
@@ -627,8 +628,15 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 getDirsToShow(dirs, dirs, mPath)
             }
             subfolders.removeAll { it.path.equals(mPath, true) }
-            if (subfolders != mSubfolders) {
+            val covers = org.fossify.gallery.extras.FolderCovers.version
+            if (subfolders != mSubfolders || covers != mCoversVersion) {
                 runOnUiThread {
+                    val areOnlyCoversNew = subfolders == mSubfolders
+                    mCoversVersion = covers
+                    if (areOnlyCoversNew) {
+                        getMediaAdapter()?.notifyDataSetChanged()
+                        return@runOnUiThread
+                    }
                     mSubfolders = subfolders
                     refreshMenuItems()
                     if (mOwnMedia != null) {

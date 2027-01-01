@@ -28,6 +28,7 @@ import org.fossify.gallery.activities.MainActivity
 import org.fossify.gallery.activities.MediaActivity
 import org.fossify.gallery.databases.GalleryDatabase
 import org.fossify.gallery.extensions.config
+import org.fossify.gallery.extensions.createDirectoryFromMedia
 import org.fossify.gallery.extensions.directoryDB
 import org.fossify.commons.helpers.FAVORITES
 import org.fossify.gallery.extensions.favoritesDB
@@ -4030,12 +4031,116 @@ class ScreensTest {
     @Test
     fun coverIsChosenFromTheFolder() {
         val screen = open(CoverActivity::class.java, Intent(app, CoverActivity::class.java).putExtra(SCOPE_FOLDER, path("Samuraje")))
+        settle(1000)
+        assertEquals("a set has nothing but photos", listOf("Wybrane zdjęcie", "Losowo"), texts(screen.findViewById(R.id.cover_modes)))
         val list = screen.findViewById<RecyclerView>(R.id.extras_list)
         list.findViewHolderForAdapterPosition(1)!!.itemView.performClick()
         settle(300)
         shoot(screen, "cover")
         find(screen.window.decorView, android.widget.Button::class.java) { it.text.toString().equals("ok", true) }!!.performClick()
         assertEquals(path("Samuraje"), app.config.parseAlbumCovers().single().path)
+    }
+
+    @Test
+    fun aFolderShowsCoversOfWhatIsInIt() {
+        (1..5).forEach { set -> (1..3).forEach { picture("DCIM/Zbiory/z$set/$it.png", set * 5 + it, 300, if (set % 2 == 0) 450 else 300) } }
+        background { fillGalleryCache() }
+        val folder = path("Zbiory")
+        fun set(i: Int) = path("Zbiory/z$i")
+        fun tile(of: String) = Directory(null, of, "usual", "x", 1, 1, 1, 1, 1, 1, "x")
+        fun cover(of: String = folder) = FolderCovers.of(tile(of))
+        fun prepare() = background { FolderCovers.prepare(app, app.directoryDB.getAll()) }
+        fun usual(i: Int) = background { app.directoryDB.getDirectoryThumbnail(set(i))!! }
+        prepare()
+        assertEquals("nothing chosen", "usual", cover())
+
+        // chosen on the screen: a few, in the order they were tapped
+        val screen = open(CoverActivity::class.java, Intent(app, CoverActivity::class.java).putExtra(SCOPE_FOLDER, folder))
+        settle(1000)
+        val modes = screen.findViewById<ViewGroup>(R.id.cover_modes)
+        assertEquals(listOf("Jedna okładka", "Kilka okładek", "Losowo", "Wybrane zdjęcie"), texts(modes))
+        modes.getChildAt(1).performClick()
+        settle(800)
+        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
+        assertEquals(5, list.adapter!!.itemCount)
+        listOf(2, 0, 1, 3, 4).forEach {
+            list.findViewHolderForAdapterPosition(it)!!.itemView.performClick()
+            settle(200)
+        }
+        shoot(screen, "cover_several")
+        assertTrue("a fifth is too many", texts(list).count { it.matches(Regex("\\d\\. .*")) } == 4)
+        find(screen.window.decorView, android.widget.Button::class.java) { it.text.toString().equals("ok", true) }!!.performClick()
+        settle(2000)
+        assertTrue(screen.isFinishing)
+        val choice = FolderCovers.choiceOf(app, folder)!!
+        assertEquals(CoverChoice.Mode.SEVERAL to 4, choice.mode to choice.paths.size)
+        val mosaic = android.graphics.BitmapFactory.decodeFile(cover())
+        assertEquals(720 to 720, mosaic.width to mosaic.height)
+        File(File(System.getProperty("java.io.tmpdir"), "shots").apply { mkdirs() }, "cover_mosaic.png").outputStream().use { mosaic.compress(Bitmap.CompressFormat.PNG, 100, it) }
+
+        fun choose(of: String, mode: CoverChoice.Mode, vararg paths: String) {
+            FolderCovers.choose(app, of, CoverChoice(mode, paths.toList()))
+            prepare()
+        }
+        choose(folder, CoverChoice.Mode.ONE, set(3))
+        assertEquals(usual(3), cover())
+        // a random one stays until the gallery is opened again, then it is another one
+        choose(folder, CoverChoice.Mode.RANDOM)
+        val covers = (1..5).map(::usual)
+        var now = cover()
+        repeat(6) {
+            assertTrue(now, now in covers)
+            prepare()
+            assertEquals("the same for now", now, cover())
+            FolderCovers.renew()
+            prepare()
+            assertTrue("another one", cover() != now)
+            now = cover()
+        }
+        // a set with a random photo, and the folder shows what the set does
+        choose(set(3), CoverChoice.Mode.RANDOM)
+        choose(folder, CoverChoice.Mode.ONE, set(3))
+        assertEquals(set(3), File(cover(set(3))).parent)
+        assertEquals(cover(set(3)), cover())
+        val first = cover(set(3))
+        FolderCovers.renew()
+        prepare()
+        assertTrue(cover(set(3)) != first)
+
+        // what is locked is not shown on the outside
+        app.config.addFolderProtection(set(3), "hash", 1)
+        prepare()
+        assertEquals("usual", cover())
+        assertTrue(background { FolderCovers.setsIn(app, folder, app.directoryDB.getAll()) }.none { it.path == set(3) })
+        app.config.removeFolderProtection(set(3))
+
+        // a renamed folder keeps its cover
+        background { Folders.renamed(app, folder, path("Nowe")) }
+        assertEquals(listOf(path("Nowe/z3")), FolderCovers.choiceOf(app, path("Nowe"))!!.paths)
+        assertEquals(CoverChoice.Mode.RANDOM, FolderCovers.choiceOf(app, path("Nowe/z3"))!!.mode)
+        app.config.albumCovers = ""
+        prepare()
+        assertEquals("usual", cover())
+    }
+
+    @Test
+    fun aComicAlwaysShowsItsFirstPage() {
+        (1..3).forEach { picture("DCIM/Komiks/$it.png", it, 300, 450) }
+        background {
+            fillGalleryCache()
+            Folders.setType(app, path("Komiks"), Folders.COMIC)
+            val pages = ArrayList(listOf(1, 2, 3).map { Medium(null, "$it.png", path("Komiks/$it.png"), path("Komiks"), 1, 1, 1, 1, 0, false, 0L, 0L) })
+            fun cover() = with(app) { createDirectoryFromMedia(path("Komiks"), pages, config.parseAlbumCovers(), "", HashSet(), false, ArrayList()) }.tmb
+            FolderCovers.choose(app, path("Komiks"), CoverChoice(CoverChoice.Mode.PHOTO, listOf(path("Komiks/3.png"))))
+            assertEquals(path("Komiks/1.png"), cover())
+            FolderCovers.choose(app, path("Komiks"), CoverChoice(CoverChoice.Mode.RANDOM))
+            FolderCovers.prepare(app, app.directoryDB.getAll())
+            assertEquals("page", FolderCovers.of(Directory(null, path("Komiks"), "page", "x", 1, 1, 1, 1, 1, 1, "x")))
+            Folders.setType(app, path("Komiks"), Folders.PHOTOS)
+            FolderCovers.choose(app, path("Komiks"), CoverChoice(CoverChoice.Mode.PHOTO, listOf(path("Komiks/3.png"))))
+            assertEquals("any other set can have another one", path("Komiks/3.png"), cover())
+            FolderCovers.choose(app, path("Komiks"), null)
+        }
     }
 
     @Test

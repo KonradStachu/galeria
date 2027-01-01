@@ -1065,7 +1065,8 @@ fun Context.createDirectoryFromMedia(
     var thumbnail: String? = null
 
     albumCovers.forEach {
-        if (it.path == path && getDoesFilePathExist(it.tmb, OTGPath)) {
+        // a comic always shows its first page
+        if (it.path == path && getDoesFilePathExist(it.tmb, OTGPath) && !Folders.isComic(this, path)) {
             thumbnail = it.tmb
         }
     }

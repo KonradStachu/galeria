@@ -467,7 +467,7 @@ class MediaAdapter(
                 circlePhoto.setImageResource(org.fossify.commons.R.drawable.ic_lock_vector)
             } else {
                 circlePhoto.scaleType = ImageView.ScaleType.CENTER_CROP
-                Glide.with(activity).load(folder.tmb).signature(folder.getKey()).centerCrop().into(circlePhoto)
+                Glide.with(activity).load(org.fossify.gallery.extras.FolderCovers.of(folder)).signature(folder.getKey()).centerCrop().into(circlePhoto)
             }
             circleHolder.setOnClickListener { onFolderClick(folder) }
             circleHolder.setOnLongClickListener { onFolderLongClick(folder); true }

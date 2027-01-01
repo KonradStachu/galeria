@@ -39,6 +39,7 @@ object Folders {
 
     /** A renamed folder keeps its type and order, and so do the folders inside it. */
     fun renamed(context: Context, old: String, new: String) {
+        FolderCovers.renamed(context, old, new)
         val dao = Extras.dao(context)
         dao.folderTypes().filter { it.path.isInside(old) }.forEach {
             dao.deleteFolderType(it.path)

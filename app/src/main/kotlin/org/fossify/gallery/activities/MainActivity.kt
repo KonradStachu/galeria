@@ -206,6 +206,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private var mStoredTextColor = 0
     private var mStoredPrimaryColor = 0
     private var mStoredStyleString = ""
+    private var mCoversVersion = 0
     private val binding by viewBinding(ActivityMainBinding::inflate)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -214,6 +215,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         appLaunched(BuildConfig.APPLICATION_ID)
 
         if (savedInstanceState == null) {
+            // not for a folder opened in a window of its own
+            if (!intent.hasExtra(MANAGE_FOLDER)) FolderCovers.renew()
             config.temporarilyShowHidden = false
             config.temporarilyShowExcluded = false
             config.tempSkipDeleteConfirmation = false
@@ -244,7 +247,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             padBottomImeAndSystem = listOf(binding.directoriesGrid, binding.bottomBar.root)
         )
 
-        binding.directoriesRefreshLayout.setOnRefreshListener { getDirectories() }
+        binding.directoriesRefreshLayout.setOnRefreshListener {
+            FolderCovers.renew()
+            getDirectories()
+        }
         storeStateVariables()
         checkWhatsNewDialog()
         setupLatestMediaId()
@@ -310,6 +316,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         super.onResume()
         updateMenuColors()
         loadTagProgress()
+        FolderCovers.renewOld()
         if (!mIsThirdPartyIntent && hasAllPermissions(getPermissionsToRequest())) org.fossify.gallery.extras.Upkeep.run(this)
         config.isThirdPartyIntent = false
         mDateFormat = config.dateFormat
@@ -1147,6 +1154,18 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
     }
 
+    private fun prepareCovers(dirs: List<Directory>) = try {
+        FolderCovers.prepare(applicationContext, dirs)
+    } catch (_: Exception) {
+        // the usual covers are good enough
+    }
+
+    private fun showNewCovers() {
+        if (mCoversVersion == FolderCovers.version) return
+        mCoversVersion = FolderCovers.version
+        getRecyclerAdapter()?.notifyDataSetChanged()
+    }
+
     private fun gotDirectories(newDirs: ArrayList<Directory>) {
         mIsGettingDirs = false
         mShouldStopFetching = false
@@ -1167,6 +1186,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             mDirs = dirs.clone() as ArrayList<Directory>
         }
 
+        prepareCovers(dirs)
         var isPlaceholderVisible = dirs.isEmpty()
 
         runOnUiThread {
@@ -1174,6 +1194,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             setupAdapter(dirs.clone() as ArrayList<Directory>)
             openStartFolder(dirs)
             selectRequestedFolder()
+            showNewCovers()
         }
 
         // cached folders have been loaded, recheck folders one by one starting with the first displayed
@@ -1427,6 +1448,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 }
             }.start()
         }
+
+        // folders may have come or gone, and with them their covers
+        prepareCovers(dirs)
+        runOnUiThread { showNewCovers() }
 
         mLoadedInitialPhotos = true
         if (config.appRunCount > 1) {

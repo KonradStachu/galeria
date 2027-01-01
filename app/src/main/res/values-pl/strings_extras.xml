@@ -103,6 +103,17 @@
     <string name="comic_added">Dodano „%s”</string>
     <string name="comic_partly">Przeniesiono tylko %1$d z %2$d stron. Reszta została na swoim miejscu.</string>
     <string name="cover_default">Domyślna</string>
+    <string name="cover_choose_set">Najpierw wybierz okładkę</string>
+    <string name="cover_one">Jedna okładka</string>
+    <string name="cover_several">Kilka okładek</string>
+    <string name="cover_random">Losowo</string>
+    <string name="cover_photo">Wybrane zdjęcie</string>
+    <string name="cover_one_help">Folder pokaże okładkę wybranego zbioru lub komiksu.</string>
+    <string name="cover_several_help">Wybierz do %d okładek w kolejności, w jakiej mają leżeć obok siebie. Bez wyboru pokażą się pierwsze z folderu.</string>
+    <string name="cover_random_help">Folder pokaże okładkę losowego zbioru lub komiksu, który w nim leży. Nowa losuje się przy otwarciu galerii i po przeciągnięciu listy folderów w dół.</string>
+    <string name="cover_random_photo_help">Okładką będzie losowe zdjęcie z tego zbioru. Nowe losuje się przy otwarciu galerii i po przeciągnięciu listy folderów w dół.</string>
+    <string name="cover_photo_help">Okładką będzie jedno, stałe zdjęcie.</string>
+    <string name="cover_most">Najwyżej %d okładki</string>
     <string name="cover_choose">Najpierw wybierz zdjęcie</string>
     <string name="tag_options">Opcje tagu</string>
     <string name="tag_delete_question">Usunąć tag „%1$s” ze wszystkich zdjęć (%2$d)? Zdjęcia zostaną.</string>

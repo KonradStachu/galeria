@@ -44,7 +44,8 @@ Na dole ekranu są cztery zakładki: foldery, **Dla Ciebie**, **Tagi** i **Agent
 ## Foldery
 
 - **Prawdziwe drzewo:** podfoldery leżą w swoim folderze.
-- **Własna kolejność**, osobna na każdym poziomie, oraz własna okładka folderu.
+- **Własna kolejność**, osobna na każdym poziomie.
+- **Okładka folderu** (przytrzymaj folder → ⋮): okładka jednego zbioru lub komiksu, do 4 okładek obok siebie, losowa albo wybrane zdjęcie. Zbiór zdjęć może mieć okładkę wybraną lub losową, a komiks zawsze pokazuje pierwszą stronę. Zablokowane foldery nie trafiają na te okładki.
 - **Losuj zdjęcia** pokazuje cały folder w losowej kolejności, bez powtórek. Historie są w całości i po kolei.
 - **Tagi folderu** mówią AI, co powinno w nim być (zielone), a czego nie może być (czerwone).
 
