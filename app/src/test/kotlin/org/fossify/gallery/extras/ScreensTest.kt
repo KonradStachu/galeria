@@ -1565,7 +1565,7 @@ class ScreensTest {
         fun photos(range: IntRange) = range.map { path("Ninja/n$it.png") }
         fun guessed(tag: String) = background {
             val dao = Extras.dao(app)
-            dao.rowsWithTag(tag).filter { it.source == TAG_FROM_AGENT }.flatMap { dao.pathsOf(it.ckey) }.filter { "/Ninja/n" in it }.map { it.filter(Char::isDigit).toInt() }.toSet()
+            dao.rowsWithTag(tag).filter { it.source == TAG_FROM_AGENT }.flatMap { dao.pathsOf(it.ckey) }.filter { "/Ninja/n" in it }.map { File(it).name.filter(Char::isDigit).toInt() }.toSet()
         }
         fun analyze() = background { Agent.work(app, null, Agent.Job.ANALYZE) { eyes } }
         background {
@@ -1611,10 +1611,10 @@ class ScreensTest {
         assertEquals(90, outside.paddingBottom)
         assertTrue("above the bar", scroll.bottom <= outside.height - 90)
         assertEquals("no empty space while tags do not fit", 0, outside.getChildAt(0).height)
-        scroll.fullScroll(View.FOCUS_DOWN)
-        settle(800)
+        scroll.scrollTo(0, 100_000)
+        settle(300)
         val last = tags.getChildAt(tags.childCount - 1)
-        assertTrue("the last one is seen whole", last.bottom - scroll.scrollY <= scroll.height && scroll.scrollY > 0)
+        assertTrue("the last one is seen whole: ${last.bottom} of ${tags.height}, ${scroll.scrollY} + ${scroll.height}", last.bottom - scroll.scrollY <= scroll.height && scroll.scrollY > 0)
         dialog.dismiss()
     }
 
