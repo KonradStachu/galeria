@@ -352,7 +352,7 @@ object Agent {
                 val score = rule.unseen[photo.key] ?: rule.rule.score(x, priorOf(photo, rule.meaning))
                 if (rule.tag in here) {
                     if (score < rule.doubt && (photo.key to rule.tag) !in settled) wrong.add(rule.doubt - score to rule.tag)
-                } else if (score > rule.belongs && rule.allows(photo) && isFree(photo.key, rule.tag, known.own, known.refused)) {
+                } else if (score > rule.belongs && rule.allows(photo) && isFree(photo.key, rule.tag, known.own, known.refused) && known.concepts.hasParts(rule.tag, photo.guesses, here::contains)) {
                     missing.add(score - rule.belongs to rule.tag)
                     if (rule.isCharacter) names[rule.tag] = rule.sureness(score)
                 }
@@ -385,13 +385,16 @@ object Agent {
         val chosen = known.photos.filter { it.key in targets }
         val found = ArrayList<TagRow>()
         val scored = rules.map { ArrayList<Pair<Float, String>>() }
+        val learnable = rules.mapTo(HashSet()) { it.tag }
         chosen.forEach { photo ->
             val x = unpackFeatures(photo.packed, mean)
             val weak = ArrayList<Pair<Float, Int>>()
             rules.forEachIndexed { i, rule ->
                 val score = rule.rule.score(x, priorOf(photo, rule.meaning))
                 val isEnough = score > rule.from
-                if ((isEnough || isBold && score > rule.boldFrom) && rule.allows(photo) && isFree(photo.key, rule.tag, own, refused)) {
+                if ((isEnough || isBold && score > rule.boldFrom) && rule.allows(photo) && isFree(photo.key, rule.tag, own, refused) &&
+                    known.concepts.hasParts(rule.tag, photo.guesses) { it in learnable || it in own[photo.key].orEmpty() }
+                ) {
                     if (isEnough) scored[i].add(score to photo.key) else weak.add(score to i)
                 }
             }
@@ -405,6 +408,7 @@ object Agent {
             }
         }
         dropForbidden(found, rules, found)
+        dropWithoutParts(found, known, emptyList())
         val inUse = rows.filter { it.source == TAG_FROM_AGENT && it.ckey !in targets }.mapTo(HashSet()) { it.tag }
         val parts = Concepts.partsInUse(known.vocabulary, dao.recipes(), dao.bannedTags().toSet())
         val proposed = proposals(chosen, known.vocabulary, known.main.toSet(), own, refused, inUse, parts, isBold)
@@ -460,8 +464,13 @@ object Agent {
         tags.filter { it !in main }.forEach { dao.acceptTag(it, false) }
         val known = learn(context, everything.keys, tags.toSet()) ?: return Expansion(emptyList(), tags, !isStopped)
         val sure = ArrayList<GuessScore>()
+        val looked = known.rules.mapTo(HashSet()) { it.tag }
+        // guesses of the tags looked for are made anew
+        val others = known.rows.filter { it.source != TAG_FROM_AGENT || it.tag !in looked }
+        val given = others.groupBy({ it.ckey }, { it.tag }).mapValues { it.value.toSet() }
         val found = known.rules.flatMap { rule ->
             known.photos.filter { rule.allows(it) && isFree(it.key, rule.tag, known.own, known.refused) }
+                .filter { photo -> known.concepts.hasParts(rule.tag, photo.guesses) { it in looked || it in given[photo.key].orEmpty() } }
                 .map { rule.rule.score(unpackFeatures(it.packed, known.mean), priorOf(it, rule.meaning)) to it.key }
                 .filter { it.first > rule.boldFrom }
                 .sortedByDescending { it.first }.take(rule.most)
@@ -469,6 +478,7 @@ object Agent {
                 .map { TagRow(it.second, rule.tag, TAG_FROM_AGENT) }
         }.toMutableList()
         dropForbidden(found, known.rules, found + known.rows)
+        dropWithoutParts(found, known, others)
         val before = known.rows.filter { it.source == TAG_FROM_AGENT }.mapTo(HashSet()) { it.ckey to it.tag }
         val able = known.rules.map { it.tag }
         keepMain(context, known, everything, everything.keys, able.toSet(), found, sure, open)
@@ -579,6 +589,21 @@ object Agent {
         val names = strangers.values.flatten().toSet()
         val there = given.filter { it.tag in names }.mapTo(HashSet()) { it.ckey to it.tag }
         found.removeAll { row -> strangers[row.tag].orEmpty().any { (row.ckey to it) in there } }
+    }
+
+    /** A tag made of others is given up where they are not, and then maybe those made of it. [given] are already on the photos. */
+    private fun dropWithoutParts(found: MutableList<TagRow>, known: Knowledge, given: List<TagRow>) {
+        val keys = found.mapTo(HashSet()) { it.ckey }
+        val photos = known.photos.filter { it.key in keys }.associateBy { it.key }
+        val before = given.filter { it.ckey in keys }.groupBy({ it.ckey }, { it.tag }).mapValues { it.value.toSet() }
+        do {
+            val now = found.groupBy({ it.ckey }, { it.tag }).mapValues { it.value.toSet() }
+            val isLess = found.removeAll { row ->
+                !known.concepts.hasParts(row.tag, photos.getValue(row.ckey).guesses) { part ->
+                    part in now.getValue(row.ckey) || part in before[row.ckey].orEmpty() || part in known.own[row.ckey].orEmpty()
+                }
+            }
+        } while (isLess)
     }
 
     private fun isFree(key: String, tag: String, own: Map<String, Set<String>>, refused: Map<String, Set<String>>) =

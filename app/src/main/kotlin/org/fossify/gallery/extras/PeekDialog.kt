@@ -13,6 +13,9 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import androidx.appcompat.widget.TooltipCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.viewpager.widget.PagerAdapter
@@ -59,6 +62,7 @@ class PeekDialog(
     private val tagsByPath = HashMap<String, List<TagRow>>()
     private val pager = ViewPager(activity)
     private val chips = ChipGroup(activity).apply { id = R.id.peek_tags }
+    private val above = View(activity)
     private val select = MaterialButton(activity)
     private val cancel = MaterialButton(activity)
     private val taken = HashMap<String, LinkedHashSet<String>>()
@@ -165,13 +169,28 @@ class PeekDialog(
             isFillViewport = true
             chips.setOnClickListener { closeByTap() }
             addView(chips)
+            isScrollbarFadingEnabled = false
         }
-        setContentView(LinearLayout(activity).apply {
+        setContentView(object : LinearLayout(activity) {
+            /** Many tags get also the empty space above the photo. What still does not fit scrolls. */
+            override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+                val space = above.layoutParams as LayoutParams
+                space.weight = 1f
+                val width = MeasureSpec.getSize(widthSpec) - paddingLeft - paddingRight - 2 * side
+                chips.measure(MeasureSpec.makeMeasureSpec(maxOf(0, width), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+                val needed = chips.measuredHeight
+                super.onMeasure(widthSpec, heightSpec)
+                if (needed > tags.measuredHeight) {
+                    space.weight = 0f
+                    super.onMeasure(widthSpec, heightSpec)
+                }
+            }
+        }.apply {
             id = R.id.peek_outside
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             setBackgroundColor(0xCC000000.toInt())
-            addView(View(activity), LinearLayout.LayoutParams(full, 0, 1f))
+            addView(above, LinearLayout.LayoutParams(full, 0, 1f))
             addView(pager, LinearLayout.LayoutParams(full, photoHeight))
             addView(LinearLayout(activity).apply {
                 addView(select, LinearLayout.LayoutParams(wrap, wrap).apply { marginEnd = side })
@@ -182,7 +201,14 @@ class PeekDialog(
             addView(hint, LinearLayout.LayoutParams(full, wrap).apply { setMargins(side, 0, side, side / 2) })
             addView(tags, LinearLayout.LayoutParams(full, 0, 3f))
             setOnClickListener { closeByTap() }
+            // the last tags would end up under the bar at the bottom of the screen
+            ViewCompat.setOnApplyWindowInsetsListener(this) { view, insets ->
+                val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                insets
+            }
         })
+        window?.let { WindowCompat.setDecorFitsSystemWindows(it, false) }
         activity.lifecycle.addObserver(closeWithScreen)
         setOnDismissListener {
             activity.lifecycle.removeObserver(closeWithScreen)

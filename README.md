@@ -117,7 +117,7 @@ Tag można złożyć z innych: menu tagu → **Z czego się składa**.
 
 Skład działa w obie strony:
 
-1. **Rozpoznawanie.** Gdy AI widzi wszystkie składniki, uznaje, że tag pasuje. Liczy się najsłabszy z nich.
+1. **Rozpoznawanie.** Gdy AI widzi wszystkie składniki, uznaje, że tag pasuje. Liczy się najsłabszy z nich. Działa to też jako warunek: bez składników, a przy `a/b/c` bez żadnego z nich, AI nie da tagu, nawet jeśli nauczyło się go z Twoich zdjęć. Wyjątkiem są postacie, które zna z imienia: cechy wyglądu może być u nich akurat nie widać.
 2. **Dodawanie.** Zdjęcie z tym tagiem dostaje też jego składniki. Z grupy „wystarczy jeden” tylko ten, który tam jest. Tagi z minusem nigdy nie są dodawane.
 
 Przykłady:

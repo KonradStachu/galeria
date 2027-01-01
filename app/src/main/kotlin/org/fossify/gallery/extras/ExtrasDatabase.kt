@@ -132,6 +132,8 @@ const val ACCEPTED_BEFORE = 8
  * The photos of one decision of the owner in the history, with the [source] the tag had on them before, so that it can be changed.
  * [ckey] "*" says that a deleted tag was an official one.
  */
+class DecidedPath(val logId: Long, val ckey: String, val path: String)
+
 @Entity(tableName = "tag_log_photos", primaryKeys = ["logId", "ckey"])
 data class LogPhoto(val logId: Long, val ckey: String, val source: Int)
 
@@ -543,6 +545,10 @@ abstract class ExtrasDao {
 
     @Query("SELECT s.* FROM guess_scores s JOIN tags t ON t.ckey = s.ckey AND t.tag = s.tag WHERE t.source = 1")
     abstract fun scoresOfWaiting(): List<GuessScore>
+
+    /** Every photo of every decision, with each place it lies in. */
+    @Query("SELECT p.logId AS logId, p.ckey AS ckey, k.path AS path FROM tag_log_photos p JOIN media_keys k ON k.ckey = p.ckey ORDER BY p.rowid")
+    abstract fun decidedPaths(): List<DecidedPath>
 
     @Query("SELECT DISTINCT logId FROM tag_log_photos")
     abstract fun changeable(): List<Long>

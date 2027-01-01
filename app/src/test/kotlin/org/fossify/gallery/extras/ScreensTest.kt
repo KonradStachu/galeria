@@ -1216,7 +1216,9 @@ class ScreensTest {
             dao.saveRecipe("wojowniczka", listOf(RecipePart("wojowniczka", "female", PART_NEEDED), RecipePart("wojowniczka", "long sword", PART_EITHER, 1), RecipePart("wojowniczka", "bow", PART_EITHER, 1)))
             dao.saveRecipe("ronin", listOf(RecipePart("ronin", "samurai", PART_NEEDED), RecipePart("ronin", "bow", PART_BANNED, 1)))
             assertEquals(setOf("wojowniczka"), tagsMadeWith(dao.recipes(), "swor"))
-            assertEquals("what must not be there is no part", setOf("wojowniczka"), tagsMadeWith(dao.recipes(), "bow"))
+            assertEquals(setOf("wojowniczka"), tagsMadeWith(dao.recipes(), "bow"))
+            assertEquals("what must not be there is found apart", setOf("ronin"), tagsMadeWith(dao.recipes(), "bow", true))
+            assertEquals(listOf("samurai", "bow"), partsOfTag(dao.recipes(), "ronin").toList())
             assertEquals("female is not male", emptySet<String>(), tagsMadeWith(dao.recipes(), "male"))
             assertEquals(emptySet<String>(), tagsMadeWith(dao.recipes(), ""))
         }
@@ -1227,6 +1229,12 @@ class ScreensTest {
         screen.findViewById<TextView>(R.id.tag_search).text = "samurai"
         settle(500)
         assertEquals("the tag itself first", listOf("samurai", "ronin"), names())
+        screen.findViewById<TextView>(R.id.tag_search).text = "bow"
+        settle(500)
+        assertTrue("with a minus too: ${names()}", names().containsAll(listOf("wojowniczka", "ronin")))
+        screen.findViewById<TextView>(R.id.tag_search).text = "ronin"
+        settle(500)
+        assertEquals("and what it is made of", listOf("ronin", "samurai"), names().take(2))
         val tags = open(TagsActivity::class.java)
         settle(800)
         tags.findViewById<View>(R.id.tags_arrow).performClick()
@@ -1236,6 +1244,14 @@ class ScreensTest {
         settle(300)
         assertTrue("${texts(tags.window.decorView)}", "Mają to w składzie" in texts(tags.window.decorView))
         assertTrue(chip(tags, "ronin") != null && chip(tags, "wojowniczka") == null)
+        tags.findViewById<TextView>(R.id.tags_field).text = "ronin"
+        settle(300)
+        assertTrue("Składa się z" in texts(tags.window.decorView) && chip(tags, "samurai") != null)
+        tags.findViewById<TextView>(R.id.tags_field).text = "bow"
+        settle(300)
+        assertTrue("Mają to w składzie z minusem" in texts(tags.window.decorView) && chip(tags, "ronin") != null)
+        tags.findViewById<TextView>(R.id.tags_field).text = "samurai"
+        settle(300)
         shoot(tags, "tags_made_with")
     }
 
@@ -1526,6 +1542,87 @@ class ScreensTest {
             Extras.changeTags(app, ninjas, setOf("inne"), emptySet())
         }
         given().let { assertTrue("$it", "n9.png" !in it) }
+    }
+
+    @Test
+    fun aTagIsNotGivenWithoutWhatItIsMadeOf() {
+        (1..30).forEach { picture("DCIM/Ninja/n$it.png", it, 60, 60) }
+        val vocabulary = knownTags(app)
+        val (sword, hat, bow) = listOf("sword", "hat", "bow (weapon)").map { name -> vocabulary.first { it.name == name }.index }
+        // "moje" looks alike on 1 to 20, a hat is only on some of them
+        val eyes = object : Eyes {
+            override fun look(path: String): Sight {
+                val at = File(path).name.filter(Char::isDigit).toIntOrNull() ?: 0
+                val random = kotlin.random.Random(at)
+                return Sight(FloatArray(768) { random.nextFloat() - 0.5f + if (it < 100 && at in 1..20) 1.5f else if (it in 100..200) 1.5f else 0f }, FloatArray(vocabulary.size).also {
+                    if (at in 1..15) it[hat] = 0.9f
+                    if (at in 1..18) it[sword] = 0.9f
+                })
+            }
+
+            override fun close() = Unit
+        }
+        fun photos(range: IntRange) = range.map { path("Ninja/n$it.png") }
+        fun guessed(tag: String) = background {
+            val dao = Extras.dao(app)
+            dao.rowsWithTag(tag).filter { it.source == TAG_FROM_AGENT }.flatMap { dao.pathsOf(it.ckey) }.filter { "/Ninja/n" in it }.map { it.filter(Char::isDigit).toInt() }.toSet()
+        }
+        fun analyze() = background { Agent.work(app, null, Agent.Job.ANALYZE) { eyes } }
+        background {
+            fillGalleryCache()
+            Extras.changeTags(app, photos(1..10), setOf("moje"), emptySet())
+            Extras.changeTags(app, photos(21..30), setOf("inne"), emptySet())
+            listOf("moje", "sword").forEach { Extras.dao(app).acceptTag(it, false) }
+        }
+        analyze()
+        assertEquals("by its looks alone", (11..20).toSet(), guessed("moje"))
+        assertTrue(18 in guessed("sword"))
+        // one of these has to be there, for a word learned from photos and for one the model knows
+        val either = listOf("hat", "bow (weapon)", "nieznane")
+        background { listOf("moje", "sword").forEach { tag -> Extras.dao(app).saveRecipe(tag, either.map { RecipePart(tag, it, PART_EITHER) }) } }
+        analyze()
+        assertEquals((11..15).toSet(), guessed("moje"))
+        assertEquals((1..15).toSet(), guessed("sword"))
+        background { Agent.work(app, listOf("moje"), Agent.Job.EXPAND) { eyes } }
+        assertEquals("also when it is looked for alone", (11..15).toSet(), guessed("moje"))
+        // a part that the model does not know counts when it was put there by hand
+        background {
+            Extras.changeTags(app, photos(17..17), setOf("nieznane"), emptySet())
+            Agent.work(app, listOf("moje"), Agent.Job.EXPAND) { eyes }
+        }
+        assertEquals((11..15).toSet() + 17, guessed("moje"))
+        assertTrue(bow != hat)
+    }
+
+    @Test
+    fun allTagsOfAnEnlargedPhotoCanBeReached() {
+        val photo = path("Ninja/dach.png")
+        background { Extras.changeTags(app, listOf(photo), (1..60).map { "dosyc dlugi tag $it" }.toSet(), emptySet()) }
+        val host = open(AgentBellActivity::class.java)
+        val dialog = PeekDialog(host, listOf(photo), 0).apply { show() }
+        settle(1500)
+        val outside = dialog.findViewById<ViewGroup>(R.id.peek_outside)!!
+        val tags = dialog.findViewById<ViewGroup>(R.id.peek_tags)!!
+        val scroll = tags.parent as android.widget.ScrollView
+        assertEquals(60, tags.childCount)
+        // bars of the system take a part of the screen
+        androidx.core.view.ViewCompat.dispatchApplyWindowInsets(outside, androidx.core.view.WindowInsetsCompat.Builder().setInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars(), androidx.core.graphics.Insets.of(0, 40, 0, 90)).build())
+        settle(500)
+        assertEquals(90, outside.paddingBottom)
+        assertTrue("above the bar", scroll.bottom <= outside.height - 90)
+        assertEquals("no empty space while tags do not fit", 0, outside.getChildAt(0).height)
+        scroll.fullScroll(View.FOCUS_DOWN)
+        settle(800)
+        val last = tags.getChildAt(tags.childCount - 1)
+        assertTrue("the last one is seen whole", last.bottom - scroll.scrollY <= scroll.height && scroll.scrollY > 0)
+        dialog.dismiss()
+    }
+
+    @Test
+    fun settingsSayWhichVersionItIs() {
+        val screen = open(org.fossify.gallery.activities.SettingsActivity::class.java)
+        settle(500)
+        assertEquals("Galeryon, wersja ${org.fossify.gallery.BuildConfig.VERSION_NAME}", screen.findViewById<TextView>(R.id.settings_version).text.toString())
     }
 
     @Test
@@ -2484,6 +2581,51 @@ class ScreensTest {
         choices.getChildAt(1).performClick()
         settle(500)
         assertEquals("jeden", shadowOf(again).nextStartedActivity.getStringExtra("tag"))
+    }
+
+    @Test
+    fun historyShowsThePhotosOfEachDecision() {
+        val (first, second) = listOf("Ninja/dach.png", "Ninja/cien.png").map(::path)
+        background {
+            fillGalleryCache()
+            val keys = Extras.index(app, listOf(first, second))
+            Extras.dao(app).putTags(listOf(TagRow(keys.getValue(first), "knight", TAG_FROM_AGENT), TagRow(keys.getValue(second), "elf", TAG_FROM_AGENT)))
+            // two guesses taken off one after another, each from its own photo
+            Extras.changeTags(app, listOf(first), emptySet(), setOf("knight"))
+            Extras.changeTags(app, listOf(second), emptySet(), setOf("elf"))
+        }
+        val screen = open(TagHistoryActivity::class.java)
+        settle(1000)
+        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
+        fun lines() = list.getChildAt(1).findViewById<ViewGroup>(R.id.history_photos).let { all -> (0 until all.childCount).map(all::getChildAt) }
+        shoot(screen, "tag_history_photos")
+        assertEquals(2, lines().count { it.id == R.id.history_line })
+        assertTrue("said only once", !list.getChildAt(1).findViewById<View>(R.id.history_tags).isShown)
+        val elf = lines().first { line -> texts(line).any { it.startsWith("elf") } }
+        val photo = elf.findViewById<View>(R.id.history_photo)
+        assertEquals("its own photo next to it", "cien.png", photo.contentDescription)
+        photo.performClick()
+        assertEquals("elf", shadowOf(screen).nextStartedActivity.getStringExtra("tag"))
+        photo.performLongClick()
+        settle(500)
+        assertTrue((org.robolectric.shadows.ShadowDialog.getLatestDialog() as PeekDialog).isShowing)
+        org.robolectric.shadows.ShadowDialog.getLatestDialog().dismiss()
+
+        // tags of the same photo share it, and a locked folder keeps its photos to itself
+        background {
+            Extras.dao(app).tagLog("").forEach { Extras.dao(app).forgetDecision(it.id) }
+            Extras.changeTags(app, listOf(first), setOf("jeden", "dwa"), emptySet())
+        }
+        val again = open(TagHistoryActivity::class.java)
+        settle(1000)
+        val cards = again.findViewById<RecyclerView>(R.id.extras_list)
+        assertTrue(cards.getChildAt(1).findViewById<View>(R.id.history_tags).isShown)
+        assertEquals("dach.png", cards.getChildAt(1).findViewById<View>(R.id.history_photo).contentDescription)
+        app.config.addFolderProtection(path("Ninja"), "hash", 1)
+        val locked = open(TagHistoryActivity::class.java)
+        settle(1000)
+        assertEquals(null, locked.findViewById<RecyclerView>(R.id.extras_list).findViewById<View>(R.id.history_photo))
+        app.config.removeFolderProtection(path("Ninja"))
     }
 
     @Test

@@ -116,6 +116,9 @@
     <string name="cover_random_photo_help">The cover is a random photo of this set. A new one is drawn when the gallery is opened and when the list of folders is pulled down.</string>
     <string name="cover_photo_help">The cover is always the same photo.</string>
     <string name="cover_most">At most %d covers</string>
+    <string name="app_version">Galeryon, version %s</string>
+    <string name="tags_made_without">Made without this</string>
+    <string name="tags_made_of">Made of</string>
     <string name="cover_choose">Choose a photo first</string>
     <string name="tag_options">Tag options</string>
     <string name="tag_delete_question">Remove the tag “%1$s” from all photos (%2$d)? The photos stay.</string>

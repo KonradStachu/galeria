@@ -48,4 +48,7 @@
     <item name="agent_one_character_switch" type="id" />
     <item name="cover_modes" type="id" />
     <item name="cover_hint" type="id" />
+    <item name="history_photos" type="id" />
+    <item name="history_photo" type="id" />
+    <item name="history_line" type="id" />
 </resources>

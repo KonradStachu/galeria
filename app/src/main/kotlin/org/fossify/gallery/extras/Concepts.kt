@@ -137,6 +137,23 @@ class Concepts(vocabulary: List<KnownTag>, recipes: List<RecipePart> = emptyList
         return if (banned.isEmpty()) null else { seen -> banned.any { it(seen) >= 0.5f } }
     }
 
+    private class Requirement(val parts: List<Pair<String, Meaning>>, val least: Float)
+
+    private val requirements = HashMap<String, List<Requirement>>()
+
+    /**
+     * Whether what the tag is made of is on the photo, and of each "one is enough" group at least one. However sure the agent is of
+     * the tag itself, it is not given without that. [isThere] knows parts that have been found in another way, such as those
+     * learned from examples only.
+     */
+    fun hasParts(tag: String, seen: Map<Int, Float>, isThere: (String) -> Boolean): Boolean = requirements.getOrPut(tag) {
+        val parts = recipeOf[tag].orEmpty().filter { it.part != tag }
+        fun of(part: String) = part to partMeaning(part, setOf(tag), false)
+        // a character known by name can be seen from behind, and then the ears are not
+        val needed = if (isNamed(tag)) emptyList() else parts.filter { it.kind == PART_NEEDED }.map { Requirement(listOf(of(it.part)), HARDLY) }
+        needed + parts.filter { it.kind == PART_EITHER }.groupBy({ it.grp }, { it.part }).values.map { group -> Requirement(group.map(::of), SEEN) }
+    }.all { one -> one.parts.any { (part, meaning) -> isThere(part) || meaning(seen) >= one.least } }
+
     /** Forbidden words that can only be learned from examples, so nothing in a single photo tells whether they are there. */
     fun strangersIn(tag: String) = recipeOf[tag].orEmpty().filter { it.kind == PART_BANNED && meaningOf(it.part) == null }.map { it.part }
 
@@ -176,6 +193,10 @@ class Concepts(vocabulary: List<KnownTag>, recipes: List<RecipePart> = emptyList
             return recipes.filter { it.tag !in banned || it.tag in parts || plain.meaningOf(it.tag) != null }.mapTo(HashSet()) { it.part }
         }
 
+        private const val SEEN = 0.35f
+
+        // a part that has to be there together with others may be half hidden
+        private const val HARDLY = 0.2f
         private const val LEAGUE = "league of legends"
         private val SAME = mapOf(
             "man" to "male", "woman" to "female", "human man" to "human male", "human woman" to "human female", "male human" to "human male", "female human" to "human female",

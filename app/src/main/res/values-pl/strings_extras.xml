@@ -116,6 +116,9 @@
     <string name="cover_random_photo_help">Okładką będzie losowe zdjęcie z tego zbioru. Nowe losuje się przy otwarciu galerii i po przeciągnięciu listy folderów w dół.</string>
     <string name="cover_photo_help">Okładką będzie jedno, stałe zdjęcie.</string>
     <string name="cover_most">Najwyżej %d okładki</string>
+    <string name="app_version">Galeryon, wersja %s</string>
+    <string name="tags_made_without">Mają to w składzie z minusem</string>
+    <string name="tags_made_of">Składa się z</string>
     <string name="cover_choose">Najpierw wybierz zdjęcie</string>
     <string name="tag_options">Opcje tagu</string>
     <string name="tag_delete_question">Usunąć tag „%1$s” ze wszystkich zdjęć (%2$d)? Zdjęcia zostaną.</string>

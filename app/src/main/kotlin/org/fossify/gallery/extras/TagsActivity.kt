@@ -366,6 +366,10 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
         val shown = all.toSet()
         val made = tagsMadeWith(recipes, typed).filter { it in counts && it !in shown }.sortedWith(compareByDescending<String> { counts[it] ?: 0 }.thenBy { it })
         section(R.string.tags_made_with, made.take(MAX_CHIPS).map { tagChip(it, counts[it] ?: 0) })
+        val without = tagsMadeWith(recipes, typed, true).filter { it in counts && it !in shown && it !in made }.sorted()
+        section(R.string.tags_made_without, without.take(MAX_CHIPS).map { tagChip(it, counts[it] ?: 0) })
+        val inside = partsOfTag(recipes, typed).filter { it in counts && it !in shown && it !in made && it !in without }
+        section(R.string.tags_made_of, inside.take(MAX_CHIPS).map { tagChip(it, counts[it] ?: 0) })
         section(R.string.tags_agent, agents.take(MAX_CHIPS).map { tag ->
             tagChip(tag, counts[tag] ?: 0).apply {
                 setCloseIconResource(org.fossify.commons.R.drawable.ic_plus_vector)

@@ -29,10 +29,13 @@ fun partsOf(tag: String, rules: List<RecipeRule>): List<RecipePart> = rules.flat
 
 /**
  * Tags with a part that has a word beginning with [typed]. Not anywhere inside it, or "male" would bring everything made of
- * "female". What must not be there is no part.
+ * "female". Those where it must not be there come with [isBanned].
  */
-fun tagsMadeWith(recipes: List<RecipePart>, typed: String): Set<String> =
-    if (typed.isEmpty()) emptySet() else recipes.filter { it.kind != PART_BANNED && (it.part.startsWith(typed) || " $typed" in it.part || "($typed" in it.part) }.mapTo(HashSet()) { it.tag }
+fun tagsMadeWith(recipes: List<RecipePart>, typed: String, isBanned: Boolean = false): Set<String> =
+    if (typed.isEmpty()) emptySet() else recipes.filter { (it.kind == PART_BANNED) == isBanned && (it.part.startsWith(typed) || " $typed" in it.part || "($typed" in it.part) }.mapTo(HashSet()) { it.tag }
+
+/** What the tag [named] is made of, also what must not be there. */
+fun partsOfTag(recipes: List<RecipePart>, named: String): Set<String> = recipes.filter { it.tag == named }.sortedBy { it.kind == PART_BANNED }.mapTo(LinkedHashSet()) { it.part }
 
 /** "japanese armor + katana + female / male \u2212 knight" */
 fun recipeText(parts: List<RecipePart>): String {

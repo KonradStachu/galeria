@@ -272,7 +272,14 @@ class TagManagerActivity : ExtrasListActivity() {
         }
         val here = if (isOnlyMade) all.filter { it.tag in meanings } else all
         found = if (typed.isEmpty()) here else Library.search(here, typed)
-        if (kind == Kind.BANNED || isOnlyMade) tagsMadeWith(recipes, typed).let { made -> found = (found + here.filter { it.tag in made }).distinct() }
+        if (typed.isEmpty()) return
+        // in the whole library, where nearly every word is found by a few letters, only for the exact one
+        val isWide = kind == Kind.BANNED || isOnlyMade
+        val related = (if (isWide) tagsMadeWith(recipes, typed) + tagsMadeWith(recipes, typed, true) else recipes.filter { it.part == typed }.map { it.tag }.toSet()) + partsOfTag(recipes, typed)
+        if (related.isEmpty()) return
+        val byName = here.associateBy { it.tag }
+        val near = related.mapNotNull(byName::get)
+        found = if (isWide) (found + near).distinct() else (found.filter { it.tag == typed } + near + found).distinct()
     }
 
     private fun banFromLibrary(known: LibraryTag) {
@@ -395,8 +402,17 @@ class TagManagerActivity : ExtrasListActivity() {
         }
         val here = if (isAcceptance) waiting else if (isAgentTab) proposed else official
         val made = tagsMadeWith(recipes, typed)
-        rows = if (typed.isEmpty()) here else here.filter { it.tag.contains(typed) || it.tag in made }
-            .sortedBy { if (it.tag.startsWith(typed)) 0 else if (it.tag.contains(typed)) 1 else 2 }
+        val without = tagsMadeWith(recipes, typed, true)
+        val inside = partsOfTag(recipes, typed)
+        fun place(tag: String) = when {
+            tag.startsWith(typed) -> 0
+            tag.contains(typed) -> 1
+            tag in made -> 2
+            tag in without -> 3
+            tag in inside -> 4
+            else -> -1
+        }
+        rows = if (typed.isEmpty()) here else here.filter { place(it.tag) >= 0 }.sortedBy { place(it.tag) }
         val (characters, words) = rows.partition { it.isCharacter }
         // a searched tag, or one to decide about, is shown also when it is only on the other side
         val isOther = (typed.isNotEmpty() || isAgentTab) && (if (isOnCharacters) characters else words).isEmpty() && rows.isNotEmpty()

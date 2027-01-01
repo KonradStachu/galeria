@@ -112,6 +112,7 @@ class SettingsActivity : SimpleActivity() {
         setupImportFavorites()
         setupExportSettings()
         setupImportSettings()
+        binding.settingsVersion.text = getString(R.string.app_version, org.fossify.gallery.BuildConfig.VERSION_NAME)
 
         arrayOf(
             binding.settingsColorCustomizationSectionLabel,

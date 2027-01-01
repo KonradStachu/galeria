@@ -9,6 +9,8 @@ import android.text.format.DateUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import androidx.core.text.bold
@@ -22,10 +24,13 @@ import org.fossify.commons.extensions.adjustAlpha
 import org.fossify.commons.extensions.applyColorFilter
 import org.fossify.commons.extensions.beVisible
 import org.fossify.commons.extensions.beVisibleIf
+import org.fossify.commons.extensions.getParentPath
 import org.fossify.commons.extensions.getProperTextColor
 import org.fossify.commons.models.RadioItem
 import org.fossify.commons.views.MyTextView
 import org.fossify.gallery.R
+import org.fossify.gallery.extensions.config
+import java.io.File
 import kotlin.math.abs
 
 /**
@@ -36,10 +41,16 @@ class TagHistoryActivity : ExtrasListActivity() {
     private class DayHolder(val text: MyTextView) : RecyclerView.ViewHolder(text)
 
     private class EventHolder(
-        val card: LinearLayout, val icon: ImageView, val title: MyTextView, val time: MyTextView, val tags: MyTextView, val more: MyTextView, val change: MyTextView, view: View
+        val card: LinearLayout, val icon: ImageView, val title: MyTextView, val time: MyTextView, val tags: MyTextView, val more: MyTextView, val change: MyTextView, val photos: LinearLayout, view: View
     ) : RecyclerView.ViewHolder(view)
 
     private var log = emptyList<TagChange>()
+
+    /** A photo of one decision. A comic shows its first page. */
+    private class Picture(val key: String, val path: String, val cover: String, val row: TagChange)
+
+    /** By the row of the history. Nothing for what the agent did by itself. */
+    private var pictures = emptyMap<Long, List<Picture>>()
 
     // names of days and events
     private var rows = emptyList<Any>()
@@ -69,11 +80,100 @@ class TagHistoryActivity : ExtrasListActivity() {
     override fun onResume() {
         super.onResume()
         // one of them may have just been changed
-        load({ Extras.dao(this).let { it.tagLog(intent.getStringExtra(TAG).orEmpty()) to it.changeable().toSet() } }) { (all, open) ->
+        load({
+            val dao = Extras.dao(this)
+            val all = dao.tagLog(intent.getStringExtra(TAG).orEmpty())
+            Triple(all, dao.changeable().toSet(), findPictures(all))
+        }) { (all, open, found) ->
+            pictures = found
             log = all
             changeable = open
             show()
         }
+    }
+
+    /** Photos from locked folders stay out of sight, those deleted are gone. */
+    private fun findPictures(all: List<TagChange>): Map<Long, List<Picture>> {
+        val byRow = Extras.dao(this).decidedPaths().groupBy { it.logId }
+        if (byRow.isEmpty()) return emptyMap()
+        val isOpen = HashMap<String, Boolean>()
+        fun canBeSeen(path: String) = isOpen.getOrPut(path.getParentPath()) {
+            generateSequence(path) { it.getParentPath() }.takeWhile { it.length > 1 }.none(config::isFolderProtected)
+        }
+        return all.filter { it.id in byRow }.associate { row ->
+            row.id to byRow.getValue(row.id).filter { canBeSeen(it.path) && File(it.path).exists() }.distinctBy { it.ckey }.map {
+                val cover = if (File(it.path).isDirectory) ComicOrder.pages(this, it.path).firstOrNull()?.path ?: it.path else it.path
+                Picture(it.ckey, it.path, cover, row)
+            }
+        }
+    }
+
+    /**
+     * A row of [places] squares, the last one says how many more there are. A tap opens the decision about that very photo,
+     * and holding it shows the photo larger.
+     */
+    private fun stripOf(all: List<Picture>, places: Int, side: Int, tap: (Picture) -> Unit) = LinearLayout(this).apply {
+        val gap = (3 * resources.displayMetrics.density).toInt()
+        all.take(places).forEachIndexed { i, picture ->
+            val page = FrameLayout(context)
+            addView(page, LinearLayout.LayoutParams(side, side).apply { if (i > 0) marginStart = 2 * gap })
+            fun rounded(color: Int) = GradientDrawable().apply {
+                cornerRadius = 10 * resources.displayMetrics.density
+                setColor(color)
+            }
+            page.addView(ImageView(context).apply {
+                id = R.id.history_photo
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                background = rounded(getProperTextColor().adjustAlpha(0.1f))
+                clipToOutline = true
+                outlineProvider = ViewOutlineProvider.BACKGROUND
+                contentDescription = File(picture.path).name
+                showPhoto(picture.cover, side)
+                setOnClickListener { tap(picture) }
+                setOnLongClickListener {
+                    PeekDialog(this@TagHistoryActivity, all.map { it.path }, i, canChangeTags = false, canOpen = true).show()
+                    true
+                }
+            })
+            if (i == places - 1 && all.size > places) page.addView(MyTextView(context).apply {
+                text = "+${all.size - places}"
+                textSize = 16f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(0xFFFFFFFF.toInt())
+                gravity = Gravity.CENTER
+                background = rounded(0x99000000.toInt())
+            })
+        }
+    }
+
+    /** True when every tag got a line of its own, with its photos at the end. Tags given to the same photos share one row of them. */
+    private fun drawPhotos(holder: LinearLayout, event: TagEvent, shown: List<Pair<String, Int>>): Boolean {
+        holder.removeAllViews()
+        val margin = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.activity_margin)
+        val groups = event.rows.groupBy { it.tag to (it.change > 0) }.mapValues { (_, rows) -> rows.flatMap { pictures[it.id].orEmpty() }.distinctBy { it.key } }
+        val any = groups.values.firstOrNull { it.isNotEmpty() }
+        holder.beVisibleIf(any != null)
+        if (any == null) return false
+        if (groups.values.map { list -> list.mapTo(HashSet()) { it.key } }.distinct().size == 1) {
+            val side = (resources.displayMetrics.widthPixels - 4 * margin - (18 * resources.displayMetrics.density).toInt()) / PHOTOS
+            holder.addView(stripOf(any, PHOTOS, side) { if (groups.size == 1) TagPhotosActivity.startDecision(this, it.row) else change(event.rows.filter { row -> row.id in changeable }) })
+            return false
+        }
+        shown.forEach { one ->
+            val list = groups[one.first to (one.second > 0)].orEmpty()
+            holder.addView(LinearLayout(this).apply {
+                id = R.id.history_line
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, margin / 4, 0, margin / 4)
+                addView(MyTextView(context).apply {
+                    textSize = 15f
+                    setTextColor(getProperTextColor())
+                    text = textOf(event, listOf(one))
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = margin / 2 })
+                addView(stripOf(list, IN_LINE, (56 * resources.displayMetrics.density).toInt()) { TagPhotosActivity.startDecision(this@TagHistoryActivity, it.row) })
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        return true
     }
 
     private fun drawFilters() {
@@ -182,6 +282,7 @@ class TagHistoryActivity : ExtrasListActivity() {
                 setLineSpacing(0f, 1.3f)
                 setPadding(0, margin / 2, 0, 0)
             }
+            val photos = LinearLayout(context).apply { id = R.id.history_photos }
             fun action(actionId: Int) = MyTextView(context).apply {
                 id = actionId
                 textSize = 15f
@@ -199,10 +300,11 @@ class TagHistoryActivity : ExtrasListActivity() {
                 setPadding(margin, margin * 3 / 4, margin, margin * 3 / 4)
                 addView(top)
                 addView(tags)
+                addView(photos, LinearLayout.LayoutParams(full, wrap).apply { topMargin = margin * 2 / 3 })
                 addView(actions, LinearLayout.LayoutParams(full, wrap))
                 layoutParams = RecyclerView.LayoutParams(full, wrap).apply { setMargins(margin, 0, margin, margin * 2 / 3) }
             }
-            return EventHolder(card, icon, title, time, tags, more, change, card)
+            return EventHolder(card, icon, title, time, tags, more, change, photos, card)
         }
 
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
@@ -229,7 +331,9 @@ class TagHistoryActivity : ExtrasListActivity() {
             val key = event.rows.last().id
             val isLong = event.changes.size > SHORT + 1
             val isWhole = !isLong || key in unfolded
-            holder.tags.text = textOf(event, if (isWhole) event.changes else event.changes.take(SHORT))
+            val shown = if (isWhole) event.changes else event.changes.take(SHORT)
+            holder.tags.text = textOf(event, shown)
+            holder.tags.beVisibleIf(!drawPhotos(holder.photos, event, shown))
             holder.more.text = if (!isLong) "" else if (isWhole) getString(R.string.history_less) else getString(R.string.history_more, event.changes.size - SHORT)
             holder.more.visibility = if (isLong) View.VISIBLE else View.INVISIBLE
             holder.more.setOnClickListener {
@@ -248,6 +352,10 @@ class TagHistoryActivity : ExtrasListActivity() {
     companion object {
         private const val TAG = "tag"
         private const val SHORT = 8
+
+        // on one card
+        private const val PHOTOS = 4
+        private const val IN_LINE = 3
         const val AGENT_COLOR = 0xFFE58A3A.toInt()
         private const val HAND_COLOR = 0xFF6BA8F0.toInt()
 
