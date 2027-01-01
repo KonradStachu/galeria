@@ -25,7 +25,7 @@ import java.util.concurrent.TimeUnit
 
 /** How the cover of a folder is chosen. It is kept where a photo chosen as the cover has always been, see [AlbumCover.tmb]. */
 class CoverChoice(val mode: Mode, val paths: List<String> = emptyList()) {
-    enum class Mode { ONE, SEVERAL, RANDOM, PHOTO }
+    enum class Mode { ONE, SEVERAL, RANDOM, LIKED, PHOTO }
 
     fun write() = if (mode == Mode.PHOTO) paths.single() else (listOf(PREFIX + mode.name) + paths).joinToString("\n")
 
@@ -113,10 +113,24 @@ object FolderCovers {
         val sets = HashMap<String, List<Directory>>()
         fun setsOf(path: String) = sets.getOrPut(path.lowercase()) { setsIn(context, path, dirs) }
 
+        // photos with a heart, only from folders that may be seen
+        val liked by lazy {
+            val visible = dirs.mapTo(HashSet()) { it.path.lowercase() }
+            context.mediaDB.getFavorites().filter { (it.isImage() || it.isGIF()) && it.parentPath.lowercase() in visible && File(it.path).exists() }
+                .filter { context.config.shouldShowHidden || !it.name.startsWith('.') }
+        }
+
+        fun likedPhoto(folder: String) = liked.filter { it.parentPath.isInside(folder) && !isLocked(context, it.parentPath, folder) }.map { it.path }
+            .takeIf { it.isNotEmpty() }?.let { pick(folder, it) }
+
         // what a set or comic shows on its own tile
         fun coverOf(set: Directory): String {
-            val isRandom = choices[set.path.lowercase()]?.mode == CoverChoice.Mode.RANDOM && setsOf(set.path).isEmpty()
-            return (if (isRandom) randomPhoto(context, set.path) else null) ?: set.tmb
+            val cover = when (choices[set.path.lowercase()]?.mode) {
+                CoverChoice.Mode.RANDOM -> if (setsOf(set.path).isEmpty()) randomPhoto(context, set.path) else null
+                CoverChoice.Mode.LIKED -> likedPhoto(set.path)
+                else -> null
+            }
+            return cover ?: set.tmb
         }
 
         val used = HashSet<String>()
@@ -134,6 +148,8 @@ object FolderCovers {
                     val chosen = choice.paths.mapNotNull { one -> inside.firstOrNull { it.path.equals(one, true) } }.ifEmpty { inside }.take(CoverChoice.MOST).map(::coverOf)
                     if (chosen.size < 2) chosen.firstOrNull() else together(context, chosen)?.also(used::add)
                 }
+                // until something gets a heart, the usual cover stays
+                CoverChoice.Mode.LIKED -> likedPhoto(path)
                 CoverChoice.Mode.PHOTO -> null
             }
             if (cover != null) result[path] = cover

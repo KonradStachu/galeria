@@ -107,6 +107,8 @@
     <string name="cover_one">One cover</string>
     <string name="cover_several">A few covers</string>
     <string name="cover_random">Random</string>
+    <string name="cover_liked">Random favorite</string>
+    <string name="cover_liked_help">The cover is a random photo with a heart from this folder or deeper in it. A new one is drawn just like with “Random”. Until there are hearts here, the usual cover is shown.</string>
     <string name="cover_photo">Chosen photo</string>
     <string name="cover_one_help">The folder shows the cover of the chosen set or comic.</string>
     <string name="cover_several_help">Choose up to %d covers in the order they should lie next to each other. Without a choice the first ones in the folder are shown.</string>

@@ -4032,7 +4032,7 @@ class ScreensTest {
     fun coverIsChosenFromTheFolder() {
         val screen = open(CoverActivity::class.java, Intent(app, CoverActivity::class.java).putExtra(SCOPE_FOLDER, path("Samuraje")))
         settle(1000)
-        assertEquals("a set has nothing but photos", listOf("Wybrane zdjęcie", "Losowo"), texts(screen.findViewById(R.id.cover_modes)))
+        assertEquals("a set has nothing but photos", listOf("Wybrane zdjęcie", "Losowo", "Losowo ulubione"), texts(screen.findViewById(R.id.cover_modes)))
         val list = screen.findViewById<RecyclerView>(R.id.extras_list)
         list.findViewHolderForAdapterPosition(1)!!.itemView.performClick()
         settle(300)
@@ -4058,7 +4058,7 @@ class ScreensTest {
         val screen = open(CoverActivity::class.java, Intent(app, CoverActivity::class.java).putExtra(SCOPE_FOLDER, folder))
         settle(1000)
         val modes = screen.findViewById<ViewGroup>(R.id.cover_modes)
-        assertEquals(listOf("Jedna okładka", "Kilka okładek", "Losowo", "Wybrane zdjęcie"), texts(modes))
+        assertEquals(listOf("Jedna okładka", "Kilka okładek", "Losowo", "Losowo ulubione", "Wybrane zdjęcie"), texts(modes))
         modes.getChildAt(1).performClick()
         settle(800)
         val list = screen.findViewById<RecyclerView>(R.id.extras_list)
@@ -4114,7 +4114,36 @@ class ScreensTest {
         assertTrue(background { FolderCovers.setsIn(app, folder, app.directoryDB.getAll()) }.none { it.path == set(3) })
         app.config.removeFolderProtection(set(3))
 
+        // only photos with a heart
+        choose(folder, CoverChoice.Mode.LIKED)
+        assertEquals("no hearts yet", "usual", cover())
+        val hearts = listOf("Zbiory/z1/2.png", "Zbiory/z3/1.png", "Zbiory/z3/3.png").map(::path)
+        background { (hearts + path("Samuraje/zbroja 2.png")).forEach { app.mediaDB.updateFavorite(it, true) } }
+        val drawn = HashSet<String>()
+        repeat(30) {
+            FolderCovers.renew()
+            prepare()
+            drawn.add(cover())
+        }
+        assertEquals(hearts.toSet(), drawn)
+        choose(set(3), CoverChoice.Mode.LIKED)
+        assertTrue(cover(set(3)) in hearts.drop(1))
+        choose(folder, CoverChoice.Mode.ONE, set(3))
+        assertEquals("the folder shows what the set does", cover(set(3)), cover())
+        // a heart taken back, and a locked set
+        background { app.mediaDB.updateFavorite(cover(set(3)), false) }
+        val gone = cover(set(3))
+        prepare()
+        assertTrue(cover(set(3)) != gone && cover(set(3)) in hearts)
+        choose(folder, CoverChoice.Mode.LIKED)
+        app.config.addFolderProtection(set(3), "hash", 1)
+        prepare()
+        assertEquals(hearts[0], cover())
+        app.config.removeFolderProtection(set(3))
+        choose(set(3), CoverChoice.Mode.RANDOM)
+
         // a renamed folder keeps its cover
+        choose(folder, CoverChoice.Mode.ONE, set(3))
         background { Folders.renamed(app, folder, path("Nowe")) }
         assertEquals(listOf(path("Nowe/z3")), FolderCovers.choiceOf(app, path("Nowe"))!!.paths)
         assertEquals(CoverChoice.Mode.RANDOM, FolderCovers.choiceOf(app, path("Nowe/z3"))!!.mode)
