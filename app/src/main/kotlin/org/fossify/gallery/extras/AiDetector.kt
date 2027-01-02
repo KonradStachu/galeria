@@ -24,17 +24,22 @@ const val MADE_BY_AI_NUMBER = 1_000_000
  * Tells drawings made by an image generator from those made by people: anime_ai_check by deepghs (MIT). It misses many, and it is
  * here only to make a start. The rest is learned from what the owner accepts and refuses.
  */
-class AiDetector(private val environment: OrtEnvironment, model: ByteBuffer) : AutoCloseable {
-    private val session = environment.createSession(model, OrtSession.SessionOptions().apply {
-        setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(1, 4))
-        addConfigEntry("session.intra_op.allow_spinning", "0")
-    })
-    private val pixels = IntArray(SIDE * SIDE)
-    private val input: FloatBuffer = ByteBuffer.allocateDirect(SIDE * SIDE * 3 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
-    private val square = Bitmap.createBitmap(SIDE, SIDE, Bitmap.Config.ARGB_8888)
-    private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+class AiDetector(private val environment: OrtEnvironment, model: ByteBuffer, options: OrtSession.SessionOptions) : AutoCloseable {
+    private val session = environment.createSession(model, options)
 
-    fun judge(picture: Bitmap, turn: Int): Float {
+    /** Called from several threads at once, each with its own place for the picture. */
+    private class Desk {
+        val pixels = IntArray(SIDE * SIDE)
+        val input: FloatBuffer = ByteBuffer.allocateDirect(SIDE * SIDE * 3 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+        val square: Bitmap = Bitmap.createBitmap(SIDE, SIDE, Bitmap.Config.ARGB_8888)
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    }
+
+    private val desks = object : ThreadLocal<Desk>() {
+        override fun initialValue() = Desk()
+    }
+
+    fun judge(picture: Bitmap, turn: Int): Float = with(desks.get()!!) {
         // the whole picture is squeezed into the square, as in training
         val isSideways = turn % 180 != 0
         val matrix = Matrix().apply {

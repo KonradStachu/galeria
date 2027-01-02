@@ -191,6 +191,8 @@ Z filmu AI ogląda kilka klatek, a z komiksu kilka stron. Po powiększeniu wida�
 
 Poprawki zapisują się od razu, a AI korzysta z nich przy następnym uruchomieniu. AI się myli, zwłaszcza przy tagach z małą liczbą przykładów.
 
+**Tempo.** Przed pierwszą dłuższą pracą AI przez kilka sekund sprawdza, przy jakich ustawieniach ten telefon jest najszybszy, i je zapamiętuje. Wynik widać w „Informacje o AI”. Kilka zdjęć ogląda naraz i kilku tagów uczy się jednocześnie. Na odpowiedzi AI to nie wpływa.
+
 Kilka etykiet modelu, które dotyczą seksualizowania dzieci, jest zablokowanych na stałe: AI ich nie nadaje, nie proponuje i się ich nie uczy.
 
 ## Duplikaty

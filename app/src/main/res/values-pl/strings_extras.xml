@@ -219,6 +219,7 @@
     <string name="refused_forget_done">Usunięto z odrzuconych: %d. AI może znów zaproponować tam ten tag.</string>
     <string name="second_chance">Druga szansa</string>
     <string name="ai_tag_refused">odrzucone: %d</string>
+    <string name="ai_pace">Tempo na tym telefonie: %1$.2f s na zdjęcie, po %2$d naraz</string>
     <string name="ai_tag_sure">pewność czekających: %d%%</string>
     <string name="ai_tags_none">Trafność tagu pojawi się tu po 5 Twoich decyzjach o nim.</string>
     <string name="ai_version">Galeryon %s, na podstawie Fossify Gallery (GPL-3.0)</string>

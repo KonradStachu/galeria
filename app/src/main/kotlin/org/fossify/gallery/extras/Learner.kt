@@ -36,8 +36,25 @@ private const val STEPS = 150
 fun logit(p: Float): Float = p.coerceIn(0.02f, 0.98f).let { ln(it / (1 - it)) }
 
 fun dot(a: FloatArray, b: FloatArray): Float {
-    var sum = 0f
-    for (i in a.indices) sum += a[i] * b[i]
+    // a processor adds several numbers at once, but only when they do not wait for each other
+    var s0 = 0f
+    var s1 = 0f
+    var s2 = 0f
+    var s3 = 0f
+    val even = a.size and 3.inv()
+    var i = 0
+    while (i < even) {
+        s0 += a[i] * b[i]
+        s1 += a[i + 1] * b[i + 1]
+        s2 += a[i + 2] * b[i + 2]
+        s3 += a[i + 3] * b[i + 3]
+        i += 4
+    }
+    var sum = s0 + s1 + (s2 + s3)
+    while (i < a.size) {
+        sum += a[i] * b[i]
+        i++
+    }
     return sum
 }
 

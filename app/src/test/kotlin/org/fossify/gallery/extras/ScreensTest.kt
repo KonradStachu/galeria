@@ -3786,6 +3786,15 @@ class ScreensTest {
             assertTrue(close.features.contentEquals(sight.features))
             assertTrue(eyes.madeByAi(path("rynek_01.png"))!! in 0f..1f)
             assertEquals(null, eyes.madeByAi(path("nie ma.png")))
+            // the quickest way is found once, and changes nothing in the answers
+            eyes.getReady(5)
+            assertEquals(null, Pace.saved(app))
+            eyes.getReady(1000)
+            val pace = Pace.saved(app)!!
+            println("PACE ${pace.threads} threads, ${pace.lanes} lanes, ${pace.ms} ms")
+            val same = ArrayList<Sight>()
+            inLanes(3, List(6) { it }, work = { eyes.look(path("rynek_01.png"))!! }) { same.add(it) }
+            same.forEach { one -> assertTrue(one.scores.indices.all { kotlin.math.abs(one.scores[it] - sight.scores[it]) < 1e-3f }) }
             // pictures and answers from outside the repository, for checking by hand
             val folder = System.getenv("AGENT_CHECK") ?: return
             File(folder, "list.txt").readLines().forEach { line ->

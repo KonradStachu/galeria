@@ -145,7 +145,7 @@ class Concepts(vocabulary: List<KnownTag>, recipes: List<RecipePart> = emptyList
 
     private class Requirement(val parts: List<Pair<String, Meaning>>, val least: Float)
 
-    private val requirements = HashMap<String, List<Requirement>>()
+    private val requirements = java.util.concurrent.ConcurrentHashMap<String, List<Requirement>>()
 
     /**
      * Whether what the tag is made of is on the photo, and of each "one is enough" group at least one. However sure the agent is of

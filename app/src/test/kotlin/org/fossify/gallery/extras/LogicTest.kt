@@ -266,6 +266,39 @@ class LogicTest {
     }
 
     @Test
+    fun workInLanesComesBackInOrder() {
+        val random = kotlin.random.Random(3)
+        val waits = List(40) { random.nextLong(1, 8) }
+        fun run(lanes: Int) = ArrayList<Int>().also { all -> inLanes(lanes, waits.indices.toList(), work = { Thread.sleep(waits[it]); it * 2 }) { all.add(it) } }
+        assertEquals(run(1), run(5))
+        assertEquals(waits.indices.map { it * 3 }, spread(waits.indices.toList()) { it * 3 })
+        // stopped: what has been started comes back, nothing new begins
+        var isStopped = false
+        val some = ArrayList<Int>()
+        inLanes(3, waits.indices.toList(), { isStopped }, { it }) {
+            some.add(it)
+            if (it == 5) isStopped = true
+        }
+        assertEquals(some.indices.toList(), some)
+        assertTrue(some.size in 6..12)
+        val error = try {
+            inLanes(3, listOf(1, 2, 3, 4), work = { if (it == 3) throw OutOfMemoryError("full") else it }) { }
+            null
+        } catch (e: OutOfMemoryError) {
+            e.message
+        }
+        assertEquals("the same error as without lanes", "full", error)
+
+        // tags learned at the same time are learned the same
+        fun lessons(seed: Int) = kotlin.random.Random(seed).let { r -> List(120) { i -> Example(FloatArray(768) { r.nextFloat() - 0.5f + if (i < 30 && it < 40) 0.8f else 0f }.also(::normalize), 0f, i < 30) } }
+        val alone = (1..6).map { learnTag(lessons(it), false).threshold }
+        assertEquals(alone, spread((1..6).toList()) { learnTag(lessons(it), false).threshold })
+        val a = FloatArray(771) { random.nextFloat() }
+        val b = FloatArray(771) { random.nextFloat() }
+        assertEquals(a.indices.sumOf { a[it].toDouble() * b[it] }, dot(a, b).toDouble(), 1e-3)
+    }
+
+    @Test
     fun learningIsQuickAndFindsTheFeature() {
         val random = kotlin.random.Random(5)
         fun photo(isYes: Boolean) = unpackFeatures(packFeatures(FloatArray(768) { random.nextFloat() - 0.5f + if (isYes && it < 40) 0.8f else 0f }))

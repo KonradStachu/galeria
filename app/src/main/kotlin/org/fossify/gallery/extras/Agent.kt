@@ -219,13 +219,15 @@ object Agent {
         val left = subjects.filterKeys { it !in known || it in again }
         if (left.isEmpty()) return
         open().use { eyes ->
+            eyes.getReady(left.size)
             val fresh = ArrayList<Look>()
             val started = System.nanoTime()
             var done = 0
-            for ((key, paths) in left) {
-                if (isStopped) break
+            inLanes(eyes.lanes, left.entries, { isStopped }, { (key, paths) ->
                 val sights = paths.mapNotNull { if (key in again) eyes.lookClosely(it) else eyes.look(it) }
-                fresh.add(if (sights.isEmpty()) Look(key, ByteArray(0), "") else remember(key, sights))
+                if (sights.isEmpty()) Look(key, ByteArray(0), "") else remember(key, sights)
+            }) { look ->
+                fresh.add(look)
                 done++
                 val each = (System.nanoTime() - started) / done / 1e9
                 state = State(Phase.LOOKING, done, left.size, if (done < 5) -1 else (each * (left.size - done)).toLong())
@@ -246,12 +248,12 @@ object Agent {
         val left = subjects.filter { (key, paths) -> key !in known && paths.any { fileTagOf(it) == null } }
         if (left.isEmpty()) return
         open().use { eyes ->
+            eyes.getReady(left.size)
             val fresh = ArrayList<MadeByAi>()
             val started = System.nanoTime()
             var done = 0
-            for ((key, paths) in left) {
-                if (isStopped) break
-                fresh.add(MadeByAi(key, paths.mapNotNull(eyes::madeByAi).ifEmpty { listOf(0f) }.average().toFloat()))
+            inLanes(eyes.lanes, left.entries, { isStopped }, { (key, paths) -> MadeByAi(key, paths.mapNotNull(eyes::madeByAi).ifEmpty { listOf(0f) }.average().toFloat()) }) { answer ->
+                fresh.add(answer)
                 done++
                 val each = (System.nanoTime() - started) / done / 1e9
                 state = State(Phase.LOOKING, done, left.size, if (done < 5) -1 else (each * (left.size - done)).toLong())
@@ -336,7 +338,8 @@ object Agent {
         val characters = Characters.of(context)
         val learned = ArrayList<String>()
         val waiting = ArrayList<TagCount>()
-        val rules = main.mapNotNull { tag ->
+        // each tag is learned on its own, so many can be at the same time
+        val rules = spread(main) { tag ->
             val meaning = concepts.meaningOf(tag)
             val veto = concepts.vetoOf(tag)
             val strangers = concepts.strangersIn(tag)
@@ -346,7 +349,6 @@ object Agent {
             val yes = photos.count { tag in own[it.key].orEmpty() }
             when {
                 yes >= TagRule.MIN_EXAMPLES -> {
-                    learned.add(tag)
                     val lessons = lessons(photos, tag, meaning, own, refused[tag].orEmpty(), mean, gone, waitingFor[tag].orEmpty())
                     val study = studyTag(lessons, meaning != null, isStrict = meaning == null || isUnique)
                     val unseen = lessons.indices.associate { lessons[it].key to study.unseen[it] }
@@ -356,9 +358,11 @@ object Agent {
                 meaning != null && !isUnique -> (if (isCharacter) TagRule.KNOWN_CHARACTER else 0f).let { from ->
                     Rule(tag, meaning, TagRule.known(), Int.MAX_VALUE, emptyMap(), TagRule.KNOWN_DOUBT, from, from, veto, strangers, isCharacter)
                 }
-                else -> null.also { if (yes > 0) waiting.add(TagCount(tag, yes)) }
-            }
-        }
+                else -> null
+            } to yes
+        }.also { all ->
+            all.forEachIndexed { i, (rule, yes) -> if (yes >= TagRule.MIN_EXAMPLES) learned.add(main[i]) else if (rule == null && yes > 0) waiting.add(TagCount(main[i], yes)) }
+        }.mapNotNull { it.first }
 
         return Knowledge(vocabulary, photos, mean, rows, own, refused, main, rules, learned, waiting, concepts, characters)
     }
@@ -416,8 +420,9 @@ object Agent {
         val found = ArrayList<TagRow>()
         val scored = rules.map { ArrayList<Pair<Float, String>>() }
         val learnable = rules.mapTo(HashSet()) { it.tag }
-        chosen.forEach { photo ->
+        spread(chosen) { photo ->
             val x = unpackFeatures(photo.packed, mean)
+            val sureOnes = ArrayList<Pair<Float, Int>>()
             val weak = ArrayList<Pair<Float, Int>>()
             rules.forEachIndexed { i, rule ->
                 val score = rule.rule.score(x, priorOf(photo, rule.meaning))
@@ -425,11 +430,11 @@ object Agent {
                 if ((isEnough || isBold && score > rule.boldFrom) && rule.allows(photo) && isFree(photo.key, rule.tag, own, refused) &&
                     known.concepts.hasParts(rule.tag, photo.guesses) { it in learnable || it in own[photo.key].orEmpty() }
                 ) {
-                    if (isEnough) scored[i].add(score to photo.key) else weak.add(score to i)
+                    (if (isEnough) sureOnes else weak).add(score to i)
                 }
             }
-            weak.sortedByDescending { (score, i) -> rules[i].sureness(score) }.take(MOST_WEAK).forEach { (score, i) -> scored[i].add(score to photo.key) }
-        }
+            photo.key to sureOnes + weak.sortedByDescending { (score, i) -> rules[i].sureness(score) }.take(MOST_WEAK)
+        }.forEach { (key, all) -> all.forEach { (score, i) -> scored[i].add(score to key) } }
         val sure = ArrayList<GuessScore>()
         rules.forEachIndexed { i, rule ->
             scored[i].sortedByDescending { it.first }.take(rule.most).forEach { (score, key) ->
@@ -535,15 +540,14 @@ object Agent {
         // guesses of the tags looked for are made anew
         val others = known.rows.filter { it.source != TAG_FROM_AGENT || it.tag !in looked }
         val given = others.groupBy({ it.ckey }, { it.tag }).mapValues { it.value.toSet() }
-        val found = known.rules.flatMap { rule ->
+        val found = spread(known.rules) { rule ->
             known.photos.filter { rule.allows(it) && isFree(it.key, rule.tag, known.own, known.refused) }
                 .filter { photo -> known.concepts.hasParts(rule.tag, photo.guesses) { it in looked || it in given[photo.key].orEmpty() } }
                 .map { rule.rule.score(unpackFeatures(it.packed, known.mean), priorOf(it, rule.meaning)) to it.key }
                 .filter { it.first > rule.boldFrom }
                 .sortedByDescending { it.first }.take(rule.most)
-                .onEach { (score, key) -> sure.add(GuessScore(key, rule.tag, rule.sureness(score))) }
-                .map { TagRow(it.second, rule.tag, TAG_FROM_AGENT) }
-        }.toMutableList()
+                .map { (score, key) -> GuessScore(key, rule.tag, rule.sureness(score)) }
+        }.flatten().onEach(sure::add).mapTo(ArrayList()) { TagRow(it.ckey, it.tag, TAG_FROM_AGENT) }
         dropForbidden(found, known.rules, found + known.rows)
         dropWithoutParts(found, known, others)
         val before = known.rows.filter { it.source == TAG_FROM_AGENT }.mapTo(HashSet()) { it.ckey to it.tag }

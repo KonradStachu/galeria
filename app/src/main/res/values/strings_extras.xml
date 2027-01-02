@@ -219,6 +219,7 @@
     <string name="refused_forget_done">Removed from refused: %d. The AI may propose the tag there again.</string>
     <string name="second_chance">Second chance</string>
     <string name="ai_tag_refused">refused: %d</string>
+    <string name="ai_pace">Pace on this phone: %1$.2f s a photo, %2$d at a time</string>
     <string name="ai_tag_sure">certainty of those waiting: %d%%</string>
     <string name="ai_tags_none">A tag appears here after 5 of your decisions about it.</string>
     <string name="ai_version">Galeryon %s, based on Fossify Gallery (GPL-3.0)</string>

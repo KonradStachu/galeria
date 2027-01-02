@@ -401,6 +401,11 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getBoolean(TEMP_SKIP_RECYCLE_BIN, false)
         set(tempSkipRecycleBin) = prefs.edit().putBoolean(TEMP_SKIP_RECYCLE_BIN, tempSkipRecycleBin).apply()
 
+    /** See Pace. */
+    var agentPace: String
+        get() = prefs.getString("agent_pace", "")!!
+        set(agentPace) = prefs.edit().putString("agent_pace", agentPace).apply()
+
     var wasBestPinned: Boolean
         get() = prefs.getBoolean("was_best_pinned", false)
         set(wasBestPinned) = prefs.edit().putBoolean("was_best_pinned", wasBestPinned).apply()
