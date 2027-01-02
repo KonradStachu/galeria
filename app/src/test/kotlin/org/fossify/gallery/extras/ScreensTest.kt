@@ -4320,8 +4320,13 @@ class ScreensTest {
         settle(1000)
         after.findViewById<com.google.android.material.tabs.TabLayout>(R.id.tag_tabs).getTabAt(1)!!.select()
         settle(500)
-        val parts = texts(after.window.decorView)
-        assertTrue("$parts", "Propozycje (1)" in parts && "Akceptacja (1)" !in parts)
+        val chips = com.google.android.material.chip.Chip::class.java
+        find(after.findViewById(R.id.tag_parts), chips) { it.text.startsWith("Propozycje") }!!.performClick()
+        settle(300)
+        find(after.findViewById(R.id.tag_sorts), chips) { it.text.startsWith("Zwykłe") }!!.performClick()
+        settle(300)
+        val proposals = texts(after.findViewById(R.id.extras_list))
+        assertTrue("$proposals of ${texts(after.findViewById(R.id.tag_sorts))}", "armor" in proposals)
 
         // files among downloads can be moved to the backups
         val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).apply { mkdirs() }
