@@ -26,7 +26,10 @@ object Agent {
         COMICS,
 
         /** Not work, only a question about photos that have come since. */
-        NEW;
+        NEW,
+
+        /** Not work either: names of comics to decide about. */
+        NAMES;
 
         val isAboutFolders get() = this == SORT || this == CHECK_FOLDER
     }
@@ -118,6 +121,7 @@ object Agent {
         isStopped = false
         state = State(Phase.LOOKING)
         val result = run(context, only, job, open, openReader)
+        if (job == Job.COMICS) AgentNotes.remindOfNames(context)
         // the message first, so that it is there when the screens hear about the end
         AgentNotes.add(context, job, result, tagged)
         state = result

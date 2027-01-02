@@ -132,11 +132,13 @@ std::string Reader::read(const std::vector<Page> & pages, const std::string & qu
 
     llama_pos place = 0;
     const size_t count = mtmd_input_chunks_size(chunks.get());
+    // the words between pages take no time
+    size_t seen = 0;
     for (size_t i = 0; i < count; i++) {
         if (stopped || mtmd_helper_eval_chunk_single(eyes, context, mtmd_input_chunks_get(chunks.get(), i), place, 0, BATCH, i + 1 == count, &place)) return "";
         // what was seen of a page given up is worth nothing
         if (stopped) return "";
-        progress((float) (i + 1) / count);
+        if (mtmd_input_chunk_get_type(mtmd_input_chunks_get(chunks.get(), i)) == MTMD_INPUT_CHUNK_TYPE_IMAGE) progress((float) ++seen / pages.size());
     }
 
     std::unique_ptr<llama_sampler, decltype(&llama_sampler_free)> choice(llama_sampler_chain_init(llama_sampler_chain_default_params()), llama_sampler_free);

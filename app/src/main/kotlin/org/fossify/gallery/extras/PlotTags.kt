@@ -62,6 +62,9 @@ object PlotTags {
     }
 
     private const val PULL = 3f
+
+    // after the pages it still writes and answers
+    private const val PAGES_TO_ALL = 1.6f
     private const val STEEP = 2f
 
     /**
@@ -100,10 +103,12 @@ object PlotTags {
                     if (isStopped()) return@forEachIndexed
                     val started = System.nanoTime()
                     val usual = if (done > 0) spent / done else context.config.plotSeconds.toLong()
+                    var pagesSeen = started
                     fun tell(part: Float) {
+                        if (part >= 1f) pagesSeen = System.nanoTime()
                         val now = (System.nanoTime() - started) / 1_000_000_000
                         // the first one says how long the others will take
-                        val one = if (usual > 0) usual else if (part > 0.1f) (now / part).toLong() else 0L
+                        val one = if (usual > 0) usual else if (part > 0.1f) (now / part * PAGES_TO_ALL).toLong() else 0L
                         progress(at, left.size, if (one == 0L) -1 else (one * (unread - done) - now).coerceAtLeast(0))
                     }
                     val isNew = key !in plots
@@ -122,6 +127,7 @@ object PlotTags {
                         context.config.refusedComics -= key
                         plots[key] = Plot(key, text).also(dao::putPlot)
                     }
+                    val written = System.nanoTime()
                     val fresh = words.filter { it !in asked[key].orEmpty() }
                     if (fresh.isNotEmpty()) {
                         val odds = reader.judge(textOf(plots.getValue(key).text), fresh.map(::questionAbout)) ?: return@forEachIndexed
@@ -134,6 +140,8 @@ object PlotTags {
                     if (isNew) {
                         spent += (System.nanoTime() - started) / 1_000_000_000
                         done++
+                        // shown with the information about the AI, to see what takes long
+                        context.config.plotTimes = listOf(pagesSeen - started, written - pagesSeen, System.nanoTime() - written).joinToString(" ") { "${it / 1_000_000_000}" }
                         context.config.plotSeconds = (spent / done).toInt().coerceAtLeast(1)
                     }
                 }

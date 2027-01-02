@@ -4464,6 +4464,13 @@ class ScreensTest {
         agent.findViewById<View>(R.id.agent_comic_names).let { card ->
             assertTrue(card.isShown && "2 propozycje nazw od AI" in texts(card as ViewGroup))
         }
+        val menu = agent.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.extras_toolbar).menu
+        assertEquals("Model do komiksów" to "Nazwy komiksów od AI", menu.findItem(R.id.comics_kinds).title to menu.findItem(R.id.agent_comic_names).title)
+        val bell = open(AgentBellActivity::class.java)
+        settle(1000)
+        shoot(bell, "bell_names")
+        assertTrue("${texts(bell.window.decorView)}", texts(bell.window.decorView).any { it.startsWith("2 nazwy komiksów") })
+        assertEquals(ComicNamesActivity::class.java.name, background { AgentNotes.all(app) }.first { it.job == Agent.Job.NAMES }.screen(app)!!.component!!.className)
         val screen = open(ComicNamesActivity::class.java)
         settle(1000)
         shoot(screen, "comic_names")

@@ -117,6 +117,7 @@ class PlotModelActivity : ExtrasListActivity() {
         fillSegments(kinds, PlotModel.Kind.entries.map { one ->
             Segment(getString(if (one == PlotModel.Kind.SMALL) R.string.comics_small else R.string.comics_large), one == kind, TagKind.COMIC.color(this)) {
                 kind = one
+                if (isReady) PlotModel.choose(this, one)
                 show()
             }
         })

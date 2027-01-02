@@ -430,7 +430,7 @@
     <string name="comics_large">Thorough</string>
     <string name="comics_small_about">The smaller model. It reads about 3 times as fast, and the tags it was the surest of were as often right in a trial. It mixes up who is who more often, so its plots can be worse.</string>
     <string name="comics_large_about">The larger model. It describes the plot better, but reads much longer. Good for a few chosen comics.</string>
-    <string name="comic_names">Names of comics</string>
+    <string name="comic_names">Names of comics by AI</string>
     <string name="comic_names_help">Tap a proposal to change it or to read the plot. A new name renames the folder, and the tags stay.</string>
     <string name="comic_names_none">No names are proposed. They are made when AI reads comics in “Tag comics”.</string>
     <string name="comic_names_all">Name all (%d)</string>
@@ -592,4 +592,9 @@
     <string name="count_comics">%d com.</string>
     <string name="tag_add_as">Add the new tag “%s” as</string>
     <string name="tag_on_no_comic">on none yet</string>
+    <string name="ai_plot_times">The last comic: looking at pages %1$s, plot %2$s, questions %3$s</string>
+    <plurals name="bell_names">
+        <item quantity="one">%d name of a comic</item>
+        <item quantity="other">%d names of comics</item>
+    </plurals>
 </resources>

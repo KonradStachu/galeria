@@ -96,6 +96,12 @@ class AgentActivity : ExtrasListActivity() {
             startActivity(android.content.Intent(this, AgentInfoActivity::class.java))
             true
         }
+        listOf(R.id.comics_kinds to PlotModelActivity::class.java, R.id.agent_comic_names to ComicNamesActivity::class.java).forEachIndexed { i, (itsId, screen) ->
+            binding.extrasToolbar.menu.add(0, itsId, 101 + i, if (i == 0) R.string.comics_which_model else R.string.comic_names).setOnMenuItemClickListener {
+                startActivity(android.content.Intent(this, screen))
+                true
+            }
+        }
         binding.extrasList.beGone()
         val margin = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.activity_margin)
         status = MyTextView(this).apply {

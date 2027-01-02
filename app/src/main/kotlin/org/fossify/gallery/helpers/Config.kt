@@ -435,6 +435,11 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getBoolean("was_page_order_fixed", false)
         set(wasPageOrderFixed) = prefs.edit().putBoolean("was_page_order_fixed", wasPageOrderFixed).apply()
 
+    /** Seconds the last comic took: looking at pages, writing the plot, questions. */
+    var plotTimes: String
+        get() = prefs.getString("plot_times", "")!!
+        set(plotTimes) = prefs.edit().putString("plot_times", plotTimes).apply()
+
     /** Which model reads comics, empty until chosen. */
     var plotKind: String
         get() = prefs.getString("plot_kind", "")!!

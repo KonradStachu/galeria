@@ -289,6 +289,7 @@ class AgentPickActivity : ExtrasListActivity() {
             Agent.Job.EXPAND -> R.string.agent_expand
             Agent.Job.COMICS -> R.string.agent_comics
             Agent.Job.NEW -> R.string.new_photos
+            Agent.Job.NAMES -> R.string.comic_names
         }
 
         fun start(context: Context, job: Agent.Job) = context.startActivity(Intent(context, AgentPickActivity::class.java).putExtra(JOB, job.name))

@@ -430,7 +430,7 @@
     <string name="comics_large">Dokładny</string>
     <string name="comics_small_about">Mniejszy model. Czyta około 3 razy szybciej, a tagi, których jest najbardziej pewny, były w próbie równie trafne. Częściej myli, kto jest kim, więc opis fabuły bywa gorszy.</string>
     <string name="comics_large_about">Większy model. Lepiej opisuje fabułę, ale czyta dużo dłużej. Dobry dla kilku wybranych komiksów.</string>
-    <string name="comic_names">Nazwy komiksów</string>
+    <string name="comic_names">Nazwy komiksów od AI</string>
     <string name="comic_names_help">Dotknij propozycji, aby ją zmienić albo przeczytać fabułę. Nowa nazwa zmienia nazwę folderu, a tagi zostają.</string>
     <string name="comic_names_none">Nie ma propozycji nazw. Powstają, gdy AI czyta komiksy w „Otaguj komiksy”.</string>
     <string name="comic_names_all">Nazwij wszystkie (%d)</string>
@@ -606,4 +606,11 @@
     <string name="count_comics">%d kom.</string>
     <string name="tag_add_as">Dodaj nowy tag „%s” jako</string>
     <string name="tag_on_no_comic">jeszcze na żadnym</string>
+    <string name="ai_plot_times">Ostatni komiks: oglądanie stron %1$s, opis %2$s, pytania %3$s</string>
+    <plurals name="bell_names">
+        <item quantity="one">%d nazwa komiksu</item>
+        <item quantity="few">%d nazwy komiksów</item>
+        <item quantity="many">%d nazw komiksów</item>
+        <item quantity="other">%d nazwy komiksu</item>
+    </plurals>
 </resources>

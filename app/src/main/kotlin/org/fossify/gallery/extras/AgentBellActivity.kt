@@ -103,6 +103,7 @@ class AgentBellActivity : ExtrasListActivity() {
                 Agent.Job.EXPAND -> R.string.agent_expand
                 Agent.Job.COMICS -> R.string.agent_comics
                 Agent.Job.NEW -> R.string.new_photos
+                Agent.Job.NAMES -> R.string.comic_names
             }
         )
         return oneTag[note.id]?.let { "$name: $it" } ?: name
@@ -118,6 +119,7 @@ class AgentBellActivity : ExtrasListActivity() {
         Agent.Job.EXPAND -> R.drawable.ic_tag_search_vector
         Agent.Job.COMICS -> R.drawable.ic_comic_vector
         Agent.Job.NEW -> R.drawable.ic_agent_plain_vector
+        Agent.Job.NAMES -> R.drawable.ic_comic_vector
     }
 
     private fun headlineOf(note: AgentNote, waits: Waits): CharSequence {
@@ -131,6 +133,7 @@ class AgentBellActivity : ExtrasListActivity() {
             Agent.Job.CHECK_TAGS -> number(R.plurals.bell_photos, waits.count) to getString(R.string.bell_wrong_tags)
             Agent.Job.EXPAND -> number(R.plurals.bell_photos, waits.photos) to getString(R.string.bell_to_check)
             Agent.Job.NEW -> number(R.plurals.bell_photos, waits.count) to getString(R.string.new_photos_unseen)
+            Agent.Job.NAMES -> number(R.plurals.bell_names, waits.count) to getString(R.string.bell_to_check)
         }
         return buildSpannedString {
             bold { scale(1.4f) { append(what) } }

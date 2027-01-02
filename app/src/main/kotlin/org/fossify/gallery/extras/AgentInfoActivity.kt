@@ -122,10 +122,8 @@ class AgentInfoActivity : ExtrasListActivity() {
             getString(R.string.ai_waiting, number.format(now.waiting)),
             now.held.takeIf { it > 0 }?.let { getString(R.string.ai_held, Agent.leastPhotos, number.format(it)) },
             now.sure?.let { getString(R.string.ai_sure, (it * 100).roundToInt()) },
-            config.tagTimes.split(' ').mapNotNull { it.toIntOrNull() }.takeIf { it.size == 3 }?.let { (learning, choosing, saving) ->
-                fun time(seconds: Int) = "%d:%02d".format(seconds / 60, seconds % 60)
-                getString(R.string.ai_times, time(learning), time(choosing), time(saving))
-            },
+            timesOf(config.tagTimes, R.string.ai_times),
+            timesOf(config.plotTimes, R.string.ai_plot_times),
             Pace.saved(this)?.let { getString(R.string.ai_pace, it.ms / 1000f, it.lanes) }
         ).joinToString("\n")
         binding.extrasHeader.beVisible()
@@ -204,4 +202,7 @@ class AgentInfoActivity : ExtrasListActivity() {
         /** In percent. */
         const val BAD = 30
     }
+
+    private fun timesOf(saved: String, text: Int) = saved.split(' ').mapNotNull { it.toIntOrNull() }.takeIf { it.size == 3 }?.map { "%d:%02d".format(it / 60, it % 60) }
+        ?.let { (one, two, three) -> getString(text, one, two, three) }
 }

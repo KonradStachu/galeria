@@ -14,6 +14,7 @@ class AgentNote(val id: Long, val job: Agent.Job, val isFailed: Boolean, val tex
 
     private fun target(context: Context): Intent? = when {
         isFailed || job == Agent.Job.NEW -> null
+        job == Agent.Job.NAMES -> Intent(context, ComicNamesActivity::class.java)
         job.isAboutFolders -> Intent(context, FolderMatchActivity::class.java)
         job == Agent.Job.CHECK_TAGS -> Intent(context, TagCheckActivity::class.java)
         job == Agent.Job.STORIES -> Intent(context, StoryProposalsActivity::class.java)
@@ -85,6 +86,16 @@ object AgentNotes {
         val id = maxOf(System.currentTimeMillis(), (all(context).maxOfOrNull { it.id } ?: 0) + 1)
         photosFile(context, id).writeText(photos.joinToString("\n"))
         save(context, listOf(AgentNote(id, Agent.Job.NEW, false, context.getString(R.string.new_photos), false)) + all(context).filter { it.job != Agent.Job.NEW }.take(29))
+    }
+
+    /** Names of comics that wait, in one message. It is new again only when there are more of them. */
+    fun remindOfNames(context: Context) {
+        val count = ComicNames.proposals(context).size
+        val before = all(context).firstOrNull { it.job == Agent.Job.NAMES }
+        if (count == 0 || before != null && lines(context, before.id).size >= count) return
+        val id = maxOf(System.currentTimeMillis(), (all(context).maxOfOrNull { it.id } ?: 0) + 1)
+        photosFile(context, id).writeText(ComicNames.proposals(context).joinToString("\n") { it.key })
+        save(context, listOf(AgentNote(id, Agent.Job.NAMES, false, context.getString(R.string.comic_names_help), false)) + all(context).filter { it.job != Agent.Job.NAMES }.take(29))
     }
 
     fun replaceLines(context: Context, id: Long, lines: List<String>) = photosFile(context, id).writeText(lines.joinToString("\n"))

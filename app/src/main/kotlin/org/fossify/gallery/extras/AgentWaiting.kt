@@ -31,6 +31,7 @@ class AgentWaiting(val count: Int, val photos: List<String>) {
                     note.job == Agent.Job.NEW -> dao.lookedAt().toHashSet().let { seen ->
                         AgentNotes.photos(context, note.id).filter { path -> keys[path]?.let { it !in seen } == true }.let { AgentWaiting(it.size, it) }
                     }
+                    note.job == Agent.Job.NAMES -> ComicNames.proposals(context).map { it.cover }.let { AgentWaiting(it.size, it) }
                     note.job == Agent.Job.EXPAND -> AgentNotes.lines(context, note.id).toSet().let { tags -> tagsOn(if (tags.isEmpty()) emptyList() else everywhere) { it.tag in tags } }
                     else -> tagsOn(AgentNotes.lines(context, note.id)) { true }
                 }
