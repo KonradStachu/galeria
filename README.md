@@ -81,7 +81,7 @@ Historia to kilka zdjęć, które zawsze idą razem i po kolei.
 
 ## Dla Ciebie
 
-Przewijany zestaw zdjęć, GIF-ów i filmów z całej galerii. Film na środku ekranu gra sam, bez dźwięku. Głośnik w rogu włącza dźwięk wszystkim filmom, aż do ponownego otwarcia galerii, a stuknięcie filmu go powiększa.
+Przewijany zestaw zdjęć, GIF-ów i filmów z całej galerii. Filmy na ekranie grają same, bez dźwięku. Głośnik w rogu włącza dźwięk, a słychać wtedy film na środku ekranu, aż do ponownego otwarcia galerii, a stuknięcie filmu go powiększa.
 
 Pod zdjęciem widać od razu jego najrzadsze tagi. Stuknięcie tagu pozwala usunąć go z tego zdjęcia, a **+** dodaje nowe.
 

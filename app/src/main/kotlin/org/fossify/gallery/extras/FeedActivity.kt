@@ -31,6 +31,7 @@ import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.gallery.R
 import org.fossify.gallery.databinding.ItemFeedBinding
 import org.fossify.gallery.extensions.config
+import kotlin.math.abs
 
 /** An endless list of picks from the gallery. Only the photos around the visible ones are kept in memory. */
 class FeedActivity : ExtrasListActivity() {
@@ -59,8 +60,8 @@ class FeedActivity : ExtrasListActivity() {
 
     // on how many photos and stories each tag is
     private var tagCounts = emptyMap<String, Int>()
-    private var film: PeekFilm? = null
-    private var filmPath: String? = null
+    private val films = HashMap<String, PeekFilm>()
+    private val brokenFilms = HashSet<String>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -87,11 +88,12 @@ class FeedActivity : ExtrasListActivity() {
             override fun onScrolled(list: RecyclerView, dx: Int, dy: Int) {
                 watch()
                 if (layout.findLastVisibleItemPosition() > posts.size - 5) more()
+                // a player takes a moment to start, which would be felt when photos only fly by
+                if (dy != 0 && abs(dy) < list.height / 15) playFilms()
             }
 
             override fun onScrollStateChanged(list: RecyclerView, state: Int) {
-                // a player takes a moment to start, which would be felt while scrolling
-                if (state == RecyclerView.SCROLL_STATE_IDLE) playFilm()
+                if (state == RecyclerView.SCROLL_STATE_IDLE) playFilms()
             }
         })
         restart()
@@ -115,7 +117,8 @@ class FeedActivity : ExtrasListActivity() {
 
     private fun restart() {
         isLoading = true
-        stopFilm()
+        stopFilms()
+        brokenFilms.clear()
         posts.clear()
         postsAdapter.notifyDataSetChanged()
         load({
@@ -155,7 +158,7 @@ class FeedActivity : ExtrasListActivity() {
             binding.extrasPlaceholder.beVisibleIf(posts.isEmpty())
             binding.extrasList.post {
                 watch()
-                if (binding.extrasList.scrollState == RecyclerView.SCROLL_STATE_IDLE) playFilm()
+                if (binding.extrasList.scrollState == RecyclerView.SCROLL_STATE_IDLE) playFilms()
             }
         }
     }
@@ -192,26 +195,42 @@ class FeedActivity : ExtrasListActivity() {
 
     // ---- films ----
 
-    /** Only the one in the middle of the screen plays. */
-    private fun playFilm() {
-        val path = watchedPath?.takeIf { it.isVideoFast() }
-        if (path != null && path == filmPath && film != null) return
-        stopFilm()
-        val at = posts.indexOfFirst { path != null && it.item.unit.paths.getOrNull(it.page) == path }
-        val holder = binding.extrasList.findViewHolderForAdapterPosition(at.takeIf { it >= 0 } ?: return) as? Holder ?: return
-        val page = (holder.views.feedPages.findViewHolderForAdapterPosition(posts[at].page) as? PhotoHolder)?.page ?: return
-        if (page.width == 0 || page.height == 0) return
-        filmPath = path
-        film = PeekFilm(this, page, page.getChildAt(0), path!!, page.width, page.height, hasSound, failed = ::stopFilm)
-        // the picture of the film goes over it, the button over both
-        page.findViewById<View>(R.id.feed_sound)?.bringToFront()
+    /**
+     * Every film on the screen plays, like a GIF does. The next one is made ready before it comes into view, so it moves from the
+     * first moment. Only the film being watched has a sound, or they would be heard all at once.
+     */
+    private fun playFilms() {
+        val list = binding.extrasList
+        val near = (0 until list.childCount).mapNotNull { i ->
+            val view = list.getChildAt(i)
+            val holder = list.getChildViewHolder(view) as? Holder ?: return@mapNotNull null
+            val post = posts.getOrNull(holder.bindingAdapterPosition) ?: return@mapNotNull null
+            val path = post.item.unit.paths[post.page].takeIf { it.isVideoFast() && it !in brokenFilms } ?: return@mapNotNull null
+            val page = (holder.views.feedPages.findViewHolderForAdapterPosition(post.page) as? PhotoHolder)?.page ?: return@mapNotNull null
+            if (page.width == 0 || page.height == 0) return@mapNotNull null
+            val top = view.top + holder.views.feedPages.top
+            Triple(path, page, maxOf(top - list.height, -(top + page.height)))
+        }.sortedBy { it.third }.distinctBy { it.first }.take(MOST_FILMS)
+        // a phone can only decode a few at a time, so those no longer needed go first
+        (films.keys - near.mapTo(HashSet()) { it.first }).forEach(::stopFilm)
+        near.forEach { (path, page, distance) ->
+            val film = films[path] ?: PeekFilm(this, page, page.getChildAt(0), path, page.width, page.height, hasSound && path == watchedPath, failed = {
+                brokenFilms.add(path)
+                stopFilm(path)
+            }).also {
+                films[path] = it
+                // the picture of the film goes over it, the button over both
+                page.findViewById<View>(R.id.feed_sound)?.bringToFront()
+            }
+            film.play(distance < 0)
+        }
     }
 
-    private fun stopFilm() {
-        film?.release()
-        film = null
-        filmPath = null
+    private fun stopFilm(path: String?) {
+        films.remove(path)?.release()
     }
+
+    private fun stopFilms() = films.keys.toList().forEach(::stopFilm)
 
     private fun showSound(button: ImageView) {
         button.setImageResource(if (hasSound) R.drawable.ic_vector_speaker_on else R.drawable.ic_vector_speaker_off)
@@ -221,7 +240,7 @@ class FeedActivity : ExtrasListActivity() {
     /** One switch for all films, until the gallery is opened again. */
     private fun switchSound() {
         hasSound = !hasSound
-        film?.hasSound = hasSound
+        films.forEach { (path, film) -> film.hasSound = hasSound && path == watchedPath }
         fun each(view: View) {
             if (view.id == R.id.feed_sound) showSound(view as ImageView)
             if (view is ViewGroup) (0 until view.childCount).forEach { each(view.getChildAt(it)) }
@@ -240,9 +259,9 @@ class FeedActivity : ExtrasListActivity() {
         val path = post?.item?.unit?.paths?.getOrNull(post.page)
         if (path != watchedPath) {
             logWatched()
-            if (path != filmPath) stopFilm()
             watchedPath = path
             watchedSince = SystemClock.elapsedRealtime()
+            films.forEach { (film, player) -> player.hasSound = hasSound && film == path }
         }
     }
 
@@ -261,7 +280,7 @@ class FeedActivity : ExtrasListActivity() {
 
     override fun onPause() {
         super.onPause()
-        stopFilm()
+        stopFilms()
         logWatched()
     }
 
@@ -269,7 +288,7 @@ class FeedActivity : ExtrasListActivity() {
         super.onResume()
         binding.extrasList.post {
             watch()
-            playFilm()
+            playFilms()
         }
         // photos put together in the meantime would still be shown one by one
         if (!isLoading && posts.isNotEmpty()) load({ storiesNow() }) { if (it != storiesThen && !isLoading) restart() }
@@ -383,6 +402,7 @@ class FeedActivity : ExtrasListActivity() {
                         showPosition(post)
                         showTags(post)
                         watch()
+                        playFilms()
                     }
                 }
             })
@@ -506,6 +526,7 @@ class FeedActivity : ExtrasListActivity() {
     companion object {
         private const val FEW_TAGS = 3
         private const val AHEAD = 4
+        private const val MOST_FILMS = 3
 
         /** Of films here. Off again whenever the gallery is opened. */
         var hasSound = false
@@ -563,7 +584,7 @@ class FeedActivity : ExtrasListActivity() {
         }
 
         override fun onViewRecycled(holder: PhotoHolder) {
-            if (holder.image.tag == filmPath) stopFilm()
+            stopFilm(holder.image.tag as? String)
             holder.image.tag = null
             holder.image.dropMovingPicture()
             holder.image.showPhoto(null)

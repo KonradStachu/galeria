@@ -3160,14 +3160,14 @@ class ScreensTest {
 
     @Test
     @Config(shadows = [NoGifLibrary::class], instrumentedPackages = ["pl.droidsonroids.gif"])
-    fun photoHasItsFourButtonsAndAShortMenu() {
+    fun photoHasItsButtonsAndAShortMenu() {
         val photo = path("Ninja/cien.png")
         val viewer = org.fossify.gallery.activities.ViewPagerActivity::class.java
         val screen = open(viewer, Intent(app, viewer).putExtra(org.fossify.gallery.helpers.PATH, photo).putExtra(org.fossify.gallery.helpers.SKIP_AUTHENTICATION, true))
         settle(2500)
         val bar = screen.findViewById<ViewGroup>(R.id.bottom_actions)
         val shown = (0 until bar.childCount).map(bar::getChildAt).filter { it.visibility == View.VISIBLE }.sortedBy { it.left }.map { it.id }
-        assertEquals(listOf(R.id.bottom_favorite, R.id.bottom_tags, R.id.bottom_edit, R.id.bottom_delete), shown)
+        assertEquals(listOf(R.id.bottom_favorite, R.id.bottom_fire, R.id.bottom_tags, R.id.bottom_edit, R.id.bottom_delete), shown)
         shoot(screen, "photo")
         val menu = screen.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.medium_viewer_toolbar).menu
         val names = (0 until menu.size()).map(menu::getItem).filter { it.isVisible }.map { it.title.toString() }
@@ -4203,7 +4203,7 @@ class ScreensTest {
     fun coverIsChosenFromTheFolder() {
         val screen = open(CoverActivity::class.java, Intent(app, CoverActivity::class.java).putExtra(SCOPE_FOLDER, path("Samuraje")))
         settle(1000)
-        assertEquals("a set has nothing but photos", listOf("Wybrane zdjęcie", "Losowo", "Losowo ulubione"), texts(screen.findViewById(R.id.cover_modes)))
+        assertEquals("a set has nothing but photos", listOf("Wybrane zdjęcie", "Losowo", "Losowo ulubione", "Losowo najlepsze"), texts(screen.findViewById(R.id.cover_modes)))
         val list = screen.findViewById<RecyclerView>(R.id.extras_list)
         list.findViewHolderForAdapterPosition(1)!!.itemView.performClick()
         settle(300)
