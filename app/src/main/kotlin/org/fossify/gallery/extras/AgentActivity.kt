@@ -33,7 +33,7 @@ fun describe(context: Context, state: Agent.State): String = when (state.phase) 
         state.secondsLeft < 0 -> context.getString(R.string.agent_looking, state.done, state.total)
         else -> context.getString(R.string.agent_looking_left, state.done, state.total, state.secondsLeft / 3600, state.secondsLeft / 60 % 60)
     }
-    Agent.Phase.TAGGING -> context.getString(R.string.agent_tagging)
+    Agent.Phase.TAGGING -> if (state.isLearning) context.getString(R.string.agent_learning, state.done, state.total) else context.getString(R.string.agent_tagging)
     Agent.Phase.DONE -> state.sorted?.let { found ->
         if (found.isCheck) {
             context.getString(R.string.check_folder_done, found.seen, found.matches.size)
@@ -236,7 +236,7 @@ class AgentActivity : ExtrasListActivity() {
         wasTagging = state.phase == Agent.Phase.TAGGING
         if (state.phase == Agent.Phase.TAGGING) binding.extrasButton.isEnabled = false else if (!state.isBusy) binding.extrasButton.isEnabled = true
         if (state.isBusy) {
-            val isUnknown = state.total == 0 || state.phase == Agent.Phase.TAGGING
+            val isUnknown = state.total == 0 || state.phase == Agent.Phase.TAGGING && !state.isLearning
             if (progress.isIndeterminate != isUnknown) {
                 // the view refuses to switch while it is shown
                 progress.beGone()

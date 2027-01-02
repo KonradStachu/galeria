@@ -92,7 +92,7 @@ class AgentService : Service() {
             setAutoCancel(true)
         } else {
             setOngoing(true)
-            setProgress(state.total, state.done, state.total == 0 || state.phase == Agent.Phase.TAGGING)
+            setProgress(state.total, state.done, state.total == 0 || state.phase == Agent.Phase.TAGGING && !state.isLearning)
             val stop = Intent(this@AgentService, AgentService::class.java).setAction(STOP)
             addAction(0, getString(R.string.agent_stop), PendingIntent.getService(this@AgentService, 1, stop, PendingIntent.FLAG_IMMUTABLE))
         }

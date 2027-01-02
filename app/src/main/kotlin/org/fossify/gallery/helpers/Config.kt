@@ -416,6 +416,11 @@ class Config(context: Context) : BaseConfig(context) {
 
     fun setPlotModel(name: String, value: String) = prefs.edit().putString("plot_model_$name", value).apply()
 
+    /** Seconds the last tagging took: learning, choosing, saving. */
+    var tagTimes: String
+        get() = prefs.getString("tag_times", "")!!
+        set(tagTimes) = prefs.edit().putString("tag_times", tagTimes).apply()
+
     /** See Pace. */
     var agentPace: String
         get() = prefs.getString("agent_pace", "")!!

@@ -31,6 +31,10 @@ add_library(reader SHARED jni.cpp reader.cpp)
 target_compile_options(reader PRIVATE -Wno-deprecated-declarations)
 target_link_libraries(reader PRIVATE mtmd llama ggml log)
 
+add_library(learner SHARED learner.cpp)
+# tiny differences in rounding do not matter here, the speed does
+target_compile_options(learner PRIVATE -O3 -ffast-math)
+
 # nothing links to these, they are opened by name
 set(processors armv8.0_1 armv8.2_1 armv8.2_2 armv8.6_1 armv9.0_1 armv9.2_1 armv9.2_2)
 foreach(processor ${processors})

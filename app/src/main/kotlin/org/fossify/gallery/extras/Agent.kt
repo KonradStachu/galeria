@@ -45,7 +45,9 @@ object Agent {
 
     class State(
         val phase: Phase = Phase.IDLE, val done: Int = 0, val total: Int = 0, val secondsLeft: Long = -1,
-        val report: Report? = null, val sorted: Matching? = null, val checkedTags: TagCheck? = null, val stories: StoryFinding? = null, val comics: ComicReport? = null, val expanded: Expansion? = null, val copies: Int = 0, val error: String? = null
+        val report: Report? = null, val sorted: Matching? = null, val checkedTags: TagCheck? = null, val stories: StoryFinding? = null, val comics: ComicReport? = null, val expanded: Expansion? = null, val copies: Int = 0, val error: String? = null,
+        /** While learning tags, [done] and [total] count them. */
+        val isLearning: Boolean = false
     ) {
         val isBusy get() = phase == Phase.LOOKING || phase == Phase.TAGGING
     }
@@ -119,6 +121,10 @@ object Agent {
     }
 
     private var tagged = emptyList<String>()
+
+    // in nanoseconds, of the last time tags were learned
+    @Volatile
+    private var learningTime = 0L
 
     private fun readerOf(context: Context): PlotReader = PlotModel.ready(context)?.let { (model, eyes) -> ModelReader(model, eyes) } ?: throw ModelReader.CannotRead("model")
 
@@ -370,6 +376,9 @@ object Agent {
         val learned = ArrayList<String>()
         val waiting = ArrayList<TagCount>()
         // each tag is learned on its own, so many can be at the same time
+        val learnedSoFar = java.util.concurrent.atomic.AtomicInteger()
+        val before = state
+        val started = System.nanoTime()
         val rules = spread(main) { tag ->
             val meaning = concepts.meaningOf(tag)
             val veto = concepts.vetoOf(tag)
@@ -390,8 +399,13 @@ object Agent {
                     Rule(tag, meaning, TagRule.known(), Int.MAX_VALUE, emptyMap(), TagRule.KNOWN_DOUBT, from, from, veto, strangers, isCharacter)
                 }
                 else -> null
-            } to yes
+            } to yes.also {
+                // threads may get here in another order, the count only goes up
+                synchronized(learnedSoFar) { state = State(Phase.TAGGING, learnedSoFar.incrementAndGet(), main.size, isLearning = true) }
+            }
         }.also { all ->
+            state = State(Phase.TAGGING, before.done, before.total)
+            learningTime = System.nanoTime() - started
             all.forEachIndexed { i, (rule, yes) -> if (yes >= TagRule.MIN_EXAMPLES) learned.add(main[i]) else if (rule == null && yes > 0) waiting.add(TagCount(main[i], yes)) }
         }.mapNotNull { it.first }
 
@@ -440,6 +454,7 @@ object Agent {
      */
     private fun tag(context: Context, everything: Map<String, Subject>, targets: Set<String>, isBold: Boolean, hasSecondChances: Boolean, open: () -> Eyes, plots: List<GuessScore> = emptyList()): Report {
         Extras.dao(context).closeLostChances()
+        val started = System.nanoTime()
         val comics = comicKeys(context)
         val known = learn(context, everything.keys) ?: return Report(0, 0, emptyList(), emptyList(), emptyList())
         val dao = Extras.dao(context)
@@ -492,6 +507,7 @@ object Agent {
         keepMain(context, known, everything, targets, null, found, sure, open)
         addCompanions(known.concepts, Companions(dao.recipes()), chosen, own, refused, found, sure)
 
+        val chosenAt = System.nanoTime()
         // the plot has the last word about its own tags
         val there = found.mapTo(HashSet()) { it.ckey to it.tag }
         plots.filter { (it.ckey to it.tag) !in there && isFree(it.ckey, it.tag, own, refused) }.forEach {
@@ -505,6 +521,9 @@ object Agent {
         // whatever the agent thinks now, what has been asked waits for its answer
         dao.giveSecondChance(asked)
         if (hasSecondChances) dao.giveSecondChance(secondChances(dao, known, targets, MOST_CHANCES - asked.size))
+        // shown with the information about the AI, to see what takes long
+        fun seconds(from: Long, to: Long) = ((to - from) / 1_000_000_000).toInt()
+        context.config.tagTimes = listOf((learningTime / 1_000_000_000).toInt(), seconds(started, chosenAt) - (learningTime / 1_000_000_000).toInt(), seconds(chosenAt, System.nanoTime())).joinToString(" ")
         val held = dao.heldTags().mapTo(HashSet()) { it.ckey to it.tag }
         found.removeAll { (it.ckey to it.tag) in held }
         val counts = found.groupingBy { it.tag }.eachCount().map { TagCount(it.key, it.value) }.sortedByDescending { it.cnt }

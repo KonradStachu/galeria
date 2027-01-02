@@ -223,6 +223,8 @@
     <string name="refused_fits_done">Tag dodany do zdjęć: %d</string>
     <string name="refused_forget_done">Usunięto z odrzuconych: %d. AI może znów zaproponować tam ten tag.</string>
     <string name="second_chance">Druga szansa</string>
+    <string name="agent_learning">Uczę się tagów: %1$d z %2$d</string>
+    <string name="ai_times">Ostatnie tagowanie: nauka %1$s, dobieranie %2$s, zapis %3$s</string>
     <string name="ai_pace">Tempo na tym telefonie: %1$.2f s na zdjęcie, po %2$d naraz</string>
     <string name="ai_tags_none">Trafność tagu pojawi się tu po 5 Twoich decyzjach o nim.</string>
     <string name="ai_version">Galeryon %s, na podstawie Fossify Gallery (GPL-3.0)</string>

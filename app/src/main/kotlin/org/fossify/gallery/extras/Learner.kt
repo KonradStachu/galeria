@@ -113,17 +113,43 @@ fun studyTag(all: List<Example>, isKnown: Boolean, isStrict: Boolean = !isKnown)
 private fun unseenScores(examples: List<Example>, isKnown: Boolean): FloatArray {
     val folds = 5
     val seen = intArrayOf(0, 0)
-    val fold = examples.map { seen[if (it.isYes) 1 else 0]++ % folds }
-    val scores = FloatArray(examples.size)
-    for (f in 0 until folds) {
-        val rule = fit(examples.filterIndexed { i, _ -> fold[i] != f }, isKnown, 0f)
-        examples.forEachIndexed { i, e -> if (fold[i] == f) scores[i] = rule.score(e.x, e.prior) }
-    }
-    return scores
+    val fold = IntArray(examples.size) { seen[if (examples[it].isYes) 1 else 0]++ % folds }
+    val rules = fitAll(examples, isKnown, 0f, fold, folds)
+    return FloatArray(examples.size) { i -> rules[fold[i]].score(examples[i].x, examples[i].prior) }
 }
 
+/** The quick way, in C++. Not on every processor, and not in tests, where the slow one gives the same. */
+internal object NativeLearner {
+    val isThere = try {
+        System.loadLibrary("learner")
+        true
+    } catch (_: UnsatisfiedLinkError) {
+        false
+    }
+
+    @JvmStatic
+    external fun fit(x: FloatArray, prior: FloatArray, weight: FloatArray, isYes: BooleanArray, fold: IntArray, count: Int, trust: Float, bias: Float, steps: Int, scale: Float): FloatArray?
+}
+
+/** [count] rules, each learned from all examples but those of its own [fold]. */
+private fun fitAll(examples: List<Example>, isKnown: Boolean, threshold: Float, fold: IntArray, count: Int): List<TagRule> {
+    val size = examples.first().x.size
+    val all = if (!NativeLearner.isThere) null else {
+        val x = FloatArray(examples.size * size)
+        examples.forEachIndexed { i, e -> e.x.copyInto(x, i * size) }
+        NativeLearner.fit(
+            x, FloatArray(examples.size) { examples[it].prior }, FloatArray(examples.size) { examples[it].weight }, BooleanArray(examples.size) { examples[it].isYes }, fold, count,
+            if (isKnown) 1f else 0f, if (isKnown) -logit(KNOWN_FROM) else -1f, STEPS, TagRule.SCALE
+        )
+    }
+    if (all == null) return List(count) { k -> fitSlowly(examples.filterIndexed { i, _ -> fold[i] != k }, isKnown, threshold) }
+    return List(count) { k -> (k * (size + 2)).let { from -> TagRule(all.copyOfRange(from, from + size), all[from + size], all[from + size + 1], threshold) } }
+}
+
+private fun fit(examples: List<Example>, isKnown: Boolean, threshold: Float) = fitAll(examples, isKnown, threshold, IntArray(examples.size) { -1 }, 1)[0]
+
 /** Logistic regression, pulled towards the starting point. */
-private fun fit(examples: List<Example>, isKnown: Boolean, threshold: Float): TagRule {
+private fun fitSlowly(examples: List<Example>, isKnown: Boolean, threshold: Float): TagRule {
     val size = examples.first().x.size
     val w = FloatArray(size)
     val trust0 = if (isKnown) 1f else 0f

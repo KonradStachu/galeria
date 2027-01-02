@@ -223,6 +223,8 @@
     <string name="refused_fits_done">Photos that got the tag: %d</string>
     <string name="refused_forget_done">Removed from refused: %d. The AI may propose the tag there again.</string>
     <string name="second_chance">Second chance</string>
+    <string name="agent_learning">Learning tags: %1$d of %2$d</string>
+    <string name="ai_times">Last tagging: learning %1$s, choosing %2$s, saving %3$s</string>
     <string name="ai_pace">Pace on this phone: %1$.2f s a photo, %2$d at a time</string>
     <string name="ai_tags_none">A tag appears here after 5 of your decisions about it.</string>
     <string name="ai_version">Galeryon %s, based on Fossify Gallery (GPL-3.0)</string>
