@@ -356,6 +356,7 @@ class PeekDialog(
         showTags(known)
         if (known == null) activity.load({
             main = Extras.dao(activity).mainTags().toSet()
+            kinds = TagKinds.of(activity)
             Extras.tagsOf(activity, listOf(shown))[shown].orEmpty()
         }) {
             tagsByPath[shown] = it
@@ -364,6 +365,7 @@ class PeekDialog(
     }
 
     private var main = emptySet<String>()
+    private var kinds: TagKinds? = null
 
     /** Null while they are still being read. */
     private fun showTags(tags: List<TagRow>?) {
@@ -371,7 +373,7 @@ class PeekDialog(
         // the own ones first
         tags?.sortedWith(compareBy({ it.source == TAG_FROM_AGENT }, { it.tag }))?.forEach {
             val isOff = isTaken(it.tag)
-            chips.addView(activity.makeChip(if (isOff) "✕ ${it.tag}" else it.tag, if (isOff) ChipLook.EXCLUDED else lookOf(it, main)).apply {
+            chips.addView(activity.makeChip(if (isOff) "✕ ${it.tag}" else it.tag, if (isOff) ChipLook.EXCLUDED else lookOf(it, main), kinds?.of(it.tag)).apply {
                 // "video" and "gif" would be back at the next start
                 if (canChangeTags && it.source != TAG_FROM_FILE) setOnClickListener { _ -> tapTag(it.tag) } else isClickable = false
                 if (isOff) setTextColor(0xB3FFFFFF.toInt())

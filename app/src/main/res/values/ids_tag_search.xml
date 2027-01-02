@@ -62,4 +62,5 @@
     <item name="comics_file_2" type="id" />
     <item name="comics_download_1" type="id" />
     <item name="comics_download_2" type="id" />
+    <item name="tag_side_note" type="id" />
 </resources>

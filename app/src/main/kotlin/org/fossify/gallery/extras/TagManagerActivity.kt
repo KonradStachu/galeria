@@ -13,7 +13,6 @@ import android.widget.PopupMenu
 import androidx.core.widget.doAfterTextChanged
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.google.android.material.chip.ChipGroup
 import com.google.android.material.tabs.TabLayout
 import org.fossify.commons.dialogs.ConfirmationDialog
 import org.fossify.commons.dialogs.RadioGroupDialog
@@ -39,7 +38,10 @@ import org.fossify.gallery.databinding.ItemTagBinding
 
 /** Every tag with its number of photos, own ones before those of the agent. A liked tag comes first when shuffling and shows up more often in the feed. */
 class TagManagerActivity : ExtrasListActivity() {
-    private class Row(val tag: String, val count: Int, val isLiked: Boolean, val isMain: Boolean, val recipe: String?, val waiting: Int, val isCharacter: Boolean, val isComic: Boolean = false)
+    private class Row(val tag: String, val count: Int, val isLiked: Boolean, val isMain: Boolean, val recipe: String?, val waiting: Int, val kind: TagKind, val cover: String?) {
+        val isCharacter get() = kind == TagKind.CHARACTER
+        val isComic get() = kind == TagKind.COMIC
+    }
 
     private var all = emptyList<Row>()
     private var library = emptyList<LibraryTag>()
@@ -60,28 +62,26 @@ class TagManagerActivity : ExtrasListActivity() {
 
     private var kind = Kind.ALL
 
-    /** Own tags: characters apart from all the others, and what is on comics apart from photos. */
-    private enum class Side(val title: Int) { WORDS(R.string.tags_words), CHARACTERS(R.string.tags_characters), COMICS(R.string.tags_comics) }
-
-    private var side = Side.WORDS
+    /** Own tags: characters apart from all the others, and plots of comics apart from what the AI of photos looks for. */
+    private var side = TagKind.WORD
     private var areComics = false
     private var plotWords = emptyList<String>()
 
     // the files, which take the longest. They do not change because of what is done to tags here
     private var files: Extras.Tagged? = null
     private var filesAt = 0L
-    private val Row.side get() = if (isComic) Side.COMICS else if (isCharacter) Side.CHARACTERS else Side.WORDS
-    private lateinit var sorts: ChipGroup
+    private lateinit var sorts: LinearLayout
+    private lateinit var sideNote: MyTextView
 
     // those the agent knows without the owner, only they can be another name of an own tag
     private var bannedKnown = emptySet<String>()
-    private lateinit var kinds: ChipGroup
+    private lateinit var kinds: LinearLayout
 
     // set on entering the tab: the part with something to do
     private var isAccepting: Boolean? = null
     private var waiting = emptyList<Row>()
     private var proposed = emptyList<Row>()
-    private lateinit var parts: ChipGroup
+    private lateinit var parts: LinearLayout
 
     // photos to accept in folders that are not shown here
     private var closed = 0
@@ -202,79 +202,65 @@ class TagManagerActivity : ExtrasListActivity() {
 
     private fun setupKinds() {
         val margin = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.activity_margin)
-        kinds = ChipGroup(this).apply {
-            id = R.id.tag_kinds
-            setPadding(margin / 2, margin / 2, 0, 0)
+        fun bar(itsId: Int) = LinearLayout(this).apply {
+            id = itsId
+            binding.extrasHeader.addView(this, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = margin / 2 })
         }
-        binding.extrasHeader.addView(kinds)
+        kinds = bar(R.id.tag_kinds)
         drawKinds()
-        parts = ChipGroup(this).apply {
-            id = R.id.tag_parts
-            setPadding(margin / 2, margin / 2, 0, 0)
-        }
-        binding.extrasHeader.addView(parts)
-        sorts = ChipGroup(this).apply {
-            id = R.id.tag_sorts
-            setPadding(margin / 2, margin / 2, 0, 0)
-        }
-        binding.extrasHeader.addView(sorts)
-        closedNote = MyTextView(this).apply {
-            id = R.id.tag_closed_note
+        parts = bar(R.id.tag_parts)
+        sorts = bar(R.id.tag_sorts)
+        fun note(itsId: Int) = MyTextView(this).apply {
+            id = itsId
             setTextColor(getProperTextColor())
             alpha = 0.7f
-            setPadding(margin, 0, margin, margin / 2)
+            setPadding(margin / 4, margin / 2, margin / 4, 0)
+            binding.extrasHeader.addView(this)
         }
-        binding.extrasHeader.addView(closedNote)
+        sideNote = note(R.id.tag_side_note).apply { setText(R.string.tags_comics_note) }
+        closedNote = note(R.id.tag_closed_note)
     }
 
-    private fun drawSorts(shown: Side, counts: Map<Side, Int>) {
-        sorts.removeAllViews()
-        Side.entries.filter { it != Side.COMICS || areComics }.forEach { one ->
-            sorts.addView(makeChip(getString(one.title, counts[one] ?: 0), if (one == shown) ChipLook.ON else ChipLook.OFF).apply {
-                setOnClickListener {
-                    side = one
-                    show()
-                    binding.extrasList.scrollToPosition(0)
-                }
-            })
-        }
-    }
+    private fun drawSorts(shown: TagKind, counts: Map<TagKind, Int>): Unit =
+        fillSegments(sorts, TagKind.entries.filter { it != TagKind.COMIC || areComics || (counts[it] ?: 0) > 0 }.map { one ->
+            Segment(getString(one.title), one == shown, one.color(this), counts[one] ?: 0, one.icon) {
+                side = one
+                show()
+                binding.extrasList.scrollToPosition(0)
+            }
+        })
 
     /** Own tags the agent has put on photos, and words of its own that it proposes. */
-    private fun drawParts() {
-        parts.removeAllViews()
-        listOf(true to getString(R.string.tags_to_accept, waiting.size), false to getString(R.string.tags_proposed, proposed.size)).forEach { (part, name) ->
-            parts.addView(makeChip(name, if (part == isAcceptance) ChipLook.ON else ChipLook.OFF).apply {
-                setOnClickListener {
-                    isAccepting = part
-                    show()
-                    binding.extrasList.scrollToPosition(0)
-                }
-            })
-        }
-    }
+    private fun drawParts(): Unit =
+        fillSegments(parts, listOf(true to getString(R.string.tags_to_accept, waiting.size), false to getString(R.string.tags_proposed, proposed.size)).map { (part, name) ->
+            Segment(name, part == isAcceptance, getProperTextColor()) {
+                isAccepting = part
+                show()
+                binding.extrasList.scrollToPosition(0)
+            }
+        })
 
     private fun acceptEverywhere(row: Row) = ConfirmationDialog(this, getString(R.string.tag_accept_everywhere, row.tag, row.waiting), positive = R.string.tag_accept) {
         load({
             val dao = Extras.dao(this)
-            val comics = files?.comicKeys ?: Extras.tagged(this).comicKeys
-            dao.acceptGuesses(row.tag, dao.rowsWithTag(row.tag).filter { it.source == TAG_FROM_AGENT && (it.ckey in comics) == row.isComic }.map { it.ckey })
+            dao.acceptGuesses(row.tag, dao.rowsWithTag(row.tag).filter { it.source == TAG_FROM_AGENT }.map { it.ckey })
         }) { reload() }
     }
 
-    private fun drawKinds() {
-        kinds.removeAllViews()
-        Kind.entries.filter { it != Kind.COMICS || areComics }.forEach { one ->
-            kinds.addView(makeChip(getString(one.title), if (one == kind) ChipLook.ON else ChipLook.OFF).apply {
-                setOnClickListener {
-                    kind = one
-                    drawKinds()
-                    show()
-                    binding.extrasList.scrollToPosition(0)
-                }
-            })
+    private fun drawKinds(): Unit = fillSegments(kinds, Kind.entries.filter { it != Kind.COMICS || areComics }.map { one ->
+        val color = when (one) {
+            Kind.ALL -> TagKind.WORD.color(this)
+            Kind.CHARACTERS -> TagKind.CHARACTER.color(this)
+            Kind.COMICS -> TagKind.COMIC.color(this)
+            Kind.BANNED -> BAN_COLOR
         }
-    }
+        Segment(getString(one.title), one == kind, color) {
+            kind = one
+            drawKinds()
+            show()
+            binding.extrasList.scrollToPosition(0)
+        }
+    })
 
     private fun showLibrary(typed: String) {
         val all = when (kind) {
@@ -308,11 +294,15 @@ class TagManagerActivity : ExtrasListActivity() {
 
     private fun addFromLibrary(known: LibraryTag) {
         val row = byTag[known.tag]
-        if (kind == Kind.COMICS) keepForComics(known.tag)
+        // the same word can be known to both, so it goes where it was found
+        val isPlot = kind == Kind.COMICS
         if (row != null && row.count > 0) {
             acceptTag(known.tag, row.count) { reload() }
         } else {
-            load({ Extras.dao(this).acceptTag(known.tag, false) }) {
+            load({
+                if (isPlot) TagKinds.move(this, known.tag, TagKind.COMIC) else if (known.tag in PlotTags.KNOWN) TagKinds.move(this, known.tag, TagKind.WORD)
+                Extras.dao(this).acceptTag(known.tag, false)
+            }) {
                 toast(getString(R.string.library_added, known.tag), android.widget.Toast.LENGTH_LONG)
                 reload()
             }
@@ -398,13 +388,13 @@ class TagManagerActivity : ExtrasListActivity() {
         // the agent's tags on photos deleted since are of no use
         proposed = guessed.filter { it.count > 0 }
         waiting = official.filter { it.waiting > 0 }.sortedWith(compareByDescending<Row> { it.tag in searched }.thenByDescending { it.waiting })
-        tabs.getTabAt(0)?.text = getString(R.string.tags_official_count, official.size)
-        tabs.getTabAt(1)?.text = getString(R.string.tags_of_agent_count, waiting.size + proposed.size)
+        tabs.getTabAt(1)?.text = (waiting.size + proposed.size).let { if (it > 0) getString(R.string.tags_of_agent_some, it) else getString(R.string.tags_of_agent) }
         // only now, as a new name makes a tab visible again
         tabs.getTabAt(1)?.view?.beVisibleIf(!isOnlyMade)
         kinds.beVisibleIf(isLibrary)
         sorts.beVisibleIf(!isLibrary)
         parts.beVisibleIf(isAgentTab)
+        sideNote.beGone()
         closedNote.beVisibleIf(isAcceptance && closed > 0)
         closedNote.text = getString(R.string.tags_closed, closed)
         if (isAgentTab) drawParts()
@@ -428,11 +418,12 @@ class TagManagerActivity : ExtrasListActivity() {
             else -> -1
         }
         rows = if (typed.isEmpty()) here else here.filter { place(it.tag) >= 0 }.sortedBy { place(it.tag) }
-        val sides = rows.groupBy { it.side }
+        val sides = rows.groupBy { it.kind }
         // a searched tag, or one to decide about, is shown also when it is only on another side
         val isOther = (typed.isNotEmpty() || isAgentTab) && side !in sides && rows.isNotEmpty()
-        val shown = if (isOther) Side.entries.first { it in sides } else side
+        val shown = if (isOther) TagKind.entries.first { it in sides } else side
         rows = sides[shown].orEmpty()
+        sideNote.beVisibleIf(shown == TagKind.COMIC && !isAgentTab)
         drawSorts(shown, sides.mapValues { it.value.size })
         tagsAdapter.notifyDataSetChanged()
         binding.extrasPlaceholder.setText(if (typed.isNotEmpty() && here.isNotEmpty()) R.string.tag_search_none else if (here.isNotEmpty()) R.string.tags_side_empty else if (isOnlyMade) R.string.tags_only_made_none else if (isAcceptance) R.string.tags_to_accept_none else if (isAgentTab) R.string.tags_of_agent_none else R.string.tags_empty)
@@ -455,32 +446,28 @@ class TagManagerActivity : ExtrasListActivity() {
             filesAt = now
         }
         closed = tagged.closed
-        val comics = tagged.comicKeys
-        areComics = comics.isNotEmpty()
+        areComics = tagged.comics.isNotEmpty()
         plotWords = PlotTags.words(this)
-        val here = tagged.keys.values.toHashSet()
-        val everywhere = dao.allTags()
-        val (onComics, given) = everywhere.filter { it.ckey in here }.partition { it.ckey in comics }
-        // a word only put on comics is still a proposal when the agent sees it on photos
-        val onPhotos = everywhere.filter { it.source != TAG_FROM_AGENT && it.ckey !in comics }.mapTo(HashSet()) { it.tag }
-        val mainOfPhotos = onPhotos + (dao.acceptedTags() - PlotTags.onlyForComics(this, onPhotos))
+        // one of the files with each content, a comic has its first page
+        val pages = tagged.comics.associate { it.path to it.pages.first().path }
+        val pictures = HashMap<String, String>(tagged.keys.size * 2)
+        tagged.keys.forEach { (path, key) -> pictures.putIfAbsent(key, pages[path] ?: path) }
+        val given = dao.allTags().filter { it.ckey in pictures }
         val counts = given.groupingBy { it.tag }.eachCount()
         val undecided = given.filter { it.source == TAG_FROM_AGENT }.groupingBy { it.tag }.eachCount()
-        refusals = dao.rejected().filter { it.ckey in here }.groupingBy { it.tag }.eachCount()
+        // the same picture every time, preferably one with the tag for certain
+        val best = compareBy<TagRow>({ it.source == TAG_FROM_AGENT }, { it.ckey })
+        val covers = HashMap<String, TagRow>()
+        given.forEach { row -> covers[row.tag] = covers[row.tag]?.let { minOf(it, row, best) } ?: row }
+        refusals = dao.rejected().filter { it.ckey in pictures }.groupingBy { it.tag }.eachCount()
         recipes = dao.recipes()
         meanings = recipes.groupBy { it.tag }.mapValues { recipeText(it.value) }
         if (library.isEmpty()) library = Library.read(this)
-        val characters = Characters.of(this)
-        val comicRows = onComics.groupBy { it.tag }.let { all ->
-            val own = if (areComics) config.comicTags.filter { it in main } else emptyList()
-            (all.keys + own).map { tag -> Row(tag, all[tag].orEmpty().size, tag in liked, tag in main, meanings[tag], all[tag].orEmpty().count { it.source == TAG_FROM_AGENT }, tag in characters, isComic = true) }
-        }
-        // what is only on comics would be there with a zero
-        val elsewhere = comicRows.mapTo(HashSet()) { it.tag }
-        (dao.tagCounts().map { it.tag } + liked + main).distinct().filter { it in counts || it !in elsewhere }
-            .map { Row(it, counts[it] ?: 0, it in liked, it in mainOfPhotos, meanings[it], undecided[it] ?: 0, it in characters) }.plus(comicRows)
+        val sorted = TagKinds.of(this)
+        (dao.tagCounts().map { it.tag } + liked + main).distinct()
+            .map { Row(it, counts[it] ?: 0, it in liked, it in main, meanings[it], undecided[it] ?: 0, sorted.of(it), covers[it]?.let { row -> pictures[row.ckey] }) }
             .also { list ->
-                byTag = list.sortedBy { !it.isComic }.associateBy { it.tag }
+                byTag = list.associateBy { it.tag }
                 banned = dao.bannedTags().toSet()
                 bannedKnown = if (banned.isEmpty()) emptySet() else Concepts(knownTags(this)).let { known -> banned.filterTo(HashSet()) { known.meaningOf(it) != null } }
                 libraryNames = library.mapTo(HashSet()) { it.tag }
@@ -490,15 +477,10 @@ class TagManagerActivity : ExtrasListActivity() {
     }) {
         all = it
         // the tag just looked for may be on the other side
-        if (!isLoaded && searched.isNotEmpty()) it.filter { row -> row.tag in searched && row.waiting > 0 }.map { row -> row.side }.distinct().singleOrNull()?.let { one -> side = one }
+        if (!isLoaded && searched.isNotEmpty()) it.filter { row -> row.tag in searched && row.waiting > 0 }.map { row -> row.kind }.distinct().singleOrNull()?.let { one -> side = one }
         isLoaded = true
         drawKinds()
         show()
-    }
-
-    /** A word accepted on comics is not looked for on photos. */
-    private fun keepForComics(tag: String) {
-        if (tag !in config.comicTags) config.comicTags = config.comicTags + tag
     }
 
     private fun toggleLike(row: Row) = load({
@@ -513,31 +495,23 @@ class TagManagerActivity : ExtrasListActivity() {
             menu.add(0, 1, 1, org.fossify.commons.R.string.rename)
             menu.add(0, 5, 1, R.string.recipe_option)
             if (config.wasGalleryAnalyzed && row.tag !in FILE_TAGS && !row.isComic) menu.add(0, 7, 1, R.string.agent_expand)
-            if (areComics && row.tag !in FILE_TAGS && !row.isCharacter) menu.add(0, 10, 1, if (row.tag in config.comicTags) R.string.tag_not_for_comics else R.string.tag_for_comics)
-            if (row.tag !in FILE_TAGS && !row.isComic) menu.add(0, 8, 1, if (row.isCharacter) R.string.tag_to_words else R.string.tag_to_characters)
+            if (row.tag !in FILE_TAGS) listOf(Triple(TagKind.WORD, 8, R.string.tag_to_words), Triple(TagKind.CHARACTER, 10, R.string.tag_to_characters), Triple(TagKind.COMIC, 11, R.string.tag_to_comics))
+                .filter { it.first != row.kind && (it.first != TagKind.COMIC || areComics) }
+                .forEach { (_, id, name) -> menu.add(0, id, 1, name) }
             menu.add(0, 4, 3, R.string.tag_history)
             if (refused > 0) menu.add(0, 9, 3, getString(R.string.refused_count, refused))
             menu.add(0, 2, 2, org.fossify.commons.R.string.delete)
             setOnMenuItemClickListener {
                 when (it.itemId) {
                     1 -> rename(row)
-                    8 -> {
-                        sortAs(row.tag, !row.isCharacter)
-                        toast(getString(if (row.isCharacter) R.string.tag_now_word else R.string.tag_now_character, row.tag))
-                        reload()
-                        if (!row.isCharacter) offerCharacters(row.tag)
-                    }
+                    8 -> move(row, TagKind.WORD, R.string.tag_now_word)
+                    10 -> move(row, TagKind.CHARACTER, R.string.tag_now_character)
+                    11 -> move(row, TagKind.COMIC, R.string.tag_now_comic)
                     7 -> Agent.startFor(this@TagManagerActivity, listOf(row.tag), Agent.Job.EXPAND) { toast(R.string.agent_expand_started) }
                     5 -> RecipeDialog(this@TagManagerActivity, row.tag) { reload() }
-                    10 -> {
-                        val isFor = row.tag !in config.comicTags
-                        config.comicTags = if (isFor) config.comicTags + row.tag else config.comicTags - row.tag
-                        toast(getString(if (isFor) R.string.tag_for_comics_done else R.string.tag_not_for_comics_done, row.tag), android.widget.Toast.LENGTH_LONG)
-                        reload()
-                    }
                     9 -> RefusedActivity.start(this@TagManagerActivity, row.tag)
                     4 -> TagHistoryActivity.start(this@TagManagerActivity, row.tag)
-                    6 -> TagPhotosActivity.start(this@TagManagerActivity, row.tag, comics = row.isComic)
+                    6 -> TagPhotosActivity.start(this@TagManagerActivity, row.tag)
                     else -> ConfirmationDialog(this@TagManagerActivity, getString(R.string.tag_delete_question, row.tag, row.count)) {
                         load({ Extras.removeTag(this@TagManagerActivity, row.tag) }) { reload() }
                     }
@@ -550,8 +524,11 @@ class TagManagerActivity : ExtrasListActivity() {
     private fun rename(row: Row) = askName(org.fossify.commons.R.string.rename, row.tag) { name ->
         // merged with another tag it goes where that one is
         val isNew = all.none { it.tag == name }
-        load({ Extras.dao(this).renameTag(row.tag, name) }) {
-            if (isNew && (row.tag in config.characterTags || row.tag in config.notCharacterTags)) sortAs(name, row.isCharacter)
+        load({
+            Extras.dao(this).renameTag(row.tag, name)
+            if (isNew && (row.isComic || row.tag in config.characterTags || row.tag in config.notCharacterTags)) TagKinds.move(this, name, row.kind)
+            config.comicTags -= row.tag
+        }) {
             reload()
         }
     }
@@ -569,22 +546,15 @@ class TagManagerActivity : ExtrasListActivity() {
         }
     }
 
-    private fun sortAs(tag: String, isCharacter: Boolean) {
-        config.characterTags = if (isCharacter) config.characterTags + tag else config.characterTags - tag
-        config.notCharacterTags = if (isCharacter) config.notCharacterTags - tag else config.notCharacterTags + tag
+    private fun move(row: Row, kind: TagKind, done: Int) = load({ TagKinds.move(this, row.tag, kind) }) {
+        toast(getString(done, row.tag), android.widget.Toast.LENGTH_LONG)
+        reload()
+        if (kind == TagKind.CHARACTER) offerCharacters(row.tag)
     }
 
+    /** Next to other tags of comics it is meant for them. */
     private fun addTag() {
-        // next to other tags of comics it is meant for them
-        val isForComics = if (isLibrary) kind == Kind.COMICS else side == Side.COMICS
-        load({ Extras.dao(this).mainTags().toSet() }) { before ->
-            NewTagDialog(this) {
-                load({ Extras.dao(this).mainTags().toSet() - before }) { fresh ->
-                    if (isForComics) config.comicTags = config.comicTags + fresh
-                    reload()
-                }
-            }
-        }
+        NewTagDialog(this, if (!isLibrary) side else if (kind == Kind.COMICS) TagKind.COMIC else TagKind.WORD) { reload() }
     }
 
     private fun askName(title: Int, start: String, done: (String) -> Unit) {
@@ -617,45 +587,38 @@ class TagManagerActivity : ExtrasListActivity() {
         override fun onBindViewHolder(holder: Holder, position: Int) = with(holder.views) {
             tagLike.isEnabled = true
             tagMenu.beVisible()
-            // plus and minus side by side, the menu of an own tag at the end
-            val place = if (isLibrary || !rows[position].isMain) 1 else tagHolder.childCount - 1
-            if (tagHolder.indexOfChild(tagMenu) != place) {
-                tagHolder.removeView(tagMenu)
-                tagHolder.addView(tagMenu, place)
-            }
             if (isLibrary) {
                 showKnown(this, found[position])
                 return@with
             }
             val row = rows[position]
             val color = getProperTextColor()
+            showCover(tagCover, row.cover, row.kind)
             tagName.text = row.tag
             tagName.setTextColor(color)
             // the same name is the same tag, so the owner sees which of his the agent knew from the start
             tagRecipe.text = when {
                 row.recipe != null -> "= ${row.recipe}"
+                row.isComic && row.isMain -> getString(if (row.count > 0) R.string.tag_looked_in_comics else R.string.tag_on_no_comic)
                 !row.isMain || row.tag in FILE_TAGS -> ""
                 else -> getString(if (row.tag in libraryNames || row.tag in otherNames) R.string.tag_linked else R.string.tag_not_linked)
             }
             tagRecipe.beVisibleIf(tagRecipe.text.isNotEmpty())
             tagRecipe.setTextColor(color.adjustAlpha(0.7f))
-            tagCount.text = row.count.toString()
+            tagCount.text = if (row.isComic) getString(R.string.count_comics, row.count) else row.count.toString()
             tagCount.setTextColor(color.adjustAlpha(0.7f))
             if (!row.isMain) {
                 tagLike.setImageResource(org.fossify.commons.R.drawable.ic_plus_vector)
                 tagLike.contentDescription = getString(R.string.tag_accept)
                 tagLike.applyColorFilter(color)
                 tagLike.setOnClickListener {
-                    acceptTag(row.tag, row.count) {
-                        if (row.isComic && !row.isCharacter) keepForComics(row.tag)
-                        reload()
-                    }
+                    acceptTag(row.tag, row.count) { reload() }
                 }
                 tagMenu.setImageResource(org.fossify.commons.R.drawable.ic_minus_vector)
                 tagMenu.contentDescription = getString(R.string.tag_ban)
                 tagMenu.applyColorFilter(color)
                 tagMenu.setOnClickListener { banTag(row.tag, row.count) { reload() } }
-                tagHolder.setOnClickListener { TagPhotosActivity.start(this@TagManagerActivity, row.tag, comics = row.isComic) }
+                tagHolder.setOnClickListener { TagPhotosActivity.start(this@TagManagerActivity, row.tag) }
                 return@with
             }
             if (isAcceptance) {
@@ -666,7 +629,7 @@ class TagManagerActivity : ExtrasListActivity() {
                 tagLike.applyColorFilter(ACCEPT_COLOR)
                 tagLike.setOnClickListener { acceptEverywhere(row) }
                 tagMenu.beInvisible()
-                tagHolder.setOnClickListener { TagPhotosActivity.start(this@TagManagerActivity, row.tag, onlyWaiting = true, comics = row.isComic) }
+                tagHolder.setOnClickListener { TagPhotosActivity.start(this@TagManagerActivity, row.tag, onlyWaiting = true) }
                 return@with
             }
             tagLike.contentDescription = getString(R.string.like)
@@ -677,7 +640,21 @@ class TagManagerActivity : ExtrasListActivity() {
             tagMenu.applyColorFilter(color)
             tagLike.setOnClickListener { toggleLike(row) }
             tagMenu.setOnClickListener { showMenu(it, row) }
-            tagHolder.setOnClickListener { if (row.isComic) TagPhotosActivity.start(this@TagManagerActivity, row.tag, comics = true) else TagsActivity.start(this@TagManagerActivity, tag = row.tag) }
+            tagHolder.setOnClickListener { if (row.isComic) TagPhotosActivity.start(this@TagManagerActivity, row.tag) else TagsActivity.start(this@TagManagerActivity, tag = row.tag) }
+        }
+    }
+
+    /** One of the photos with the tag, or what kind of a tag it is when none has it. */
+    private fun showCover(view: ImageView, path: String?, kind: TagKind) {
+        val dp = resources.displayMetrics.density
+        val color = kind.color(this)
+        view.background = rounded(color.adjustAlpha(0.14f), 12 * dp)
+        view.clipToOutline = true
+        view.scaleType = if (path != null) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.CENTER
+        view.showPhoto(path, (52 * dp).toInt())
+        if (path != null) view.clearColorFilter() else {
+            view.setImageResource(kind.icon)
+            view.applyColorFilter(color)
         }
     }
 
@@ -686,6 +663,7 @@ class TagManagerActivity : ExtrasListActivity() {
         val row = byTag[known.tag]
         val isOfficial = row?.isMain == true
         val photos = row?.count ?: 0
+        showCover(tagCover, row?.cover, if (this@TagManagerActivity.kind == Kind.COMICS) TagKind.COMIC else row?.kind ?: if (known.isCharacter) TagKind.CHARACTER else TagKind.WORD)
         tagName.text = known.tag
         tagName.setTextColor(color)
         tagRecipe.text = when {

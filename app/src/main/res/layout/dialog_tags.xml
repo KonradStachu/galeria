@@ -63,6 +63,36 @@
                     app:chipSpacingVertical="0dp" />
 
                 <org.fossify.commons.views.MyTextView
+                    android:id="@+id/tags_add_as_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:alpha="0.7"
+                    android:paddingTop="@dimen/medium_margin"
+                    android:text="@string/tag_add_as"
+                    android:visibility="gone" />
+
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/tags_add_as"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:chipSpacingVertical="0dp" />
+
+                <org.fossify.commons.views.MyTextView
+                    android:id="@+id/tags_comic_first_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:alpha="0.7"
+                    android:paddingTop="@dimen/medium_margin"
+                    android:text="@string/library_comics"
+                    android:visibility="gone" />
+
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/tags_comic_first"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:chipSpacingVertical="0dp" />
+
+                <org.fossify.commons.views.MyTextView
                     android:id="@+id/tags_others_title"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -72,6 +102,36 @@
 
                 <com.google.android.material.chip.ChipGroup
                     android:id="@+id/tags_others"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:chipSpacingVertical="0dp" />
+
+                <org.fossify.commons.views.MyTextView
+                    android:id="@+id/tags_characters_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:alpha="0.7"
+                    android:paddingTop="@dimen/medium_margin"
+                    android:text="@string/library_characters"
+                    android:visibility="gone" />
+
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/tags_characters"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:chipSpacingVertical="0dp" />
+
+                <org.fossify.commons.views.MyTextView
+                    android:id="@+id/tags_comic_last_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:alpha="0.7"
+                    android:paddingTop="@dimen/medium_margin"
+                    android:text="@string/library_comics"
+                    android:visibility="gone" />
+
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/tags_comic_last"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     app:chipSpacingVertical="0dp" />

@@ -415,6 +415,7 @@ object Extras {
             .put("mainTags", JSONArray(dao.mainTags()))
             .put("characterTags", JSONArray(context.config.characterTags))
             .put("comicTags", JSONArray(context.config.comicTags))
+            .put("wordTags", JSONArray(context.config.wordTags))
             .put("notCharacterTags", JSONArray(context.config.notCharacterTags))
             .put("rejected", JSONArray().apply { dao.rejected().forEach { put(JSONArray().put(it.ckey).put(it.tag)) } })
             .put("secondChances", JSONArray().apply { dao.secondChances().forEach { put(JSONArray().put(it.ckey).put(it.tag)) } })
@@ -472,6 +473,8 @@ object Extras {
 
         val comicTags = json.optJSONArray("comicTags")?.let { list -> (0 until list.length()).map(list::getString) }.orEmpty()
 
+        val wordTags = json.optJSONArray("wordTags")?.let { list -> (0 until list.length()).map(list::getString) }.orEmpty()
+
         // everything parsed, only now write
         val dao = dao(context)
         val db = ExtrasDatabase.get(context)
@@ -495,7 +498,8 @@ object Extras {
         }
         context.config.characterTags = context.config.characterTags - notCharacters.toSet() + characters
         context.config.notCharacterTags = context.config.notCharacterTags - characters.toSet() + notCharacters
-        context.config.comicTags = context.config.comicTags + comicTags
+        context.config.comicTags = context.config.comicTags - wordTags.toSet() + comicTags
+        context.config.wordTags = context.config.wordTags - comicTags.toSet() + wordTags
         Folders.forget()
         return ImportResult(stories.size, tags.size, reactions.size)
     }

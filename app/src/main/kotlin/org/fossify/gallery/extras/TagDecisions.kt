@@ -32,7 +32,10 @@ fun BaseSimpleActivity.acceptTag(tag: String, photos: Int, done: () -> Unit) {
         addView(onPhotos, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = margin })
     }
     getAlertDialogBuilder()
-        .setPositiveButton(R.string.tag_accept) { _, _ -> load({ Extras.dao(this).acceptTag(tag, onPhotos.isChecked) }) { done() } }
+        .setPositiveButton(R.string.tag_accept) { _, _ -> load({
+            TagKinds.settle(this, tag)
+            Extras.dao(this).acceptTag(tag, onPhotos.isChecked)
+        }) { done() } }
         .setNegativeButton(org.fossify.commons.R.string.cancel, null)
         .apply { setupDialogStuff(view, this, titleText = tag) }
 }

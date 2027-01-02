@@ -360,10 +360,8 @@ object Agent {
 
         // a comic shows different things on each page, so what it is tagged with teaches nothing about single photos
         val comics = comicKeys(context)
-        val types = Folders.types(context)
-        val onPhotos = own.filterKeys { it !in comics && !(it.startsWith(Folders.FOLDER_KEY) && Folders.isAboutComics(it.removePrefix(Folders.FOLDER_KEY), types)) }.values.flatten().toSet()
-        val onlyForComics = PlotTags.onlyForComics(context, onPhotos)
-        val main = (dao.acceptedTags() + onPhotos + concepts.names).distinct().filter { it !in onlyForComics && it !in FILE_TAGS && !isOffLimits(it) && "*" !in refused[it].orEmpty() && (only == null || it in only) }
+        val onlyForComics = PlotTags.onlyForComics(context, own.filterKeys { it !in comics }.values.flatten().toSet())
+        val main = (dao.mainTags() + concepts.names).distinct().filter { it !in onlyForComics && it !in FILE_TAGS && !isOffLimits(it) && "*" !in refused[it].orEmpty() && (only == null || it in only) }
 
         // accepting one guess on a photo does not mean that the owner has thought about all its other tags
         val accepted = dao.accepted().groupBy({ it.ckey }, { it.tag }).mapValues { it.value.toSet() }
@@ -499,9 +497,10 @@ object Agent {
         dropWithoutParts(found, known, emptyList())
         val inUse = rows.filter { it.source == TAG_FROM_AGENT && it.ckey !in targets }.mapTo(HashSet()) { it.tag }
         val parts = Concepts.partsInUse(known.vocabulary, dao.recipes(), dao.bannedTags().toSet())
+        val plotOnly = context.config.comicTags
         val proposed = proposals(chosen, known.vocabulary, known.main.toSet(), own, refused, inUse, parts, isBold)
             // what is on single pages says little about a comic, but who is there does
-            .filter { it.ckey !in comics || it.tag in known.characters }
+            .filter { (it.ckey !in comics || it.tag in known.characters) && it.tag !in plotOnly }
         found.addAll(proposed)
         val numbers = known.vocabulary.associate { it.name to it.index }
         val guessesOf = chosen.associate { it.key to it.guesses }

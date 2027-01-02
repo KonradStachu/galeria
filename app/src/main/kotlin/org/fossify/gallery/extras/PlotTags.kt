@@ -18,6 +18,8 @@ object PlotTags {
         "forbidden love", "jealousy", "curse", "possession", "experiment", "invasion", "rebellion", "crime", "investigation", "apocalypse", "space travel", "adventure"
     )
 
+    val KNOWN = LIBRARY.toHashSet()
+
     const val PAGES = 10
 
     // found on real comics: below it there are more mistakes than right guesses
@@ -34,11 +36,11 @@ object PlotTags {
     /** The owner's comic tags and the known ones, without those banned. */
     fun words(context: Context): List<String> {
         val banned = Extras.dao(context).bannedTags().toSet()
-        return (context.config.comicTags + LIBRARY).filter { it !in banned && it !in FILE_TAGS && !isOffLimits(it) }.sorted()
+        return (context.config.comicTags + LIBRARY.filter { it !in context.config.wordTags }).filter { it !in banned && it !in FILE_TAGS && !isOffLimits(it) }.sorted()
     }
 
-    /** Tags only comics have: nobody should look for a betrayal on a single photo. Unless the owner has put it on one himself. */
-    fun onlyForComics(context: Context, onPhotos: Set<String>) = (context.config.comicTags + LIBRARY).filterTo(HashSet()) { it !in onPhotos }
+    /** Nobody should look for a betrayal on a single photo. Unless the owner has put it on one himself and has not said where it belongs. */
+    fun onlyForComics(context: Context, onPhotos: Set<String>) = LIBRARY.filterTo(HashSet()) { it !in onPhotos && it !in context.config.wordTags } + context.config.comicTags
 
     /** How sure is enough for one tag: higher when its guesses were often refused, lower when also unsure ones were right. */
     fun enoughFor(right: List<Float>, wrong: List<Float>): Float {

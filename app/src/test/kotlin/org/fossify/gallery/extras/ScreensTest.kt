@@ -737,14 +737,14 @@ class ScreensTest {
         settle(1000)
         val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
         fun labels(id: Int) = dialog.findViewById<ViewGroup>(id)!!.let { group -> (0 until group.childCount).map { (group.getChildAt(it) as TextView).text.toString() } }
-        assertTrue("official, though no photo has it yet", "frieren" in labels(R.id.tags_others))
+        assertTrue("official, though no photo has it yet", "frieren" in labels(R.id.tags_characters))
         assertTrue("nothing typed, no hints", labels(R.id.tags_library).isEmpty())
         val field = dialog.findViewById<TextView>(R.id.tags_input)!!
         field.text = "Miku"
         settle(300)
         val hints = labels(R.id.tags_library)
         assertTrue("$hints", hints.first() == "hatsune miku")
-        assertTrue("typing hides the rest", labels(R.id.tags_others).isEmpty())
+        assertTrue("typing hides the rest", labels(R.id.tags_characters).isEmpty())
         shoot(dialog.window!!.decorView, "tag_hints")
         dialog.findViewById<ViewGroup>(R.id.tags_library)!!.getChildAt(hints.indexOf("hatsune miku")).performClick()
         settle(300)
@@ -752,7 +752,7 @@ class ScreensTest {
         assertEquals(listOf("hatsune miku"), labels(R.id.tags_chips))
         field.text = "frieren"
         settle(300)
-        assertEquals("own tags apart from the library", listOf("frieren"), labels(R.id.tags_others))
+        assertEquals("own tags apart from the library", listOf("frieren"), labels(R.id.tags_characters))
         assertTrue(labels(R.id.tags_library).toString(), "frieren" !in labels(R.id.tags_library) && "fern (sousou no frieren)" in labels(R.id.tags_library))
         shoot(dialog.window!!.decorView, "tag_hints_own")
         // no limit, more come on the way down
@@ -822,7 +822,7 @@ class ScreensTest {
         assertTrue("already official", !rows().first().findViewById<View>(R.id.tag_like).isEnabled)
 
         val kinds = screen.findViewById<ViewGroup>(R.id.tag_kinds)
-        find(kinds, com.google.android.material.chip.Chip::class.java) { it.text.toString() == "Postacie" }!!.performClick()
+        find(kinds, TextView::class.java) { it.text.toString() == "Postacie" }!!.performClick()
         search("fern")
         assertEquals(listOf("fern (sousou no frieren)"), names())
         rows().first().findViewById<View>(R.id.tag_like).performClick()
@@ -835,7 +835,7 @@ class ScreensTest {
         settle(500)
         assertEquals(setOf("katana", "moj tag"), names().toSet())
         fun sorts() = screen.findViewById<ViewGroup>(R.id.tag_sorts).let { group -> (0 until group.childCount).map { group.getChildAt(it) as TextView } }
-        assertEquals(listOf("Zwykłe (2)", "Postacie (1)"), sorts().map { it.text.toString() })
+        assertEquals(listOf("Zwykłe (2)", "Postacie (1)"), sorts().map { it.contentDescription.toString() })
         shoot(screen, "tags_words")
         search("fern")
         assertEquals("found on the other side too", listOf("fern (sousou no frieren)"), names())
@@ -997,7 +997,7 @@ class ScreensTest {
         fun rows() = (0 until list.childCount).map { list.getChildAt(it) }
         fun names() = rows().map { it.findViewById<TextView>(R.id.tag_name).text.toString() }
         fun sorts() = screen.findViewById<ViewGroup>(R.id.tag_sorts).let { group -> (0 until group.childCount).map { group.getChildAt(it) as TextView } }
-        fun titles() = sorts().map { it.text.toString() }
+        fun titles() = sorts().map { it.contentDescription.toString() }
         fun press(tag: String, title: String) {
             rows()[names().indexOf(tag)].findViewById<View>(R.id.tag_menu).performClick()
             val popup = org.robolectric.shadows.ShadowPopupMenu.getLatestPopupMenu()
@@ -1186,7 +1186,7 @@ class ScreensTest {
         val found = again.findViewById<RecyclerView>(R.id.extras_list)
         fun waiting() = (0 until found.childCount).map { found.getChildAt(it).findViewById<TextView>(R.id.tag_name).text.toString() }
         fun sorts() = again.findViewById<ViewGroup>(R.id.tag_sorts).let { group -> (0 until group.childCount).map { group.getChildAt(it) as TextView } }
-        assertEquals(listOf("Zwykłe (1)", "Postacie (1)"), sorts().map { it.text.toString() })
+        assertEquals(listOf("Zwykłe (1)", "Postacie (1)"), sorts().map { it.contentDescription.toString() })
         assertEquals(listOf("sword"), waiting())
         sorts()[1].performClick()
         settle(500)
@@ -1287,7 +1287,7 @@ class ScreensTest {
         press(switch)
         assertEquals("away from the tab that is gone", 0, tabs.selectedTabPosition)
         assertTrue(switch.isSelected && !tabs.getTabAt(1)!!.view.isShown && tabs.getTabAt(2)!!.view.isShown)
-        assertEquals("Oficjalne (3)", tabs.getTabAt(0)!!.text.toString())
+        assertEquals("Moje", tabs.getTabAt(0)!!.text.toString())
         assertEquals(setOf("wojowniczka", "knight"), names())
         shoot(screen, "tags_only_made")
         press(screen.findViewById<ViewGroup>(R.id.tag_sorts).getChildAt(1))
@@ -1682,7 +1682,7 @@ class ScreensTest {
         settle(800)
         val list = screen.findViewById<RecyclerView>(R.id.extras_list)
         fun names() = (0 until list.childCount).map { list.getChildAt(it).findViewById<TextView>(R.id.tag_name).text.toString() }
-        fun part(start: String) = find(screen.findViewById(R.id.tag_parts), com.google.android.material.chip.Chip::class.java) { it.text.startsWith(start) }!!
+        fun part(start: String) = find(screen.findViewById(R.id.tag_parts), TextView::class.java) { it.text.startsWith(start) }!!
         screen.findViewById<com.google.android.material.tabs.TabLayout>(R.id.tag_tabs).getTabAt(1)!!.select()
         settle(500)
         assertEquals("Akceptacja (1)" to "Propozycje (1)", part("Akc").text.toString() to part("Prop").text.toString())
@@ -2461,7 +2461,7 @@ class ScreensTest {
         }
         val tabs = screen.findViewById<com.google.android.material.tabs.TabLayout>(R.id.tag_tabs)
         assertEquals(setOf("human"), rows().keys)
-        assertEquals(listOf("Oficjalne (1)", "AI (3)"), (0..1).map { tabs.getTabAt(it)!!.text.toString() })
+        assertEquals(listOf("Moje", "Od AI · 3"), (0..1).map { tabs.getTabAt(it)!!.text.toString() })
         tabs.getTabAt(1)!!.select()
         settle(500)
         assertEquals(setOf("sword", "hood", "mask"), rows().keys)
@@ -4276,7 +4276,7 @@ class ScreensTest {
         screen.findViewById<com.google.android.material.tabs.TabLayout>(R.id.tag_tabs).getTabAt(1)!!.select()
         settle(500)
         fun sorts() = screen.findViewById<ViewGroup>(R.id.tag_sorts).let { group -> (0 until group.childCount).map { group.getChildAt(it) as TextView } }
-        assertEquals(listOf("Zwykłe (0)", "Postacie (0)", "Komiks (2)"), sorts().map { it.text.toString() })
+        assertEquals(listOf("Zwykłe (0)", "Postacie (0)", "Komiks (2)"), sorts().map { it.contentDescription.toString() })
         sorts()[2].performClick()
         settle(300)
         shoot(screen, "tags_comics")
@@ -4302,31 +4302,72 @@ class ScreensTest {
         settle(1000)
         library.findViewById<com.google.android.material.tabs.TabLayout>(R.id.tag_tabs).getTabAt(2)!!.select()
         settle(500)
-        find(library.findViewById(R.id.tag_kinds), com.google.android.material.chip.Chip::class.java) { it.text == "Komiks" }!!.performClick()
+        find(library.findViewById(R.id.tag_kinds), TextView::class.java) { it.text == "Komiks" }!!.performClick()
         settle(500)
         shoot(library, "library_comics")
         val known = library.findViewById<RecyclerView>(R.id.extras_list)
         assertEquals(words, known.adapter!!.itemCount)
         assertTrue("fabuła komiksu" in texts(known))
 
-        // a word put only on a comic does not become an official one on photos
-        val photo = path("Ninja/cien.png")
+        // general tags of comics stay with the others, and the words of plots are not looked for on photos
         background {
             Extras.changeTags(app, listOf(comics[0]), setOf("armor"), emptySet())
-            val key = Extras.index(app, listOf(photo)).getValue(photo)
-            Extras.dao(app).replaceAgentTags(listOf(key), listOf(TagRow(key, "armor", TAG_FROM_AGENT)))
+            val kinds = TagKinds.of(app)
+            assertEquals(listOf(TagKind.WORD, TagKind.COMIC, TagKind.COMIC, TagKind.CHARACTER), listOf("armor", "war", "zemsta rodu", "hatsune miku").map(kinds::of))
+            assertTrue(PlotTags.onlyForComics(app, emptySet()).containsAll(listOf("war", "zemsta rodu")))
         }
         val after = open(TagManagerActivity::class.java)
         settle(1000)
-        after.findViewById<com.google.android.material.tabs.TabLayout>(R.id.tag_tabs).getTabAt(1)!!.select()
+        shoot(after, "tags_kinds")
+        fun own(at: Int): List<String> {
+            after.findViewById<ViewGroup>(R.id.tag_sorts).getChildAt(at).performClick()
+            settle(500)
+            return texts(after.findViewById(R.id.extras_list))
+        }
+        assertTrue(own(0).let { "armor" in it && "revenge" !in it })
+        assertTrue(own(2).let { "revenge" in it && "zemsta rodu" in it && "armor" !in it })
+        assertTrue(after.findViewById<View>(R.id.tag_side_note).isShown)
+        shoot(after, "tags_kinds_comic")
+        // next to each other, each name in one line and whole
+        fun fits(id: Int, lines: Int) = after.findViewById<ViewGroup>(id).let { bar -> (0 until bar.childCount).map { bar.getChildAt(it) as TextView } }.forEach {
+            assertEquals("${it.text}", lines, it.layout.lineCount)
+            assertTrue("${it.text} cut", (0 until lines).all { line -> it.layout.getEllipsisCount(line) == 0 })
+        }
+        fits(R.id.tag_sorts, 2)
+        after.findViewById<com.google.android.material.tabs.TabLayout>(R.id.tag_tabs).getTabAt(2)!!.select()
         settle(500)
-        val chips = com.google.android.material.chip.Chip::class.java
-        find(after.findViewById(R.id.tag_parts), chips) { it.text.startsWith("Propozycje") }!!.performClick()
+        assertEquals(4, after.findViewById<ViewGroup>(R.id.tag_kinds).childCount)
+        fits(R.id.tag_kinds, 1)
+        after.findViewById<com.google.android.material.tabs.TabLayout>(R.id.tag_tabs).getTabAt(0)!!.select()
+        background {
+            TagKinds.move(app, "war", TagKind.WORD)
+            assertTrue("war" !in PlotTags.words(app) && "war" !in PlotTags.onlyForComics(app, emptySet()))
+            TagKinds.move(app, "war", TagKind.COMIC)
+            assertTrue("war" in PlotTags.words(app))
+        }
+
+        // a new tag of a comic is about its plot unless it is said to be something else
+        fun window() = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+        fun names(id: Int) = window().findViewById<ViewGroup>(id)!!.let { group -> (0 until group.childCount).map { (group.getChildAt(it) as TextView).text.toString() } }
+        TagsDialog(after, listOf(comics[0])) {}
+        settle(1500)
+        assertTrue("${names(R.id.tags_chips)}", "armor" in names(R.id.tags_chips) && "revenge" in names(R.id.tags_chips))
+        val input = window().findViewById<TextView>(R.id.tags_input)!!
+        input.text = "re"
         settle(300)
-        find(after.findViewById(R.id.tag_sorts), chips) { it.text.startsWith("Zwykłe") }!!.performClick()
+        assertTrue("${names(R.id.tags_comic_first)}", "rescue" in names(R.id.tags_comic_first) && "revenge" !in names(R.id.tags_comic_first))
+        shoot(window().window!!.decorView, "tag_window_comic")
+        assertEquals(listOf("Komiks", "Zwykły", "Postać"), names(R.id.tags_add_as))
+        input.text = "nowy bohater"
         settle(300)
-        val proposals = texts(after.findViewById(R.id.extras_list))
-        assertTrue("$proposals of ${texts(after.findViewById(R.id.tag_sorts))}", "armor" in proposals)
+        window().findViewById<ViewGroup>(R.id.tags_add_as)!!.getChildAt(2).performClick()
+        settle(300)
+        input.text = "zdrada rodu"
+        window().getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+        settle(1500)
+        val sorted = background { TagKinds.of(app) }
+        assertEquals(TagKind.CHARACTER to TagKind.COMIC, sorted.of("nowy bohater") to sorted.of("zdrada rodu"))
+        assertEquals(TAG_FROM_USER to TAG_FROM_USER, tags(comics[0]).let { it["nowy bohater"] to it["zdrada rodu"] })
 
         // files among downloads can be moved to the backups
         val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).apply { mkdirs() }

@@ -406,6 +406,11 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getStringSet("comic_tags", emptySet())!!.toSet()
         set(comicTags) = prefs.edit().putStringSet("comic_tags", comicTags).apply()
 
+    /** Words of plots that the owner wants among the ordinary ones. */
+    var wordTags: Set<String>
+        get() = prefs.getStringSet("word_tags", emptySet())!!.toSet()
+        set(wordTags) = prefs.edit().putStringSet("word_tags", wordTags).apply()
+
     /** How long reading one comic took the last time, 0 if never. */
     var plotSeconds: Int
         get() = prefs.getInt("plot_seconds", 0)

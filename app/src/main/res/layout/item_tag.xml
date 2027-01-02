@@ -2,26 +2,26 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/tag_holder"
     android:layout_width="match_parent"
-    android:layout_height="56dp"
+    android:layout_height="68dp"
     android:background="?attr/selectableItemBackground"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:paddingHorizontal="@dimen/small_margin">
+    android:paddingStart="@dimen/activity_margin"
+    android:paddingEnd="@dimen/small_margin">
 
     <ImageView
-        android:id="@+id/tag_like"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
-        android:background="?attr/selectableItemBackgroundBorderless"
-        android:contentDescription="@string/like"
-        android:padding="12dp" />
+        android:id="@+id/tag_cover"
+        android:layout_width="52dp"
+        android:layout_height="52dp"
+        android:importantForAccessibility="no" />
 
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_weight="1"
         android:orientation="vertical"
-        android:paddingHorizontal="@dimen/medium_margin">
+        android:paddingStart="12dp"
+        android:paddingEnd="@dimen/medium_margin">
 
         <TextView
             android:id="@+id/tag_name"
@@ -29,7 +29,7 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:singleLine="true"
-            android:textSize="@dimen/big_text_size" />
+            android:textSize="17sp" />
 
         <TextView
             android:id="@+id/tag_recipe"
@@ -37,7 +37,7 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:singleLine="true"
-            android:textSize="@dimen/smaller_text_size"
+            android:textSize="13sp"
             android:visibility="gone" />
     </LinearLayout>
 
@@ -45,14 +45,25 @@
         android:id="@+id/tag_count"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:textSize="@dimen/bigger_text_size" />
+        android:paddingEnd="4dp"
+        android:textSize="15sp" />
+
+    <ImageView
+        android:id="@+id/tag_like"
+        android:layout_width="44dp"
+        android:layout_height="48dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/like"
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="12dp" />
 
     <ImageView
         android:id="@+id/tag_menu"
-        android:layout_width="48dp"
+        android:layout_width="40dp"
         android:layout_height="48dp"
         android:background="?attr/selectableItemBackgroundBorderless"
         android:contentDescription="@string/tag_options"
-        android:padding="12dp"
+        android:paddingHorizontal="9dp"
+        android:paddingVertical="13dp"
         android:src="@drawable/ic_three_dots_vector" />
 </LinearLayout>

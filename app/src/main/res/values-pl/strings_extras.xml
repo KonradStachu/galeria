@@ -330,10 +330,8 @@
     <string name="recipe_ban">− bez</string>
     <string name="recipe_no_offers">AI nie zna takiego słowa</string>
     <string name="recipe_itself">Tag nie może składać się z samego siebie: %s</string>
-    <string name="tags_official">Oficjalne</string>
-    <string name="tags_of_agent">AI</string>
-    <string name="tags_official_count">Oficjalne (%d)</string>
-    <string name="tags_of_agent_count">AI (%d)</string>
+    <string name="tags_official">Moje</string>
+    <string name="tags_of_agent">Od AI</string>
     <string name="tags_of_agent_none">Nie ma nowych tagów od AI</string>
     <string name="tag_accept">Zaakceptuj</string>
     <string name="tag_accept_question">Tag przejdzie do „Oficjalnych”. Na zdjęciach zostanie jako propozycja AI, dopóki go tam nie potwierdzisz.</string>
@@ -352,8 +350,6 @@
     <string name="tags_library">Biblioteka</string>
     <string name="library_all">Wszystkie</string>
     <string name="library_characters">Postacie</string>
-    <string name="tags_words">Zwykłe (%d)</string>
-    <string name="tags_characters">Postacie (%d)</string>
     <string name="tags_side_empty">Tu nie ma jeszcze żadnego tagu</string>
     <string name="tag_to_characters">Przenieś do postaci</string>
     <string name="tag_to_words">Przenieś do zwykłych</string>
@@ -443,13 +439,8 @@
     <string name="comic_plot_none">AI nie czytała jeszcze tego komiksu. Użyj „Otaguj komiksy” w zakładce AI.</string>
     <string name="comic_plot_forget">Przeczytaj od nowa</string>
     <string name="comic_plot_forgotten">Następnym razem AI przeczyta ten komiks od nowa</string>
-    <string name="tags_comics">Komiks (%d)</string>
     <string name="library_comics">Komiks</string>
     <string name="library_comic_word">fabuła komiksu</string>
-    <string name="tag_for_comics">Szukaj też w komiksach</string>
-    <string name="tag_not_for_comics">Nie szukaj w komiksach</string>
-    <string name="tag_for_comics_done">„%s” będzie sprawdzany przy tagowaniu komiksów</string>
-    <string name="tag_not_for_comics_done">„%s” nie będzie sprawdzany w fabule komiksów</string>
     <string name="agent_stories">Tworzenie historii</string>
     <string name="agent_stories_help">Wybierz foldery, zdjęcia, GIF-y lub filmy, a AI połączy w historie te ze wspólną fabułą i poszuka dalszych części tych, które już masz. Uczy się na Twoich historiach, a każdą zatwierdzasz.</string>
     <string name="agent_stories_check">Nic się nie zapisze, dopóki nie utworzysz historii. „Nie” też uczy AI.</string>
@@ -572,4 +563,15 @@
         <item quantity="many">do sprawdzenia na %d zdjęciach</item>
         <item quantity="other">do sprawdzenia na %d zdjęcia</item>
     </plurals>
+    <string name="kind_words">Zwykłe</string>
+    <string name="kind_word">Zwykły</string>
+    <string name="kind_character">Postać</string>
+    <string name="tags_of_agent_some">Od AI · %d</string>
+    <string name="tag_to_comics">Przenieś do komiksu</string>
+    <string name="tag_now_comic">„%s” jest teraz w komiksie, szuka go tylko AI od komiksów</string>
+    <string name="tag_looked_in_comics">AI szuka go w komiksach</string>
+    <string name="tags_comics_note">O te tagi pyta tylko AI od komiksów. Zwykłe tagi i postacie z komiksów są w swoich zakładkach.</string>
+    <string name="count_comics">%d kom.</string>
+    <string name="tag_add_as">Dodaj nowy tag „%s” jako</string>
+    <string name="tag_on_no_comic">jeszcze na żadnym</string>
 </resources>

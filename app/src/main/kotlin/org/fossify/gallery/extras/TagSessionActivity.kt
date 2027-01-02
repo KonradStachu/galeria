@@ -197,8 +197,10 @@ class TagSessionActivity : SimpleActivity() {
     private fun approve() {
         val item = current ?: return
         val (add, remove) = editor?.takeIf { !isBusy }?.changes() ?: return
+        val fresh = editor?.fresh(add)
         isBusy = true
         load({
+            fresh?.save(this)
             if (add.isNotEmpty() || remove.isNotEmpty()) Extras.changeTags(this, listOf(item.path), add, remove)
             val dao = Extras.dao(this)
             dao.putReviewed(listOf(Reviewed(item.key, System.currentTimeMillis())))

@@ -41,7 +41,9 @@ class TagsDialog(private val activity: BaseSimpleActivity, private val paths: Li
     private fun save() {
         val (add, remove) = editor.changes()
         val bans = editor.bans()
+        val fresh = editor.fresh(add)
         activity.load({
+            fresh.save(activity)
             Extras.changeTags(activity, paths, add, remove)
             if (bans != null) Extras.dao(activity).saveFolderBans(paths[0], bans)
         }) { callback() }
@@ -49,9 +51,9 @@ class TagsDialog(private val activity: BaseSimpleActivity, private val paths: Li
 }
 
 /** Makes official tags before any photo has them. The agent knows many already, so those are offered while typing. */
-class NewTagDialog(private val activity: BaseSimpleActivity, private val callback: () -> Unit) {
+class NewTagDialog(private val activity: BaseSimpleActivity, kind: TagKind = TagKind.WORD, private val callback: () -> Unit) {
     private val binding = DialogTagsBinding.inflate(activity.layoutInflater)
-    private val editor: TagsEditor = TagsEditor(activity, binding, emptyList()) { show() }
+    private val editor: TagsEditor = TagsEditor(activity, binding, emptyList(), usual = kind) { show() }
 
     private fun show() {
         activity.getAlertDialogBuilder()
@@ -65,10 +67,13 @@ class NewTagDialog(private val activity: BaseSimpleActivity, private val callbac
 
     private fun save(done: (List<String>) -> Unit) {
         val tags = editor.changes().first.toList()
+        val fresh = editor.fresh(tags.toSet())
         activity.load({
+            fresh.save(activity)
             tags.forEach { Extras.dao(activity).acceptTag(it, false) }
             val known = Library.read(activity).mapTo(HashSet()) { it.tag }
-            tags.filter { it !in known && it !in FILE_TAGS }
+            val kinds = TagKinds.of(activity)
+            tags.filter { it !in known && it !in FILE_TAGS && kinds.of(it) != TagKind.COMIC }
         }) { strangers ->
             if (tags.isNotEmpty()) {
                 activity.toast(if (strangers.isEmpty()) activity.getString(R.string.tag_made_known) else activity.getString(R.string.tag_made_new, strangers.joinToString()), android.widget.Toast.LENGTH_LONG)
@@ -84,7 +89,7 @@ class NewTagDialog(private val activity: BaseSimpleActivity, private val callbac
  */
 class TagsEditor(
     private val activity: BaseSimpleActivity, private val binding: DialogTagsBinding, private val paths: List<String>,
-    private val isApproving: Boolean = false, private val ready: () -> Unit
+    private val isApproving: Boolean = false, usual: TagKind = TagKind.WORD, private val ready: () -> Unit
 ) {
     private companion object {
         const val HINTS_AT_ONCE = 40
@@ -94,6 +99,16 @@ class TagsEditor(
 
     /** Tags of a folder say what belongs there, and also what does not. */
     private val isFolder = paths.size == 1 && java.io.File(paths[0]).isDirectory && !Folders.isAboutComicsLoaded(paths[0])
+
+    private val isComic = paths.isNotEmpty() && paths.all { java.io.File(it).isDirectory && Folders.isAboutComicsLoaded(it) }
+
+    // what a new tag is when nobody says anything else
+    private val usual = if (isComic) TagKind.COMIC else usual
+    // added among the tags of comics, so also words the AI of photos knows are meant for their plots
+    private val isOnlyForComics = paths.isEmpty() && usual == TagKind.COMIC
+    private var kinds: TagKinds? = null
+    private val chosenKinds = HashMap<String, TagKind>()
+    private val plotWords = PlotTags.LIBRARY.filter { !isOffLimits(it) }
 
     private val before = LinkedHashMap<String, State>()
     private val now = LinkedHashMap<String, State>()
@@ -108,6 +123,7 @@ class TagsEditor(
 
     init {
         activity.load({
+            kinds = TagKinds.of(activity)
             val banned = if (isFolder) Extras.dao(activity).folderBans().filter { it.path.equals(paths[0], true) }.map { it.tag } else emptyList()
             Triple(Extras.tagsOf(activity, paths), Extras.dao(activity).tagCounts(), Extras.dao(activity).mainTags().toSet()) to banned
         }) { (found, banned) ->
@@ -138,7 +154,9 @@ class TagsEditor(
     private fun show() {
         val text = activity.getProperTextColor()
         binding.tagsInput.setColors(text, activity.getProperPrimaryColor(), activity.getProperBackgroundColor())
-        listOf(binding.tagsPartial, binding.tagsHereTitle, binding.tagsOthersTitle, binding.tagsLibraryTitle).forEach { it.setTextColor(text) }
+        listOf(binding.tagsPartial, binding.tagsHereTitle, binding.tagsOthersTitle, binding.tagsLibraryTitle, binding.tagsAddAsTitle).forEach { it.setTextColor(text) }
+        listOf(binding.tagsComicFirstTitle to TagKind.COMIC, binding.tagsComicLastTitle to TagKind.COMIC, binding.tagsCharactersTitle to TagKind.CHARACTER)
+            .forEach { (title, kind) -> title.setTextColor(kind.color(activity)) }
         binding.tagsAdd.applyColorFilter(text)
         // nothing pops up over the field, matching tags only move to the front of the list below
         binding.tagsInput.doAfterTextChanged {
@@ -171,12 +189,41 @@ class TagsEditor(
         binding.tagsInput.setText("")
     }
 
-    /** Typing leaves only what matches: tags of the photo, own ones and, apart from them, everything the agent knows. */
+    private fun kindOf(tag: String) = chosenKinds[tag] ?: if (tag in own || tag in before) kinds?.of(tag) ?: TagKind.WORD else when {
+        isOnlyForComics -> TagKind.COMIC
+        tag in libraryNames || tag in PlotTags.KNOWN -> kinds?.of(tag) ?: TagKind.WORD
+        else -> usual
+    }
+
+    /** A new tag can be of any kind, the filled one is what the plus gives. */
+    private fun drawNew(typed: String) {
+        binding.tagsAddAs.removeAllViews()
+        val isNew = typed.isNotEmpty() && typed !in now && typed !in own && typed !in FILE_TAGS
+        binding.tagsAddAsTitle.beVisibleIf(isNew)
+        if (!isNew) return
+        binding.tagsAddAsTitle.text = activity.getString(R.string.tag_add_as, typed)
+        val likely = kindOf(typed)
+        (listOf(likely) + TagKind.entries.filter { it != likely }).forEach { kind ->
+            binding.tagsAddAs.addView(activity.makeChip(activity.getString(kind.one), if (kind == likely) ChipLook.ON else ChipLook.OFF, kind).apply {
+                setOnClickListener {
+                    chosenKinds[typed] = kind
+                    addTyped()
+                }
+            })
+        }
+    }
+
+    /** What is new in [tags], to be sorted in the background before they are saved. */
+    fun fresh(tags: Set<String>) = TagKinds.Fresh(tags, (if (isOnlyForComics) tags.filter { it !in own }.associateWith { TagKind.COMIC } else emptyMap()) + chosenKinds, usual)
+
+    /** Typing leaves only what matches: tags of the photo, own ones by kinds and, apart from them, everything the agent knows. */
     private fun draw() {
         binding.tagsChips.removeAllViews()
-        binding.tagsOthers.removeAllViews()
+        val comics = if (isComic || usual == TagKind.COMIC) binding.tagsComicFirst else binding.tagsComicLast
+        listOf(binding.tagsOthers, binding.tagsComicFirst, binding.tagsCharacters, binding.tagsComicLast).forEach { it.removeAllViews() }
         val typed = cleanTag(binding.tagsInput.text.toString().substringAfterLast(','))
         val isTyping = typed.isNotEmpty()
+        drawNew(typed)
         // guesses of the agent that nobody accepted are not own tags, they wait among those it knows
         val fits = { tag: String, state: State -> !isTyping || tag.contains(typed) && (state != State.NONE || tag in own || tag !in libraryNames) }
         now.entries.filter { fits(it.key, it.value) }.sortedWith(compareByDescending<Map.Entry<String, State>> { isTyping && it.key.startsWith(typed) }.thenBy { it.value.ordinal })
@@ -191,17 +238,29 @@ class TagsEditor(
                 }
                 // a new tag is not chosen from those there already, they only show up when typed again
                 if (state == State.NONE && paths.isEmpty() && !isTyping) return@forEach
+                val kind = kindOf(tag)
+                // a plot is not what photos have, so these are there only when looked for
+                if (state == State.NONE && kind == TagKind.COMIC && !isComic && !isTyping) return@forEach
+                val group = if (state != State.NONE) binding.tagsChips else when (kind) {
+                    TagKind.WORD -> binding.tagsOthers
+                    TagKind.CHARACTER -> binding.tagsCharacters
+                    TagKind.COMIC -> comics
+                }
                 // drawn on every letter, so the chips are kept
-                (if (state == State.NONE) binding.tagsOthers else binding.tagsChips).addView(chips.getOrPut(tag to look) {
-                    activity.makeChip(if (look == ChipLook.BANNED) "✕ $tag" else tag, look).apply { setOnClickListener { toggle(tag) } }
+                group.addView(chips.getOrPut(tag to look) {
+                    activity.makeChip(if (look == ChipLook.BANNED) "✕ $tag" else tag, look, kind).apply { setOnClickListener { toggle(tag) } }
                 })
             }
         // "miku" is a stranger to the agent, "hatsune miku" is not
         binding.tagsLibrary.removeAllViews()
-        hints = if (isTyping) Library.search(library, typed).map { it.tag }.filter { it !in own && (now[it] ?: State.NONE) == State.NONE } else emptyList()
+        if (isTyping) plotWords.filter { typed in it && it !in now && kindOf(it) == TagKind.COMIC }.forEach { comics.addView(hint(it)) }
+        hints = if (isTyping) Library.search(library, typed).map { it.tag }.filter { it !in own && (now[it] ?: State.NONE) == State.NONE && kindOf(it) != TagKind.COMIC } else emptyList()
         addHints()
         binding.tagsLibraryTitle.beVisibleIf(hints.isNotEmpty())
-        binding.tagsOthersTitle.setText(if (isTyping) R.string.tags_own else R.string.tags_others)
+        binding.tagsOthersTitle.setText(if (isTyping) R.string.tags_own else if (binding.tagsCharacters.childCount + comics.childCount > 0) R.string.kind_words else R.string.tags_others)
+        binding.tagsComicFirstTitle.beVisibleIf(binding.tagsComicFirst.childCount > 0)
+        binding.tagsComicLastTitle.beVisibleIf(binding.tagsComicLast.childCount > 0)
+        binding.tagsCharactersTitle.beVisibleIf(binding.tagsCharacters.childCount > 0)
         binding.tagsHereTitle.beVisibleIf(binding.tagsChips.childCount > 0)
         binding.tagsOthersTitle.beVisibleIf(binding.tagsOthers.childCount > 0)
         if (isFolder) {
@@ -220,12 +279,14 @@ class TagsEditor(
     private fun addHints() {
         val shown = binding.tagsLibrary.childCount
         hints.subList(shown, minOf(shown + HINTS_AT_ONCE, hints.size)).forEach { hint ->
-            binding.tagsLibrary.addView(activity.makeChip(hint, ChipLook.OFF).apply {
-                setOnClickListener {
-                    now[hint] = State.ALL
-                    binding.tagsInput.setText("")
-                }
-            })
+            binding.tagsLibrary.addView(hint(hint))
+        }
+    }
+
+    private fun hint(tag: String) = activity.makeChip(tag, ChipLook.OFF, kindOf(tag)).apply {
+        setOnClickListener {
+            now[tag] = State.ALL
+            binding.tagsInput.setText("")
         }
     }
 

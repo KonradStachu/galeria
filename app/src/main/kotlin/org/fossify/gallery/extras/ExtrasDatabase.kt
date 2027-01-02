@@ -207,9 +207,9 @@ abstract class ExtrasDao {
     @Query("SELECT tag FROM main_tags UNION SELECT DISTINCT tag FROM tags WHERE source <> 1")
     abstract fun mainTags(): List<String>
 
-    /** Accepted as official, without those only given by hand somewhere. */
-    @Query("SELECT tag FROM main_tags")
-    abstract fun acceptedTags(): List<String>
+    /** Which of [tags] are on any photo. */
+    @Query("SELECT DISTINCT tag FROM tags WHERE tag IN (:tags) AND ckey NOT LIKE 'comic:%'")
+    abstract fun onPhotos(tags: List<String>): List<String>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     abstract fun addMainTags(tags: List<MainTag>)

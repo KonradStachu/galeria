@@ -330,10 +330,8 @@
     <string name="recipe_ban">− without</string>
     <string name="recipe_no_offers">The AI knows no such word</string>
     <string name="recipe_itself">A tag cannot be made of itself: %s</string>
-    <string name="tags_official">Official</string>
-    <string name="tags_of_agent">AI</string>
-    <string name="tags_official_count">Official (%d)</string>
-    <string name="tags_of_agent_count">AI (%d)</string>
+    <string name="tags_official">Mine</string>
+    <string name="tags_of_agent">From AI</string>
     <string name="tags_of_agent_none">No new tags from the AI</string>
     <string name="tag_accept">Accept</string>
     <string name="tag_accept_question">The tag moves to Official. On photos it stays a guess of the AI until you confirm it there.</string>
@@ -352,8 +350,6 @@
     <string name="tags_library">Library</string>
     <string name="library_all">All</string>
     <string name="library_characters">Characters</string>
-    <string name="tags_words">Words (%d)</string>
-    <string name="tags_characters">Characters (%d)</string>
     <string name="tags_side_empty">No tags here yet</string>
     <string name="tag_to_characters">Move to characters</string>
     <string name="tag_to_words">Move to words</string>
@@ -443,13 +439,8 @@
     <string name="comic_plot_none">The AI has not read this comic yet. Use “Tag comics” on the AI screen.</string>
     <string name="comic_plot_forget">Read it again</string>
     <string name="comic_plot_forgotten">Next time the AI will read this comic anew</string>
-    <string name="tags_comics">Comics (%d)</string>
     <string name="library_comics">Comics</string>
     <string name="library_comic_word">the plot of a comic</string>
-    <string name="tag_for_comics">Look for it in comics too</string>
-    <string name="tag_not_for_comics">Do not look for it in comics</string>
-    <string name="tag_for_comics_done">“%s” will be checked when comics are tagged</string>
-    <string name="tag_not_for_comics_done">“%s” will not be checked in the plots of comics</string>
     <string name="agent_stories">Create stories</string>
     <string name="agent_stories_help">Choose folders, photos, GIFs or films. The AI puts those with a common plot into stories and looks for more of the stories you have. It learns from your stories, and you accept each one.</string>
     <string name="agent_stories_check">Nothing is saved until you create a story. “No” teaches the AI too.</string>
@@ -560,4 +551,15 @@
         <item quantity="one">to check on %d photo</item>
         <item quantity="other">to check on %d photos</item>
     </plurals>
+    <string name="kind_words">Ordinary</string>
+    <string name="kind_word">Ordinary</string>
+    <string name="kind_character">Character</string>
+    <string name="tags_of_agent_some">From AI · %d</string>
+    <string name="tag_to_comics">Move to comic tags</string>
+    <string name="tag_now_comic">“%s” is a comic tag now, only the AI of comics looks for it</string>
+    <string name="tag_looked_in_comics">AI looks for it in comics</string>
+    <string name="tags_comics_note">Only the AI of comics asks about these tags. Ordinary tags and characters from comics are in their own tabs.</string>
+    <string name="count_comics">%d com.</string>
+    <string name="tag_add_as">Add the new tag “%s” as</string>
+    <string name="tag_on_no_comic">on none yet</string>
 </resources>
