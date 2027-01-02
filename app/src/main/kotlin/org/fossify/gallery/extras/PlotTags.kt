@@ -61,15 +61,18 @@ object PlotTags {
 
     /**
      * Reads those of [comics] (by key) that were not read yet, and asks about tags nobody has asked about. Each comic is saved at once, so
-     * stopping loses at most the one being read. Returns how many could not be read.
+     * stopping loses at most the one being read. One the model has refused to describe is asked about again only when chosen alone, since
+     * the answer would take minutes and most likely be the same.
      */
-    fun read(context: Context, comics: Map<String, Comic>, open: () -> PlotReader, isStopped: () -> Boolean, progress: (done: Int, total: Int, secondsLeft: Long) -> Unit): Int {
+    fun read(context: Context, comics: Map<String, Comic>, open: () -> PlotReader, isStopped: () -> Boolean, progress: (done: Int, total: Int, secondsLeft: Long) -> Unit): Unread {
         val dao = Extras.dao(context)
         val words = words(context)
-        val plots = comics.keys.chunked(500).flatMap(dao::plotsOf).associateByTo(HashMap()) { it.ckey }
+        val plots = comics.keys.chunked(500).flatMap(dao::plotsOf).filterNot { isRefusal(it.text) }.associateByTo(HashMap()) { it.ckey }
         val asked = comics.keys.chunked(500).flatMap(dao::plotOdds).groupBy { it.ckey }.mapValues { entry -> entry.value.mapTo(HashSet()) { it.tag } }
-        val left = comics.filterKeys { it !in plots || words.any { word -> word !in asked[it].orEmpty() } }
-        if (left.isEmpty() || isStopped()) return 0
+        val refused = if (comics.size > 1) comics.keys.filterTo(LinkedHashSet()) { it !in plots && it in context.config.refusedComics } else LinkedHashSet()
+        fun unread(failed: Int) = Unread(failed, refused.map { comics.getValue(it).name })
+        val left = comics.filterKeys { it !in refused && (it !in plots || words.any { word -> word !in asked[it].orEmpty() }) }
+        if (left.isEmpty() || isStopped()) return unread(0)
         // those already read take seconds
         val unread = left.keys.count { it !in plots }
         var failed = 0
@@ -103,6 +106,12 @@ object PlotTags {
                             if (!isStopped()) failed++
                             return@forEachIndexed
                         }
+                        if (isRefusal(text)) {
+                            refused.add(key)
+                            context.config.refusedComics += key
+                            return@forEachIndexed
+                        }
+                        context.config.refusedComics -= key
                         plots[key] = Plot(key, text).also(dao::putPlot)
                     }
                     val fresh = words.filter { it !in asked[key].orEmpty() }
@@ -120,8 +129,19 @@ object PlotTags {
                 watcher.join()
             }
         }
-        return failed
+        return unread(failed)
     }
+
+    /** [refused] are names of comics that the model did not want to describe. */
+    class Unread(val failed: Int, val refused: List<String>)
+
+    private val REFUSAL = Regex(
+        "^\\W*(i('m| am) sorry|sorry\\b|i apologi[sz]e|as an ai\\b|i('m| am) (unable|not able) to|i (can't|cannot|can not|won't|will not) " +
+            "(help|assist|provide|describe|summari[sz]e|create|generate|write|fulfil|comply|process|continue|engage|analy[sz]e|discuss|share|offer|produce|view))"
+    )
+
+    /** "I can't help with that" is no plot, and tags would be made up from it. */
+    fun isRefusal(text: String) = REFUSAL.containsMatchIn(text.trim().lowercase().replace('\u2019', '\''))
 
     /** Tags for comics with [keys], with what the owner has decided about earlier ones taken into account. */
     fun found(context: Context, keys: Set<String>): List<GuessScore> {

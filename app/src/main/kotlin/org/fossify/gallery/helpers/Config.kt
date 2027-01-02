@@ -406,6 +406,11 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getStringSet("comic_tags", emptySet())!!.toSet()
         set(comicTags) = prefs.edit().putStringSet("comic_tags", comicTags).apply()
 
+    /** Keys of comics that the model did not want to describe. */
+    var refusedComics: Set<String>
+        get() = prefs.getStringSet("refused_comics", emptySet())!!.toSet()
+        set(refusedComics) = prefs.edit().putStringSet("refused_comics", refusedComics).apply()
+
     /** Words of plots that the owner wants among the ordinary ones. */
     var wordTags: Set<String>
         get() = prefs.getStringSet("word_tags", emptySet())!!.toSet()

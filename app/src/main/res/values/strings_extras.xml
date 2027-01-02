@@ -416,6 +416,7 @@
     <string name="comics_none">There are no comics. Mark a folder with one through ⋮ → Folder type.</string>
     <string name="comics_done">Tagged comics: %1$d, tags: %2$d</string>
     <string name="comics_pace">Reading one took %1$d min %2$d s</string>
+    <string name="comics_refused">The AI did not want to describe: %1$d (%2$s). You can tag them yourself, or try again with one comic chosen.</string>
     <string name="comics_failed">Could not be read: %d</string>
     <string name="comics_no_memory">too little free memory for the model for comics</string>
     <string name="comics_no_processor">the engine of the model does not work on this phone</string>

@@ -45,7 +45,8 @@ fun describe(context: Context, state: Agent.State): String = when (state.phase) 
     } ?: state.comics?.let {
         listOfNotNull(
             context.getString(R.string.comics_done, it.comics, it.tags), it.secondsEach.takeIf { one -> one > 0 }?.let { one -> context.getString(R.string.comics_pace, one / 60, one % 60) },
-            it.failed.takeIf { bad -> bad > 0 }?.let { bad -> context.getString(R.string.comics_failed, bad) }
+            it.failed.takeIf { bad -> bad > 0 }?.let { bad -> context.getString(R.string.comics_failed, bad) },
+            it.refused.takeIf { names -> names.isNotEmpty() }?.let { names -> context.getString(R.string.comics_refused, names.size, names.joinToString()) }
         ).joinToString("\n")
     } ?: state.stories?.let {
         listOfNotNull(

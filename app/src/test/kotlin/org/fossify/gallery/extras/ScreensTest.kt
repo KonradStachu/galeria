@@ -4207,12 +4207,12 @@ class ScreensTest {
     }
 
     /** Remembers what it was asked. The plot of "akcja1" is about revenge. */
-    private class FakeReader(private val log: ArrayList<String>) : PlotReader {
+    private class FakeReader(private val log: ArrayList<String>, private val refused: String = "") : PlotReader {
         override fun read(pages: List<PageView>, question: String, progress: (Float) -> Unit): String? {
             val comic = File(pages[0].path).parentFile!!.name
             log.add("read $comic ${pages.size}")
             progress(1f)
-            return "Plot of $comic"
+            return if (comic == refused) "I'm sorry, but I can't describe this." else "Plot of $comic"
         }
 
         override fun judge(text: String, questions: List<String>): FloatArray {
@@ -4269,6 +4269,24 @@ class ScreensTest {
         log.clear()
         run(comics[0])
         assertTrue("nothing left to ask", log.isEmpty())
+
+        // a refusal is not taken for a plot, the others are still tagged, and it is asked again only when chosen alone
+        fun refusing(vararg chosen: String) {
+            log.clear()
+            background { Agent.work(app, chosen.toList(), Agent.Job.COMICS, { FakeReader(log, "akcja1") }, { eyes }) }
+        }
+        val key = background { Extras.index(app, listOf(comics[0])).getValue(comics[0]) }
+        background { Extras.dao(app).forgetPlot(key) }
+        refusing(path("komiksy"))
+        assertEquals(listOf("read akcja1 10", "close"), log)
+        assertEquals(listOf("akcja1"), Agent.state.comics!!.refused)
+        assertTrue(background { Extras.dao(app).plotsOf(listOf(key)) + Extras.dao(app).plotOdds(listOf(key)) }.isEmpty())
+        refusing(path("komiksy"))
+        assertTrue("not again with others", log.isEmpty() && Agent.state.comics!!.refused == listOf("akcja1"))
+        refusing(comics[0])
+        assertEquals(listOf("read akcja1 10", "close"), log)
+        run(comics[0])
+        assertTrue("described in the end", app.config.refusedComics.isEmpty() && background { Extras.dao(app).plotsOf(listOf(key)) }.size == 1)
 
         // apart from photos in the list of tags
         val screen = open(TagManagerActivity::class.java)

@@ -41,7 +41,7 @@ object Agent {
     class Expansion(val found: List<TagCount>, val strangers: List<String>, val isWhole: Boolean = true)
 
     /** [tags] given to [comics], [failed] of them could not be read. [secondsEach] is what reading one took. */
-    class ComicReport(val comics: Int, val tags: Int, val failed: Int, val secondsEach: Int)
+    class ComicReport(val comics: Int, val tags: Int, val failed: Int, val secondsEach: Int, val refused: List<String>)
 
     class State(
         val phase: Phase = Phase.IDLE, val done: Int = 0, val total: Int = 0, val secondsLeft: Long = -1,
@@ -135,11 +135,11 @@ object Agent {
         val targets = everything.filterValues { it.isTarget && it.path in comics }
         look(context, targets.mapValues { it.value.files }, emptySet(), open)
         state = State(Phase.LOOKING)
-        val failed = PlotTags.read(context, targets.mapValues { comics.getValue(it.value.path) }, openReader, { isStopped }) { done, total, left -> state = State(Phase.LOOKING, done, total, left) }
+        val unread = PlotTags.read(context, targets.mapValues { comics.getValue(it.value.path) }, openReader, { isStopped }) { done, total, left -> state = State(Phase.LOOKING, done, total, left) }
         state = State(Phase.TAGGING, state.done, state.total)
         val report = tag(context, everything, targets.keys, isBold = false, hasSecondChances = false, open, PlotTags.found(context, targets.keys))
         tagged = targets.filterKeys(report.taggedKeys::contains).values.map { it.path }
-        return State(Phase.DONE, comics = ComicReport(report.photos, report.tags, failed, context.config.plotSeconds))
+        return State(Phase.DONE, comics = ComicReport(report.photos, report.tags, unread.failed, context.config.plotSeconds, unread.refused))
     }
 
     private fun run(context: Context, only: List<String>?, job: Job, open: () -> Eyes, openReader: () -> PlotReader): State {

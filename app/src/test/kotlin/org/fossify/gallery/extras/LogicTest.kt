@@ -108,6 +108,8 @@ class LogicTest {
         assertTrue(stricter > 1.3f && looser < 0.95f)
         val between = PlotTags.enoughFor(listOf(2.5f, 2.6f, 3f, 2.8f), listOf(1.1f, 1.3f, 1.5f, 1.2f))
         assertTrue("$between", between > 1.3f && between < 2.5f)
+        listOf("I'm sorry, but I can't help with that.", "I can\u2019t assist with this request.", "I cannot provide a summary of these pages.", "**Sorry**, no.").forEach { assertTrue(it, PlotTags.isRefusal(it)) }
+        listOf("A young man cannot help his sister and says he is sorry.", "I cannot tell their names, but a knight fights a dragon.", "The story follows an assistant.").forEach { assertTrue(it, !PlotTags.isRefusal(it)) }
         assertEquals("no tag twice", PlotTags.LIBRARY.size, PlotTags.LIBRARY.toSet().size)
     }
 
