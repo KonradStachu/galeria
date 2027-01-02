@@ -35,21 +35,43 @@ object ComicMove {
             val from = File(path)
             val files = from.walkTopDown().filter { it.isFile }.map { it.path }.toList()
             val to = move(from, File(place), isCopy) ?: return@count false
-            val pairs = files.map { it to to.path + it.drop(path.length) }
             if (isCopy) {
                 ComicOrder.set(context, to.path, order)
+                scan(context, files.map { to.path + it.drop(path.length) })
             } else {
-                pairs.forEach { (old, new) -> context.updateDBMediaPath(old, new) }
-                Folders.renamed(context, path, to.path)
-                from.walkTopDown().map { it.path }.plus(pairs.map { it.first.getParentPath() }).plus(path).distinct().forEach { context.directoryDB.deleteDirPath(it) }
+                follow(context, path, to.path, files)
             }
             // it was a comic only because of the folder it was in
             if (Folders.kindOf(to.path, Folders.types(context)) != kind) Folders.setType(context, to.path, kind)
-            if (!isCopy) pairs.forEach { (old, _) -> Extras.dao(context).deleteKey(old) }
-            MediaScannerConnection.scanFile(context.applicationContext, (if (isCopy) pairs.map { it.second } else pairs.flatMap { it.toList() }).toTypedArray(), null, null)
             true
         }.also { Extras.forgetSeen() }
     }
+
+    /** [name] can be taken, then it gets a number. Returns the new path, null when nothing has changed. */
+    fun rename(context: Context, path: String, name: String): String? {
+        val from = File(path)
+        if (!from.isDirectory || from.name == name) return null
+        val files = from.walkTopDown().filter { it.isFile }.map { it.path }.toList()
+        var to = File(from.parentFile, name)
+        var number = 2
+        while (to.exists() && !to.path.equals(path, true)) to = File(from.parentFile, "$name ${number++}")
+        if (!from.renameTo(to)) return null
+        follow(context, path, to.path, files)
+        Extras.forgetSeen()
+        return to.path
+    }
+
+    /** Everything remembered about a folder goes with it. [files] are its old ones. */
+    private fun follow(context: Context, old: String, new: String, files: List<String>) {
+        val moved = files.map { new + it.drop(old.length) }
+        files.zip(moved).forEach { (from, to) -> context.updateDBMediaPath(from, to) }
+        Folders.renamed(context, old, new)
+        (files.map { it.getParentPath() } + old).distinct().forEach { context.directoryDB.deleteDirPath(it) }
+        files.forEach { Extras.dao(context).deleteKey(it) }
+        scan(context, files + moved)
+    }
+
+    private fun scan(context: Context, files: List<String>) = MediaScannerConnection.scanFile(context.applicationContext, files.toTypedArray(), null, null)
 
     private fun move(from: File, place: File, isCopy: Boolean): File? {
         if (!from.isDirectory || (!place.isDirectory && !place.mkdirs())) return null

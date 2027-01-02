@@ -430,6 +430,22 @@
     <string name="comics_large">Thorough</string>
     <string name="comics_small_about">The smaller model. It reads about 3 times as fast, and the tags it was the surest of were as often right in a trial. It mixes up who is who more often, so its plots can be worse.</string>
     <string name="comics_large_about">The larger model. It describes the plot better, but reads much longer. Good for a few chosen comics.</string>
+    <string name="comic_names">Names of comics</string>
+    <string name="comic_names_help">Tap a proposal to change it or to read the plot. A new name renames the folder, and the tags stay.</string>
+    <string name="comic_names_none">No names are proposed. They are made when AI reads comics in “Tag comics”.</string>
+    <string name="comic_names_all">Name all (%d)</string>
+    <string name="comic_names_all_question">Rename the folders of these comics: %d? Until you leave this screen, each can be taken back.</string>
+    <string name="comic_names_failed">Could not be renamed: %d</string>
+    <string name="comic_name_use">Name it</string>
+    <string name="comic_name_refuse">Refuse the name</string>
+    <string name="comic_name_undo">Bring the old name back</string>
+    <string name="comic_name_now">now: %s</string>
+    <string name="comic_name_before">before: %s</string>
+    <string name="comic_name_wrong">A folder cannot be called that</string>
+    <plurals name="comic_names_waiting">
+        <item quantity="one">%d name proposed by AI</item>
+        <item quantity="other">%d names proposed by AI</item>
+    </plurals>
     <string name="comics_failed">Could not be read: %d</string>
     <string name="comics_no_memory">too little free memory for the model for comics</string>
     <string name="comics_no_processor">the engine of the model does not work on this phone</string>

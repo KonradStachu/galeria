@@ -19,6 +19,9 @@ interface PlotReader : AutoCloseable {
     /** For each of [questions] about [text], how much likelier a yes is than a no, 0 for both the same. Null when stopped. */
     fun judge(text: String, questions: List<String>): FloatArray?
 
+    /** What to call a comic with this [cover], see [ComicNames.questionAbout]. Null when it could not, or was stopped. */
+    fun name(cover: PageView, question: String): String?
+
     /** From another thread. */
     fun stop()
 }
@@ -120,6 +123,8 @@ class ModelReader(model: File, eyes: File, private val kind: PlotModel.Kind) : P
 
     /** [reason] is "model", "eyes", "memory" or "processor". */
     class CannotRead(val reason: String) : Exception(reason)
+
+    override fun name(cover: PageView, question: String) = read(listOf(cover), question) {}
 
     override fun read(pages: List<PageView>, question: String, progress: (Float) -> Unit): String? {
         val sizes = ArrayList<Int>()

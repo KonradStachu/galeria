@@ -105,6 +105,7 @@ import org.fossify.gallery.extras.RandomActivity
 import org.fossify.gallery.extras.ClearTagsDialog
 import org.fossify.gallery.extras.TagsDialog
 import org.fossify.gallery.extras.moveComics
+import org.fossify.gallery.extras.showPlot
 import org.fossify.gallery.extras.load
 import org.fossify.gallery.helpers.DIRECTORY
 import org.fossify.gallery.helpers.FOLDER_MEDIA_CNT_BRACKETS
@@ -222,6 +223,7 @@ class DirectoryAdapter(
             findItem(R.id.cab_folder_type).isVisible = isPlainFolder
             findItem(R.id.cab_clear_tags).isVisible = isPlainFolder
             findItem(R.id.cab_comic_tags).isVisible = areComics || isComicSet
+            findItem(R.id.cab_comic_plot).isVisible = areComics && isOneItemSelected
             findItem(R.id.cab_comic_tags).setTitle(if (kind == Folders.COMIC_SET) R.string.comic_set_tags else R.string.comic_tags)
 
             checkHideBtnVisibility(this, selectedPaths)
@@ -251,6 +253,7 @@ class DirectoryAdapter(
             R.id.cab_shuffle_order -> shuffleOrder()
             R.id.cab_folder_type -> chooseType()
             R.id.cab_comic_tags, R.id.cab_folder_tags -> TagsDialog(activity, getSelectedPaths()) { finishActMode() }
+            R.id.cab_comic_plot -> getFirstSelectedItemPath()?.let { activity.showPlot(it) }
             R.id.cab_clear_tags -> ClearTagsDialog(activity, getSelectedPaths()) { finishActMode() }
             R.id.cab_unlock -> unlockFolder()
             R.id.cab_copy_to -> copyFilesTo()

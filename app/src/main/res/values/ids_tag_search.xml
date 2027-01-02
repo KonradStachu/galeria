@@ -64,4 +64,6 @@
     <item name="comics_download_2" type="id" />
     <item name="tag_side_note" type="id" />
     <item name="comics_kinds" type="id" />
+    <item name="agent_comic_names" type="id" />
+    <item name="comic_name_field" type="id" />
 </resources>

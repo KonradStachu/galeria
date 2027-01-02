@@ -76,6 +76,10 @@ data class MadeByAi(@PrimaryKey val ckey: String, val sure: Float)
 @Entity(tableName = "plots")
 data class Plot(@PrimaryKey val ckey: String, val text: String)
 
+/** What the model would call a comic. [state] is one of those in [ComicNames]. */
+@Entity(tableName = "comic_names")
+data class ComicName(@PrimaryKey val ckey: String, val name: String, val state: Int)
+
 /** How much likelier it is that a tag fits the plot than that it does not, see [PlotReader.judge]. */
 @Entity(tableName = "plot_odds", primaryKeys = ["ckey", "tag"])
 data class PlotOdds(val ckey: String, val tag: String, val odds: Float)
@@ -398,6 +402,15 @@ abstract class ExtrasDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract fun putPlot(row: Plot)
 
+    @Query("SELECT * FROM comic_names")
+    abstract fun comicNames(): List<ComicName>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract fun putComicName(row: ComicName)
+
+    @Query("DELETE FROM comic_names WHERE ckey = :key")
+    abstract fun deleteComicName(key: String)
+
     @Query("DELETE FROM plots WHERE ckey = :key")
     abstract fun deletePlot(key: String)
 
@@ -418,6 +431,7 @@ abstract class ExtrasDao {
     open fun forgetPlot(key: String) {
         deletePlot(key)
         deletePlotOdds(key)
+        deleteComicName(key)
     }
 
     @Query("SELECT * FROM made_by_ai")
@@ -945,8 +959,8 @@ abstract class ExtrasDao {
 @Database(
     entities = [MediaKey::class, TagRow::class, Story::class, StoryItem::class, Reaction::class, ViewStat::class,
         FolderType::class, PhotoOrder::class, LikedTag::class, MainTag::class,
-        Look::class, RejectedTag::class, AgentBefore::class, Placed::class, TagChange::class, ConfirmedTag::class, Reviewed::class, RecipePart::class, AcceptedTag::class, FolderBan::class, LogPhoto::class, GuessScore::class, HeldTag::class, Middle::class, MadeByAi::class, SecondChance::class, Plot::class, PlotOdds::class],
-    version = 17,
+        Look::class, RejectedTag::class, AgentBefore::class, Placed::class, TagChange::class, ConfirmedTag::class, Reviewed::class, RecipePart::class, AcceptedTag::class, FolderBan::class, LogPhoto::class, GuessScore::class, HeldTag::class, Middle::class, MadeByAi::class, SecondChance::class, Plot::class, PlotOdds::class, ComicName::class],
+    version = 18,
     exportSchema = false
 )
 abstract class ExtrasDatabase : RoomDatabase() {
@@ -958,7 +972,7 @@ abstract class ExtrasDatabase : RoomDatabase() {
 
         fun get(context: Context): ExtrasDatabase = db ?: synchronized(this) {
             db ?: Room.databaseBuilder(context.applicationContext, ExtrasDatabase::class.java, "extras.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18)
                 .build().also { db = it }
         }
 
@@ -987,6 +1001,12 @@ abstract class ExtrasDatabase : RoomDatabase() {
         private val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE IF NOT EXISTS `placed` (`ckey` TEXT NOT NULL, PRIMARY KEY(`ckey`))")
+            }
+        }
+
+        private val MIGRATION_17_18 = object : Migration(17, 18) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `comic_names` (`ckey` TEXT NOT NULL, `name` TEXT NOT NULL, `state` INTEGER NOT NULL, PRIMARY KEY(`ckey`))")
             }
         }
 

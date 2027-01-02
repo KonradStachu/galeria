@@ -210,6 +210,12 @@
             android:label="@string/agent_comics" />
 
         <activity
+            android:name=".extras.ComicNamesActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/comic_names" />
+
+        <activity
             android:name=".extras.RefusedActivity"
             android:configChanges="orientation"
             android:exported="false"

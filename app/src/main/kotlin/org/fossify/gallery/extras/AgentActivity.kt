@@ -81,6 +81,8 @@ class AgentActivity : ExtrasListActivity() {
     private lateinit var expand: Card
     private lateinit var analyze: Card
     private lateinit var comics: Card
+    private lateinit var names: Card
+    private var proposedNames = 0
     private lateinit var oneSwitch: com.google.android.material.materialswitch.MaterialSwitch
     private var looked = -1
     private var wasTagging = false
@@ -129,6 +131,9 @@ class AgentActivity : ExtrasListActivity() {
                 else AgentPickActivity.start(this, Agent.Job.COMICS)
             }
         }
+        names = card(R.id.agent_comic_names, R.drawable.ic_comic_vector, R.string.comic_names, R.string.comic_names_none) {
+            startActivity(android.content.Intent(this, ComicNamesActivity::class.java))
+        }
         one = card(R.id.agent_one_character, R.drawable.ic_agent_plain_vector, R.string.one_character, R.string.one_character_help) { oneSwitch.toggle() }
         oneSwitch = com.google.android.material.materialswitch.MaterialSwitch(this).apply {
             id = R.id.agent_one_character_switch
@@ -141,7 +146,7 @@ class AgentActivity : ExtrasListActivity() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(margin, margin / 2, margin, margin)
-            listOf(status, progress, tags.view, expand.view, folders.view, checkTags.view, checkFolders.view, recipes.view, stories.view, comics.view, analyze.view, one.view).forEach {
+            listOf(status, progress, tags.view, expand.view, folders.view, checkTags.view, checkFolders.view, recipes.view, stories.view, comics.view, names.view, analyze.view, one.view).forEach {
                 addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = margin })
             }
         }
@@ -224,8 +229,9 @@ class AgentActivity : ExtrasListActivity() {
 
     override fun onResume() {
         super.onResume()
-        load({ Extras.dao(this).lookedAt().size }) {
-            looked = it
+        load({ Extras.dao(this).lookedAt().size to ComicNames.proposals(this).size }) { (count, proposed) ->
+            looked = count
+            proposedNames = proposed
             refresh()
         }
         tick()
@@ -236,7 +242,13 @@ class AgentActivity : ExtrasListActivity() {
         timer.removeCallbacksAndMessages(null)
     }
 
-    override fun agentStateChanged() = refresh()
+    override fun agentStateChanged() {
+        refresh()
+        if (!Agent.state.isBusy && Agent.state.comics != null) load({ ComicNames.proposals(this).size }) {
+            proposedNames = it
+            refresh()
+        }
+    }
 
     private fun tick() {
         refresh()
@@ -246,7 +258,9 @@ class AgentActivity : ExtrasListActivity() {
     private fun refresh() {
         val state = Agent.state
         val isReady = config.wasGalleryAnalyzed
-        listOf(tags, folders, checkTags, checkFolders, recipes, stories, expand, comics).forEach { paint(it, isReady && !state.isBusy) }
+        listOf(tags, folders, checkTags, checkFolders, recipes, stories, expand, comics, names).forEach { paint(it, isReady && !state.isBusy) }
+        names.view.beVisibleIf(proposedNames > 0)
+        names.text.text = resources.getQuantityString(R.plurals.comic_names_waiting, proposedNames, proposedNames)
         paint(one, !state.isBusy)
         oneSwitch.isEnabled = !state.isBusy
         paint(analyze, !state.isBusy, isGreen = !isReady && !state.isBusy)

@@ -110,6 +110,10 @@ class LogicTest {
         assertTrue("$between", between > 1.3f && between < 2.5f)
         listOf("I'm sorry, but I can't help with that.", "I can\u2019t assist with this request.", "I cannot provide a summary of these pages.", "**Sorry**, no.").forEach { assertTrue(it, PlotTags.isRefusal(it)) }
         listOf("A young man cannot help his sister and says he is sorry.", "I cannot tell their names, but a knight fights a dragon.", "The story follows an assistant.").forEach { assertTrue(it, !PlotTags.isRefusal(it)) }
+        assertEquals("Mutant Exodus", ComicNames.clean("The cover has no printed title. Based on the story, here is one that fits:\n\n**Mutant Exodus**"))
+        assertEquals("Hulk - The Last Stand", ComicNames.clean("\"Hulk: The Last Stand\"."))
+        assertEquals("Who Is It", ComicNames.clean("Title: Who/Is It?"))
+        listOf("I'm sorry, but I can't help with that.", "...", "").forEach { assertEquals(null, ComicNames.clean(it)) }
         assertEquals("no tag twice", PlotTags.LIBRARY.size, PlotTags.LIBRARY.toSet().size)
     }
 

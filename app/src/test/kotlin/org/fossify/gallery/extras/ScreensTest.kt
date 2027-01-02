@@ -4215,6 +4215,8 @@ class ScreensTest {
             return if (comic == refused) "I'm sorry, but I can't describe this." else "Plot of $comic"
         }
 
+        override fun name(cover: PageView, question: String) = "**Title of ${question.substringAfter("Plot of ").substringBefore('\n')}**"
+
         override fun judge(text: String, questions: List<String>): FloatArray {
             log.add("judge ${text.substringAfterLast(' ')} ${questions.size}")
             return FloatArray(questions.size) { i ->
@@ -4417,6 +4419,40 @@ class ScreensTest {
         val link = shadowOf(files).nextStartedActivity
         assertEquals("huggingface.co", link.data!!.host)
         assertEquals(Intent.ACTION_VIEW, link.action)
+    }
+
+    @Test
+    fun comicsGetProposedNames() {
+        makeComics()
+        val one = path("komiksy/akcja/akcja1")
+        background {
+            Extras.changeTags(app, listOf(one), setOf("sword"), emptySet())
+            val eyes = LikenessEyes(knownTags(app).size)
+            Agent.work(app, listOf(path("komiksy")), Agent.Job.COMICS, { FakeReader(ArrayList()) }, { eyes })
+            assertEquals(listOf("Title of akcja1", "Title of akcja2"), ComicNames.proposals(app).map { it.name }.sorted())
+        }
+        val agent = open(AgentActivity::class.java)
+        settle(1000)
+        agent.findViewById<View>(R.id.agent_comic_names).let { card ->
+            assertTrue(card.isShown && "2 propozycje nazw od AI" in texts(card as ViewGroup))
+        }
+        val screen = open(ComicNamesActivity::class.java)
+        settle(1000)
+        shoot(screen, "comic_names")
+        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
+        fun row(name: String) = (0 until list.childCount).map(list::getChildAt).first { it.findViewById<TextView>(R.id.tag_name).text == name }
+        row("Title of akcja1").findViewById<View>(R.id.tag_like).performClick()
+        settle(1000)
+        val named = path("komiksy/akcja/Title of akcja1")
+        assertTrue(File(named, "1.png").exists() && !File(one).exists())
+        assertEquals(listOf("sword"), background { Extras.tagsOf(app, listOf(named)) }.values.flatten().filter { it.source == TAG_FROM_USER }.map { it.tag })
+        assertEquals("wcześniej: akcja1", row("Title of akcja1").findViewById<TextView>(R.id.tag_recipe).text.toString())
+        row("Title of akcja1").findViewById<View>(R.id.tag_like).performClick()
+        settle(1000)
+        assertTrue("taken back", File(one, "1.png").exists())
+        row("Title of akcja2").findViewById<View>(R.id.tag_menu).performClick()
+        settle(1000)
+        assertEquals(listOf("Title of akcja1"), background { fillGalleryCache(); ComicNames.proposals(app) }.map { it.name })
     }
 
     @Test

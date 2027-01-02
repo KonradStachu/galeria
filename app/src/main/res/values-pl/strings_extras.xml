@@ -430,6 +430,24 @@
     <string name="comics_large">Dokładny</string>
     <string name="comics_small_about">Mniejszy model. Czyta około 3 razy szybciej, a tagi, których jest najbardziej pewny, były w próbie równie trafne. Częściej myli, kto jest kim, więc opis fabuły bywa gorszy.</string>
     <string name="comics_large_about">Większy model. Lepiej opisuje fabułę, ale czyta dużo dłużej. Dobry dla kilku wybranych komiksów.</string>
+    <string name="comic_names">Nazwy komiksów</string>
+    <string name="comic_names_help">Dotknij propozycji, aby ją zmienić albo przeczytać fabułę. Nowa nazwa zmienia nazwę folderu, a tagi zostają.</string>
+    <string name="comic_names_none">Nie ma propozycji nazw. Powstają, gdy AI czyta komiksy w „Otaguj komiksy”.</string>
+    <string name="comic_names_all">Nazwij wszystkie (%d)</string>
+    <string name="comic_names_all_question">Zmienić nazwy folderów tych komiksów: %d? Dopóki nie wyjdziesz z tego ekranu, każdą możesz cofnąć.</string>
+    <string name="comic_names_failed">Nie udało się zmienić nazw: %d</string>
+    <string name="comic_name_use">Nazwij</string>
+    <string name="comic_name_refuse">Odrzuć nazwę</string>
+    <string name="comic_name_undo">Przywróć poprzednią nazwę</string>
+    <string name="comic_name_now">teraz: %s</string>
+    <string name="comic_name_before">wcześniej: %s</string>
+    <string name="comic_name_wrong">Tak nie można nazwać folderu</string>
+    <plurals name="comic_names_waiting">
+        <item quantity="one">%d propozycja nazwy od AI</item>
+        <item quantity="few">%d propozycje nazw od AI</item>
+        <item quantity="many">%d propozycji nazw od AI</item>
+        <item quantity="other">%d propozycji nazw od AI</item>
+    </plurals>
     <string name="comics_failed">Nie udało się przeczytać: %d</string>
     <string name="comics_no_memory">za mało wolnej pamięci na model do komiksów</string>
     <string name="comics_no_processor">silnik modelu nie działa na tym telefonie</string>

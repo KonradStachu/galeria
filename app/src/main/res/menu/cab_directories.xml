@@ -16,6 +16,10 @@
         android:title="@string/properties"
         app:showAsAction="always" />
     <item
+        android:id="@+id/cab_comic_plot"
+        android:title="@string/comic_plot"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/cab_comic_tags"
         android:icon="@drawable/ic_tag_vector"
         android:showAsAction="always"

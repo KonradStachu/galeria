@@ -30,6 +30,10 @@ object PlotTags {
         "and what they look like, what each of them wants, what happens to them, and how it ends. Use only what you can see or read on the pages. " +
         "If you are not sure who somebody is, describe them instead of guessing a name."
 
+    /** The other AI knows characters well, so the ones accepted in a comic help to tell who is who. */
+    fun questionWith(characters: Collection<String>) =
+        if (characters.isEmpty()) QUESTION else "$QUESTION These characters are known to be in it: ${characters.take(8).joinToString()}. There can also be others."
+
     fun textOf(plot: String) = "This is the story of a comic:\n$plot"
 
     fun questionAbout(tag: String) = "Is \"$tag\" an important part of this story? Answer yes or no."
@@ -72,7 +76,10 @@ object PlotTags {
         val asked = comics.keys.chunked(500).flatMap(dao::plotOdds).groupBy { it.ckey }.mapValues { entry -> entry.value.mapTo(HashSet()) { it.tag } }
         val refused = if (comics.size > 1) comics.keys.filterTo(LinkedHashSet()) { it !in plots && it in context.config.refusedComics } else LinkedHashSet()
         fun unread(failed: Int) = Unread(failed, refused.map { comics.getValue(it).name })
-        val left = comics.filterKeys { it !in refused && (it !in plots || words.any { word -> word !in asked[it].orEmpty() }) }
+        val named = dao.comicNames().mapTo(HashSet()) { it.ckey }
+        val characters = Characters.of(context)
+        val accepted = dao.allTags().filter { it.source == TAG_FROM_USER && it.ckey in comics && it.tag in characters }.groupBy({ it.ckey }, { it.tag })
+        val left = comics.filterKeys { it !in refused && (it !in plots || it !in named || words.any { word -> word !in asked[it].orEmpty() }) }
         if (left.isEmpty() || isStopped()) return unread(0)
         // those already read take seconds
         val unread = left.keys.count { it !in plots }
@@ -102,7 +109,7 @@ object PlotTags {
                     val isNew = key !in plots
                     if (isNew) {
                         tell(0f)
-                        val text = reader.read(PageView.of(comic.pages, PAGES), QUESTION, ::tell)
+                        val text = reader.read(PageView.of(comic.pages, PAGES), questionWith(accepted[key].orEmpty()), ::tell)
                         if (text == null) {
                             if (!isStopped()) failed++
                             return@forEachIndexed
@@ -116,8 +123,14 @@ object PlotTags {
                         plots[key] = Plot(key, text).also(dao::putPlot)
                     }
                     val fresh = words.filter { it !in asked[key].orEmpty() }
-                    val odds = reader.judge(textOf(plots.getValue(key).text), fresh.map(::questionAbout)) ?: return@forEachIndexed
-                    dao.putPlotOdds(fresh.mapIndexed { i, tag -> PlotOdds(key, tag, odds[i]) })
+                    if (fresh.isNotEmpty()) {
+                        val odds = reader.judge(textOf(plots.getValue(key).text), fresh.map(::questionAbout)) ?: return@forEachIndexed
+                        dao.putPlotOdds(fresh.mapIndexed { i, tag -> PlotOdds(key, tag, odds[i]) })
+                    }
+                    if (key !in named) reader.name(PageView(comic.pages.first().path), ComicNames.questionAbout(plots.getValue(key).text))?.let { answer ->
+                        val name = ComicNames.clean(answer)
+                        dao.putComicName(ComicName(key, name.orEmpty(), if (name != null) ComicNames.PROPOSED else ComicNames.REFUSED))
+                    }
                     if (isNew) {
                         spent += (System.nanoTime() - started) / 1_000_000_000
                         done++
