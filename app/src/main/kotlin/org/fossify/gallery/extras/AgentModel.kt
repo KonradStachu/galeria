@@ -31,6 +31,9 @@ interface Eyes : AutoCloseable {
 
     /** Only what is in the middle of the picture. */
     fun lookAtMiddle(path: String): Sight? = null
+
+    /** How much it looks like made by an image generator, from 0 to 1, where 0.35 is just enough. Null when it cannot be told. */
+    fun madeByAi(path: String): Float? = null
 }
 
 private val OFF_LIMITS = Regex("\\b(loli|shota)(s|con)?\\b")
@@ -47,7 +50,7 @@ fun knownTags(context: Context): List<KnownTag> = context.assets.open("agent/tag
 }
 
 /** WD ViT Tagger v3 by SmilingWolf (Apache 2.0), weights rounded to 8 bits. Runs on the phone, from a file inside the app. */
-class ModelEyes(context: Context) : Eyes {
+class ModelEyes(private val context: Context) : Eyes {
     private val environment = OrtEnvironment.getEnvironment()
     private val session: OrtSession
     private val pixels = IntArray(SIDE * SIDE)
@@ -61,15 +64,15 @@ class ModelEyes(context: Context) : Eyes {
             setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(1, 4))
             addConfigEntry("session.intra_op.allow_spinning", "0")
         }
-        session = environment.createSession(modelFile(context), options)
+        session = environment.createSession(modelFile(context, MODEL), options)
     }
 
-    private fun modelFile(context: Context): ByteBuffer = try {
-        context.assets.openFd(MODEL).use { file ->
+    private fun modelFile(context: Context, name: String): ByteBuffer = try {
+        context.assets.openFd(name).use { file ->
             file.createInputStream().channel.use { it.map(FileChannel.MapMode.READ_ONLY, file.startOffset, file.declaredLength) }
         }
     } catch (_: java.io.FileNotFoundException) {
-        val bytes = context.assets.open(MODEL).use { it.readBytes() }
+        val bytes = context.assets.open(name).use { it.readBytes() }
         ByteBuffer.allocateDirect(bytes.size).apply {
             put(bytes)
             rewind()
@@ -170,7 +173,18 @@ class ModelEyes(context: Context) : Eyes {
         }
     }
 
-    override fun close() = session.close()
+    private var detector: AiDetector? = null
+
+    override fun madeByAi(path: String): Float? {
+        if (fileTagOf(path) != null) return null
+        val picture = open(path, AiDetector.SIDE) ?: return null
+        return (detector ?: AiDetector(environment, modelFile(context, AiDetector.MODEL)).also { detector = it }).judge(picture, turnOf(path)).also { picture.recycle() }
+    }
+
+    override fun close() {
+        session.close()
+        detector?.close()
+    }
 
     private companion object {
         const val SIDE = 448

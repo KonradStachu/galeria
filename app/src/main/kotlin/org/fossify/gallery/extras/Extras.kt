@@ -360,6 +360,7 @@ object Extras {
             .put("characterTags", JSONArray(context.config.characterTags))
             .put("notCharacterTags", JSONArray(context.config.notCharacterTags))
             .put("rejected", JSONArray().apply { dao.rejected().forEach { put(JSONArray().put(it.ckey).put(it.tag)) } })
+            .put("secondChances", JSONArray().apply { dao.secondChances().forEach { put(JSONArray().put(it.ckey).put(it.tag)) } })
             .put("reviewed", JSONArray().apply { dao.reviewed().forEach { put(JSONArray().put(it.ckey).put(it.ts)) } })
             .put("recipes", JSONArray().apply { dao.recipes().forEach { put(JSONArray().put(it.tag).put(it.part).put(it.kind).put(it.grp)) } })
             .put("accepted", JSONArray().apply { dao.accepted().forEach { put(JSONArray().put(it.ckey).put(it.tag)) } })
@@ -401,6 +402,7 @@ object Extras {
         val liked = json.optJSONArray("likedTags")?.let { list -> (0 until list.length()).map { LikedTag(list.getString(it)) } }.orEmpty()
         val main = json.optJSONArray("mainTags")?.let { list -> (0 until list.length()).map { MainTag(list.getString(it)) } }.orEmpty()
         val rejected = json.optJSONArray("rejected")?.arrays().orEmpty().map { RejectedTag(it.getString(0), it.getString(1)) }
+        val chances = json.optJSONArray("secondChances")?.arrays().orEmpty().map { SecondChance(it.getString(0), it.getString(1)) }
         val reviewed = json.optJSONArray("reviewed")?.arrays().orEmpty().map { Reviewed(it.getString(0), it.getLong(1)) }
         val recipes = json.optJSONArray("recipes")?.arrays().orEmpty().map { RecipePart(it.getString(0), it.getString(1), it.getInt(2), it.optInt(3)) }
         val accepted = json.optJSONArray("accepted")?.arrays().orEmpty().map { AcceptedTag(it.getString(0), it.getString(1)) }
@@ -419,6 +421,7 @@ object Extras {
             dao.likeTags(liked)
             dao.addMainTags(main)
             dao.reject(rejected)
+            dao.putSecondChances(chances)
             dao.putReviewed(reviewed)
             dao.putRecipes(recipes)
             dao.putAccepted(accepted)

@@ -72,6 +72,9 @@ object AgentCancel {
         file(context).writeText(lines.filter { it.substringBefore('\t') !in reviewed }.joinToString("\n"))
     }
 
+    /** Without [tag] now, but not because it does not fit. */
+    fun teachNothing(context: Context, tag: String, keys: Collection<String>) = remember(context, keys.map { TagRow(it, tag, TAG_FROM_AGENT) })
+
     private fun read(context: Context) = file(context).takeIf { it.exists() }?.readLines().orEmpty().filter { '\t' in it }
 
     /** Keys of photos by the tag that was cancelled on them. */

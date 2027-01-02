@@ -204,6 +204,12 @@
             android:label="@string/agent_check_tags" />
 
         <activity
+            android:name=".extras.RefusedActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/refused" />
+
+        <activity
             android:name=".extras.TagPhotosActivity"
             android:configChanges="orientation"
             android:exported="false"

@@ -209,6 +209,16 @@
     <string name="ai_worst">Most often wrong</string>
     <string name="ai_best">Knows best</string>
     <string name="ai_tag_right">right: %1$d of %2$d</string>
+    <string name="refused">Refused</string>
+    <string name="refused_count">Refused (%d)</string>
+    <string name="refused_help">This tag was refused on these photos. At the top are those the AI finds most like it. Tap to choose, hold to enlarge.</string>
+    <string name="refused_none">No refused photos are left.</string>
+    <string name="refused_fits">It fits after all (%d)</string>
+    <string name="refused_forget">Remove from refused (%d)</string>
+    <string name="refused_fits_done">Photos that got the tag: %d</string>
+    <string name="refused_forget_done">Removed from refused: %d. The AI may propose the tag there again.</string>
+    <string name="second_chance">Second chance</string>
+    <string name="ai_tag_refused">refused: %d</string>
     <string name="ai_tag_sure">certainty of those waiting: %d%%</string>
     <string name="ai_tags_none">A tag appears here after 5 of your decisions about it.</string>
     <string name="ai_version">Galeryon %s, based on Fossify Gallery (GPL-3.0)</string>

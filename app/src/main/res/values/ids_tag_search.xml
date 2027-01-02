@@ -53,4 +53,6 @@
     <item name="history_line" type="id" />
     <item name="feed_add_tag" type="id" />
     <item name="feed_sound" type="id" />
+    <item name="refused_fits" type="id" />
+    <item name="tag_second_chance" type="id" />
 </resources>

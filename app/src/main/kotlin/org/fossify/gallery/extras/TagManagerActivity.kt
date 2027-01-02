@@ -465,7 +465,7 @@ class TagManagerActivity : ExtrasListActivity() {
         if (row.isLiked) dao.unlikeTag(row.tag) else dao.likeTags(listOf(LikedTag(row.tag)))
     }) { reload() }
 
-    private fun showMenu(view: View, row: Row) {
+    private fun showMenu(view: View, row: Row) = load({ RefusedActivity.count(this, row.tag) }) { refused ->
         PopupMenu(this, view).apply {
             menu.add(0, 6, 0, R.string.tag_photos)
             menu.add(0, 1, 1, org.fossify.commons.R.string.rename)
@@ -473,6 +473,7 @@ class TagManagerActivity : ExtrasListActivity() {
             if (config.wasGalleryAnalyzed && row.tag !in FILE_TAGS) menu.add(0, 7, 1, R.string.agent_expand)
             if (row.tag !in FILE_TAGS) menu.add(0, 8, 1, if (row.isCharacter) R.string.tag_to_words else R.string.tag_to_characters)
             menu.add(0, 4, 3, R.string.tag_history)
+            if (refused > 0) menu.add(0, 9, 3, getString(R.string.refused_count, refused))
             menu.add(0, 2, 2, org.fossify.commons.R.string.delete)
             setOnMenuItemClickListener {
                 when (it.itemId) {
@@ -485,6 +486,7 @@ class TagManagerActivity : ExtrasListActivity() {
                     }
                     7 -> Agent.startFor(this@TagManagerActivity, listOf(row.tag), Agent.Job.EXPAND) { toast(R.string.agent_expand_started) }
                     5 -> RecipeDialog(this@TagManagerActivity, row.tag) { reload() }
+                    9 -> RefusedActivity.start(this@TagManagerActivity, row.tag)
                     4 -> TagHistoryActivity.start(this@TagManagerActivity, row.tag)
                     6 -> TagPhotosActivity.start(this@TagManagerActivity, row.tag)
                     else -> ConfirmationDialog(this@TagManagerActivity, getString(R.string.tag_delete_question, row.tag, row.count)) {

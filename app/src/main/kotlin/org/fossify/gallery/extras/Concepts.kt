@@ -69,6 +69,11 @@ class Concepts(vocabulary: List<KnownTag>, recipes: List<RecipePart> = emptyList
         { seen -> person(seen) * (1 - maxOf(notHuman(seen) * alone(seen), onlyFurry(seen))) }
     }
 
+    // the detector knows drawings only, and takes every fifth photograph for a generated one
+    private val madeByAi: Meaning = any("realistic", "photorealistic", "photo background").let { photo ->
+        { seen -> if (photo(seen) >= 0.2f) 0f else seen[MADE_BY_AI_NUMBER] ?: 0f }
+    }
+
     private val own: Map<String, Meaning> = mapOf(
         "male" to male,
         "female" to female,
@@ -85,6 +90,7 @@ class Concepts(vocabulary: List<KnownTag>, recipes: List<RecipePart> = emptyList
         "child" to any("child", "baby"),
         "centaur" to any("centaur"),
         "goblin" to any("goblin"),
+        MADE_BY_AI to madeByAi,
         LEAGUE to anyOf(vocabulary.filter { it.name.endsWith("($LEAGUE)") }.map { it.index })
     )
 
@@ -193,6 +199,9 @@ class Concepts(vocabulary: List<KnownTag>, recipes: List<RecipePart> = emptyList
             return recipes.filter { it.tag !in banned || it.tag in parts || plain.meaningOf(it.tag) != null }.mapTo(HashSet()) { it.part }
         }
 
+        /** Another word for [MADE_BY_AI], or that one itself. */
+        fun isMadeByAi(tag: String) = tag.replace('-', ' ').replace('_', ' ').let { it == MADE_BY_AI || SAME[it] == MADE_BY_AI }
+
         private const val SEEN = 0.35f
 
         // a part that has to be there together with others may be half hidden
@@ -201,7 +210,8 @@ class Concepts(vocabulary: List<KnownTag>, recipes: List<RecipePart> = emptyList
         private val SAME = mapOf(
             "man" to "male", "woman" to "female", "human man" to "human male", "human woman" to "human female", "male human" to "human male", "female human" to "human female",
             "males" to "male", "females" to "female", "humans" to "human", "monsters" to "monster", "wolves" to "wolf", "elves" to "elf",
-            "children" to "child", "kid" to "child", "kids" to "child", "half human man" to "half human male", "half human woman" to "half human female", "lol" to LEAGUE
+            "children" to "child", "kid" to "child", "kids" to "child", "half human man" to "half human male", "half human woman" to "half human female", "lol" to LEAGUE,
+            "ai" to MADE_BY_AI, "ai art" to MADE_BY_AI, "ai generated image" to MADE_BY_AI, "made by ai" to MADE_BY_AI, "wygenerowane przez ai" to MADE_BY_AI
         )
     }
 }

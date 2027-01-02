@@ -3721,6 +3721,8 @@ class ScreensTest {
             val close = eyes.lookClosely(path("rynek_01.png"))!!
             assertTrue("a closer look only adds", close.scores.indices.all { close.scores[it] >= sight.scores[it] - 1e-4f })
             assertTrue(close.features.contentEquals(sight.features))
+            assertTrue(eyes.madeByAi(path("rynek_01.png"))!! in 0f..1f)
+            assertEquals(null, eyes.madeByAi(path("nie ma.png")))
             // pictures and answers from outside the repository, for checking by hand
             val folder = System.getenv("AGENT_CHECK") ?: return
             File(folder, "list.txt").readLines().forEach { line ->
@@ -4784,6 +4786,113 @@ class ScreensTest {
         chip(tags, "Najlepsze")!!.performClick()
         settle(300)
         assertEquals(listOf("zbroja 1.png"), shownNames(tags))
+    }
+
+    /** Photos of "moje" lie in one folder, and "pewne" looks even more like them. */
+    private class LikenessEyes(private val names: Int, private val ai: (String) -> Float? = { null }) : Eyes {
+        val asked = ArrayList<String>()
+
+        override fun look(path: String): Sight {
+            val random = kotlin.random.Random(path.substringAfter("/DCIM/").hashCode())
+            val much = if ("pewne" in path) 4f else if ("/Moje/" in path) 1.5f else 0f
+            return Sight(FloatArray(768) { random.nextFloat() - 0.5f + if (it < 60) much else 0f }, FloatArray(names))
+        }
+
+        override fun madeByAi(path: String): Float? {
+            asked.add(File(path).name)
+            return ai(path)
+        }
+
+        override fun close() = Unit
+    }
+
+    @Test
+    fun aWrongRefusalCanBeTakenBackAndGetsOneMoreChance() {
+        val mine = (1..15).map { "DCIM/Moje/m$it.png" }
+        mine.forEachIndexed { i, name -> picture(name, i, 60, 60) }
+        listOf("pewne", "obce 1", "obce 2").forEachIndexed { i, name -> picture(if (i == 0) "DCIM/Moje/$name.png" else "DCIM/Inne/$name.png", 30 + i, 60, 60) }
+        (1..10).forEach { picture("DCIM/Inne/i$it.png", 50 + it, 60, 60) }
+        background { fillGalleryCache() }
+        val (sure, no1, no2) = listOf("Moje/pewne.png", "Inne/obce 1.png", "Inne/obce 2.png").map(::path)
+        fun refuse(vararg paths: String) = background {
+            Extras.changeTags(app, paths.toList(), setOf("moje"), emptySet())
+            Extras.changeTags(app, paths.toList(), emptySet(), setOf("moje"))
+        }
+        background { Extras.changeTags(app, mine.map { path(it.removePrefix("DCIM/")) }, setOf("moje"), emptySet()) }
+        refuse(sure, no1, no2)
+        val eyes = LikenessEyes(background { knownTags(app) }.size)
+        fun run() = background { Agent.work(app, null, Agent.Job.ANALYZE) { eyes } }.also { assertEquals(Agent.state.error, Agent.Phase.DONE, Agent.state.phase) }
+        fun sourceOn(path: String) = background { Extras.tagsOf(app, listOf(path))[path].orEmpty() }.firstOrNull { it.tag == "moje" }?.source
+        fun refused() = background { Extras.index(app, listOf(sure, no1, no2)).let { keys -> val no = Extras.dao(app).refusedOn("moje"); keys.filterValues { it in no }.keys } }
+
+        // the surest one comes first on the screen of refused photos
+        background { Agent.work(app, null, Agent.Job.CHECK_TAGS) { eyes } }
+        assertEquals(setOf(sure, no1, no2), refused())
+        val screen = open(RefusedActivity::class.java, Intent(app, RefusedActivity::class.java).putExtra("tag", "moje"))
+        settle(3000)
+        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
+        assertEquals(3, list.adapter!!.itemCount)
+        assertEquals("pewne.png", waitFor { list.getChildAt(0)?.contentDescription?.takeIf { it == "pewne.png" } })
+        list.getChildAt(0).performClick()
+        settle(300)
+        shoot(screen, "refused")
+        assertEquals("Jednak pasuje (1)", screen.findViewById<TextView>(R.id.refused_fits).text.toString())
+        assertEquals("Usuń z odrzuconych (1)", screen.findViewById<TextView>(R.id.extras_button).text.toString())
+        screen.findViewById<View>(R.id.refused_fits).performClick()
+        settle(1000)
+        assertEquals(TAG_FROM_USER, sourceOn(sure))
+        assertEquals(setOf(no1, no2), refused())
+        list.getChildAt(0).performClick()
+        settle(300)
+        screen.findViewById<View>(R.id.extras_button).performClick()
+        settle(1000)
+        assertEquals(1, refused().size)
+        assertEquals("only forgotten, not given", listOf(null, null), listOf(no1, no2).map(::sourceOn))
+
+        // one more chance for what looks right, and none for the rest
+        refuse(sure, no1, no2)
+        run()
+        assertEquals(TAG_FROM_AGENT to setOf(no1, no2), sourceOn(sure) to refused())
+        val waiting = open(TagPhotosActivity::class.java, TagPhotosActivity.waiting(app, "moje"))
+        settle(1500)
+        assertTrue("Druga szansa" in texts(waiting.window.decorView))
+        shoot(waiting, "second_chance")
+        run()
+        assertEquals("waits for an answer", TAG_FROM_AGENT, sourceOn(sure))
+        background { Extras.changeTags(app, listOf(sure), emptySet(), setOf("moje")) }
+        run()
+        assertEquals("the second no is the last one", null to setOf(sure, no1, no2), sourceOn(sure) to refused())
+    }
+
+    @Test
+    fun aSecondModelTellsWhatAnImageGeneratorMade() {
+        (1..12).forEach { picture("DCIM/Inne/i$it.png", 50 + it, 60, 60) }
+        File(dcim, "Inne/ruch.gif").writeText("gif")
+        background { fillGalleryCache() }
+        val eyes = LikenessEyes(background { knownTags(app) }.size) { if ("/Inne/" in it) 0.9f else 0.1f }
+        fun run() = background { Agent.work(app, null, Agent.Job.ANALYZE) { eyes } }.also { assertEquals(Agent.state.error, Agent.Phase.DONE, Agent.state.phase) }
+        fun tagged() = background { Extras.dao(app).rowsWithTag("ai generated") }.size
+        run()
+        assertEquals(12, tagged())
+        assertTrue("moving pictures are not drawings", "ruch.gif" !in eyes.asked)
+        val first = eyes.asked.size
+        run()
+        assertEquals("each is shown to it once", first, eyes.asked.size)
+        assertEquals(12, tagged())
+        // banned, it is not even asked
+        background { Extras.removeTag(app, "ai generated") }
+        picture("DCIM/Inne/nowe.png", 99, 60, 60)
+        background { fillGalleryCache() }
+        run()
+        assertEquals(first to 0, eyes.asked.size to tagged())
+
+        assertEquals(0.35f, AiDetector.careful(0.97f), 0.01f)
+        assertTrue(AiDetector.careful(0.5f) < 0.05f && AiDetector.careful(0.999f) > 0.9f)
+        val seen = Concepts(background { knownTags(app) })
+        val photo = background { knownTags(app) }.first { it.name == "realistic" }.index
+        val meaning = seen.meaningOf("ai-generated")!!
+        assertEquals(0.9f, meaning(mapOf(MADE_BY_AI_NUMBER to 0.9f)), 0f)
+        assertEquals("a photograph is no drawing", 0f, meaning(mapOf(MADE_BY_AI_NUMBER to 0.9f, photo to 0.5f)), 0f)
     }
 
     @Test

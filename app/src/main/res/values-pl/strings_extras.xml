@@ -209,6 +209,16 @@
     <string name="ai_worst">Najczęściej myli</string>
     <string name="ai_best">Najlepiej rozpoznaje</string>
     <string name="ai_tag_right">trafne: %1$d z %2$d</string>
+    <string name="refused">Odrzucone</string>
+    <string name="refused_count">Odrzucone (%d)</string>
+    <string name="refused_help">Na tych zdjęciach ten tag został odrzucony. Na górze są te, które AI uważa za najbardziej podobne do tagu. Stuknij, żeby zaznaczyć, przytrzymaj, żeby powiększyć.</string>
+    <string name="refused_none">Nie ma już odrzuconych zdjęć.</string>
+    <string name="refused_fits">Jednak pasuje (%d)</string>
+    <string name="refused_forget">Usuń z odrzuconych (%d)</string>
+    <string name="refused_fits_done">Tag dodany do zdjęć: %d</string>
+    <string name="refused_forget_done">Usunięto z odrzuconych: %d. AI może znów zaproponować tam ten tag.</string>
+    <string name="second_chance">Druga szansa</string>
+    <string name="ai_tag_refused">odrzucone: %d</string>
     <string name="ai_tag_sure">pewność czekających: %d%%</string>
     <string name="ai_tags_none">Trafność tagu pojawi się tu po 5 Twoich decyzjach o nim.</string>
     <string name="ai_version">Galeryon %s, na podstawie Fossify Gallery (GPL-3.0)</string>

@@ -68,7 +68,15 @@ class Look(@PrimaryKey val ckey: String, val features: ByteArray, val guesses: S
 @Entity(tableName = "middles")
 class Middle(@PrimaryKey val ckey: String, val features: ByteArray, val guesses: String)
 
-/** A tag taken off a photo never comes back from the agent. ckey "*" stands for every photo. */
+/** How much a photo looks like made by an image generator, see [AiDetector]. */
+@Entity(tableName = "made_by_ai")
+data class MadeByAi(@PrimaryKey val ckey: String, val sure: Float)
+
+/** A tag once refused on this photo that the agent was allowed to propose again. Only once: the second no is the last one. */
+@Entity(tableName = "second_chances", primaryKeys = ["ckey", "tag"])
+data class SecondChance(val ckey: String, val tag: String)
+
+/** A tag taken off a photo never comes back from the agent, except for one [SecondChance]. ckey "*" stands for every photo. */
 @Entity(tableName = "rejected_tags", primaryKeys = ["ckey", "tag"])
 data class RejectedTag(val ckey: String, val tag: String)
 
@@ -371,6 +379,55 @@ abstract class ExtrasDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract fun putLooks(rows: List<Look>)
+
+    @Query("SELECT * FROM made_by_ai")
+    abstract fun madeByAi(): List<MadeByAi>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract fun putMadeByAi(rows: List<MadeByAi>)
+
+    @Query("SELECT * FROM second_chances")
+    abstract fun secondChances(): List<SecondChance>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    abstract fun putSecondChances(rows: List<SecondChance>)
+
+    /** Chances the owner has not answered yet: the tag is neither his nor refused again. */
+    fun openChances(): List<SecondChance> {
+        val decided = rejected().mapTo(HashSet()) { it.ckey to it.tag }
+        allTags().filter { it.source != TAG_FROM_AGENT }.mapTo(decided) { it.ckey to it.tag }
+        return secondChances().filter { (it.ckey to it.tag) !in decided }
+    }
+
+    /** What was lost on the way without an answer, for example by undoing the agent, is refused like before. */
+    @Transaction
+    open fun closeLostChances() {
+        val waiting = agentTags().mapTo(HashSet()) { it.ckey to it.tag }
+        reject(openChances().filter { (it.ckey to it.tag) !in waiting }.map { RejectedTag(it.ckey, it.tag) })
+    }
+
+    /** The refusals of these guesses are taken back. They wait for the owner once more. */
+    @Transaction
+    open fun giveSecondChance(rows: List<GuessScore>) {
+        putSecondChances(rows.map { SecondChance(it.ckey, it.tag) })
+        rows.forEach { allow(listOf(it.ckey), it.tag) }
+        addTags(rows.map { TagRow(it.ckey, it.tag, TAG_FROM_AGENT) })
+        putScores(rows)
+    }
+
+    /** Photos on which [tag] was refused. */
+    @Query("SELECT ckey FROM rejected_tags WHERE tag = :tag AND ckey <> '*'")
+    abstract fun refusedOn(tag: String): List<String>
+
+    /** As if the owner had never said no: the agent may propose [tag] there again. */
+    @Transaction
+    open fun forgetRefusals(tag: String, keys: List<String>) = keys.chunked(500).forEach {
+        allow(it, tag)
+        dropChances(it, tag)
+    }
+
+    @Query("DELETE FROM second_chances WHERE tag = :tag AND ckey IN (:keys)")
+    abstract fun dropChances(keys: List<String>, tag: String)
 
     @Query("SELECT ckey FROM placed")
     abstract fun placed(): List<String>
@@ -845,8 +902,8 @@ abstract class ExtrasDao {
 @Database(
     entities = [MediaKey::class, TagRow::class, Story::class, StoryItem::class, Reaction::class, ViewStat::class,
         FolderType::class, PhotoOrder::class, LikedTag::class, MainTag::class,
-        Look::class, RejectedTag::class, AgentBefore::class, Placed::class, TagChange::class, ConfirmedTag::class, Reviewed::class, RecipePart::class, AcceptedTag::class, FolderBan::class, LogPhoto::class, GuessScore::class, HeldTag::class, Middle::class],
-    version = 15,
+        Look::class, RejectedTag::class, AgentBefore::class, Placed::class, TagChange::class, ConfirmedTag::class, Reviewed::class, RecipePart::class, AcceptedTag::class, FolderBan::class, LogPhoto::class, GuessScore::class, HeldTag::class, Middle::class, MadeByAi::class, SecondChance::class],
+    version = 16,
     exportSchema = false
 )
 abstract class ExtrasDatabase : RoomDatabase() {
@@ -858,7 +915,7 @@ abstract class ExtrasDatabase : RoomDatabase() {
 
         fun get(context: Context): ExtrasDatabase = db ?: synchronized(this) {
             db ?: Room.databaseBuilder(context.applicationContext, ExtrasDatabase::class.java, "extras.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16)
                 .build().also { db = it }
         }
 
@@ -887,6 +944,13 @@ abstract class ExtrasDatabase : RoomDatabase() {
         private val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE IF NOT EXISTS `placed` (`ckey` TEXT NOT NULL, PRIMARY KEY(`ckey`))")
+            }
+        }
+
+        private val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `made_by_ai` (`ckey` TEXT NOT NULL, `sure` REAL NOT NULL, PRIMARY KEY(`ckey`))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `second_chances` (`ckey` TEXT NOT NULL, `tag` TEXT NOT NULL, PRIMARY KEY(`ckey`, `tag`))")
             }
         }
 

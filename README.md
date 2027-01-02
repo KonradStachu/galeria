@@ -177,10 +177,16 @@ Z filmu AI ogląda kilka klatek, a z komiksu kilka stron. Po powiększeniu wida�
 
 | Twoja decyzja | Czego uczy |
 | --- | --- |
-| zdjęcie tagu | najmocniejsza lekcja, a tag nie wróci na to zdjęcie |
+| zdjęcie tagu | najmocniejsza lekcja, a tag nie wróci na to zdjęcie (poza jedną „drugą szansą”) |
 | przyjęcie lub dodanie tagu | przykład, jak ten tag wygląda |
 | zatwierdzenie zdjęcia | tagów, których na nim nie ma, naprawdę tam nie ma |
 | brak decyzji | niczego |
+
+**Odrzucone** (⋮ przy tagu) pokazuje zdjęcia, na których ten tag został odrzucony, od najbardziej do niego podobnych. **Jednak pasuje** dodaje tag, a **Usuń z odrzuconych** sprawia, że AI może go tam znowu zaproponować.
+
+**Druga szansa.** Po analizie całej galerii kilka odrzuconych zdjęć może wrócić do akceptacji z takim podpisem: najwyżej 2 na tag i 8 naraz, tylko tam, gdzie AI jest bardzo pewna. Każde wraca raz, drugie odrzucenie jest ostateczne. Postaci to nie dotyczy.
+
+**Tag `ai generated`** podpowiada osobny, mały model. Przy rysunkach ludzi myli się rzadko, ale wielu obrazów z generatorów nie zauważa, a fotografie pomija. Reszty uczy się z Twoich decyzji, jak przy każdym tagu. Jeśli go nie chcesz, zbanuj go w Bibliotece, wtedy ten model w ogóle się nie uruchomi.
 
 Poprawki zapisują się od razu, a AI korzysta z nich przy następnym uruchomieniu. AI się myli, zwłaszcza przy tagach z małą liczbą przykładów.
 
@@ -219,3 +225,5 @@ GPL-3.0, tak jak oryginał. Autorami oryginalnej aplikacji są twórcy [Fossify]
 
 Model to [WD ViT Tagger v3](https://huggingface.co/SmilingWolf/wd-vit-tagger-v3) autorstwa SmilingWolf, na licencji Apache 2.0.
 Zmiany: wagi zaokrąglone do 8 bitów i drugie wyjście z cechami obrazu. Działa na ONNX Runtime (MIT).
+
+Tag `ai generated` rozpoznaje [anime_ai_check](https://huggingface.co/deepghs/anime_ai_check) (wersja `mobilenetv3_sce_dist`) autorstwa deepghs, na licencji MIT.

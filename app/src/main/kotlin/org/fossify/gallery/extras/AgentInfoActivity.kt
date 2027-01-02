@@ -163,7 +163,7 @@ class AgentInfoActivity : ExtrasListActivity() {
         override fun onBindViewHolder(holder: Holder, position: Int) {
             val row = rows[position]
             holder.tag.text = row.tag
-            holder.info.text = listOfNotNull(getString(R.string.ai_tag_right, row.right, row.judged), row.sure?.let { getString(R.string.ai_tag_sure, (it * 100).roundToInt()) }).joinToString(", ")
+            holder.info.text = listOfNotNull(getString(R.string.ai_tag_right, row.right, row.judged), row.sure?.let { getString(R.string.ai_tag_sure, (it * 100).roundToInt()) }, row.refused.takeIf { it > 0 }?.let { getString(R.string.ai_tag_refused, it) }).joinToString(", ")
             holder.percent.text = getString(R.string.ai_percent, row.percent)
             listOf(holder.tag, holder.info).forEach { it.setTextColor(getProperTextColor()) }
             holder.percent.setTextColor(colorOf(row.percent))

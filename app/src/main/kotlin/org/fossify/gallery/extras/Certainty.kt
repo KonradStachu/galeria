@@ -14,7 +14,8 @@ object Certainty {
         val left = wanted - result.keys
         if (left.isEmpty()) return result
         val meaning = Concepts.of(knownTags(context), dao).meaningOf(tag) ?: return result
-        left.chunked(500).flatMap(dao::looksFor).forEach { if (it.guesses.isNotEmpty()) result[it.ckey] = meaning(Agent.readGuesses(it.guesses)) }
+        val madeByAi = if (Concepts.isMadeByAi(tag)) dao.madeByAi().associate { it.ckey to it.sure } else emptyMap()
+        left.chunked(500).flatMap(dao::looksFor).forEach { if (it.guesses.isNotEmpty()) result[it.ckey] = meaning(Agent.readGuesses(it.guesses) + (MADE_BY_AI_NUMBER to (madeByAi[it.ckey] ?: 0f))) }
         return result
     }
 }

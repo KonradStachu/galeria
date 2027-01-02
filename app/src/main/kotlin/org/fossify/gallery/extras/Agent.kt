@@ -132,6 +132,7 @@ object Agent {
             if (job == Job.EXPAND) {
                 val everything = subjects(context, null)
                 look(context, everything.mapValues { it.value.files }, emptySet(), open)
+                if (only.orEmpty().any(Concepts::isMadeByAi)) lookForAi(context, everything.mapValues { it.value.files }, open)
                 state = State(Phase.TAGGING, state.done, state.total)
                 val result = expand(context, everything, only.orEmpty(), open)
                 // what the message leads to: also to what was found earlier and still waits
@@ -146,6 +147,7 @@ object Agent {
             val again = if (job == Job.ANALYZE && only != null) targets.keys else emptySet()
             // photos tagged by hand are the lessons, so they are looked at even when only others get tags
             look(context, everything.filterValues { it.isTarget || it.isLesson }.mapValues { it.value.files }, again, open)
+            lookForAi(context, everything.filterValues { it.isTarget || it.isLesson }.mapValues { it.value.files }, open)
             if (job == Job.CHECK_TAGS) {
                 state = State(Phase.TAGGING, state.done, state.total)
                 val found = check(context, everything.keys, targets)
@@ -154,7 +156,7 @@ object Agent {
             }
             if (only == null && !isStopped) context.config.wasGalleryAnalyzed = true
             state = State(Phase.TAGGING, state.done, state.total)
-            val report = tag(context, everything, targets.keys, isBold = job == Job.TAGS, open)
+            val report = tag(context, everything, targets.keys, isBold = job == Job.TAGS, hasSecondChances = job == Job.ANALYZE && only == null && !isStopped, open)
             val shown = if (only == null) report.taggedKeys else report.seenKeys
             tagged = targets.filterKeys(shown::contains).values.map { it.path }
             State(Phase.DONE, report = report)
@@ -236,6 +238,32 @@ object Agent {
         }
     }
 
+    /** A second, small model that knows only one thing. Each drawing is shown to it once, also those looked at long ago. */
+    private fun lookForAi(context: Context, subjects: Map<String, List<String>>, open: () -> Eyes) {
+        val dao = Extras.dao(context)
+        if (isStopped || MADE_BY_AI in dao.bannedTags()) return
+        val known = dao.madeByAi().mapTo(HashSet()) { it.ckey }
+        val left = subjects.filter { (key, paths) -> key !in known && paths.any { fileTagOf(it) == null } }
+        if (left.isEmpty()) return
+        open().use { eyes ->
+            val fresh = ArrayList<MadeByAi>()
+            val started = System.nanoTime()
+            var done = 0
+            for ((key, paths) in left) {
+                if (isStopped) break
+                fresh.add(MadeByAi(key, paths.mapNotNull(eyes::madeByAi).ifEmpty { listOf(0f) }.average().toFloat()))
+                done++
+                val each = (System.nanoTime() - started) / done / 1e9
+                state = State(Phase.LOOKING, done, left.size, if (done < 5) -1 else (each * (left.size - done)).toLong())
+                if (fresh.size == 50) {
+                    dao.putMadeByAi(ArrayList(fresh))
+                    fresh.clear()
+                }
+            }
+            dao.putMadeByAi(fresh)
+        }
+    }
+
     private fun remember(key: String, sights: List<Sight>): Look {
         val features = average(sights.map { it.features })
         val scores = average(sights.map { it.scores })
@@ -279,10 +307,11 @@ object Agent {
         val rejected = dao.rejected()
         val refused = rejected.groupBy({ it.tag }, { it.ckey }).mapValues { it.value.toSet() }
         val refusedOn = rejected.groupBy({ it.ckey }, { it.tag }).mapValues { it.value.toSet() }
+        val madeByAi = dao.madeByAi().associate { it.ckey to it.sure }
         val photos = generateSequence(0) { it + PAGE }.map { dao.looks(it, PAGE) }.takeWhile { it.isNotEmpty() }.flatten()
             .filter { it.ckey in present && it.features.isNotEmpty() }
             .map { look ->
-                val guesses = concepts.withOwnTags(readGuesses(look.guesses), own[look.ckey].orEmpty(), refusedOn[look.ckey].orEmpty())
+                val guesses = concepts.withOwnTags(readGuesses(look.guesses) + (MADE_BY_AI_NUMBER to (madeByAi[look.ckey] ?: 0f)), own[look.ckey].orEmpty(), refusedOn[look.ckey].orEmpty())
                 Photo(look.ckey, look.features, guesses)
             }.toList()
         if (photos.isEmpty()) return null
@@ -374,7 +403,8 @@ object Agent {
      * Gives tags to [targets] with what was learned from [everything]. When [isBold] the owner is going to look through these very photos,
      * and taking a wrong tag off is quicker for him than typing a missing one, so there are also some it is less sure of.
      */
-    private fun tag(context: Context, everything: Map<String, Subject>, targets: Set<String>, isBold: Boolean, open: () -> Eyes): Report {
+    private fun tag(context: Context, everything: Map<String, Subject>, targets: Set<String>, isBold: Boolean, hasSecondChances: Boolean, open: () -> Eyes): Report {
+        Extras.dao(context).closeLostChances()
         val known = learn(context, everything.keys) ?: return Report(0, 0, emptyList(), emptyList(), emptyList())
         val dao = Extras.dao(context)
         val mean = known.mean
@@ -421,12 +451,48 @@ object Agent {
         addCompanions(known.concepts, Companions(dao.recipes()), chosen, own, refused, found, sure)
 
         val seen = chosen.mapTo(HashSet()) { it.key }
+        val asked = openChances(dao)
         dao.replaceAgentTags(seen, found, sure, leastPhotos)
+        // whatever the agent thinks now, what has been asked waits for its answer
+        dao.giveSecondChance(asked)
+        if (hasSecondChances) dao.giveSecondChance(secondChances(dao, known, targets, MOST_CHANCES - asked.size))
         val held = dao.heldTags().mapTo(HashSet()) { it.ckey to it.tag }
         found.removeAll { (it.ckey to it.tag) in held }
         val counts = found.groupingBy { it.tag }.eachCount().map { TagCount(it.key, it.value) }.sortedByDescending { it.cnt }
         val taggedKeys = found.mapTo(HashSet()) { it.ckey }
         return Report(taggedKeys.size, found.size, counts, known.learned, known.waiting.sortedByDescending { it.cnt }, seen, taggedKeys)
+    }
+
+    private fun openChances(dao: ExtrasDao): List<GuessScore> {
+        val rows = dao.openChances()
+        val sure = rows.map { it.ckey }.distinct().chunked(500).flatMap(dao::scoresOn).associate { (it.ckey to it.tag) to it.sure }
+        return rows.map { GuessScore(it.ckey, it.tag, sure[it.ckey to it.tag] ?: 0.5f) }
+    }
+
+    /**
+     * Some tags are refused by mistake. Once in a while a few of these photos are shown again: only where a rule that has not been
+     * told about the refusal finds the tag more surely than on many photos that have it, and never twice. Characters are left out,
+     * since a photo of somebody similar would come back again and again.
+     */
+    private fun secondChances(dao: ExtrasDao, known: Knowledge, targets: Set<String>, most: Int): List<GuessScore> {
+        if (most <= 0) return emptyList()
+        val given = dao.secondChances().mapTo(HashSet()) { it.ckey to it.tag }
+        val photos = known.photos.filter { it.key in targets }.associateBy { it.key }
+        return known.rules.filter { !it.isCharacter && it.unseen.isNotEmpty() && "*" !in known.refused[it.tag].orEmpty() }.flatMap { rule ->
+            known.refused[rule.tag].orEmpty().mapNotNull { key ->
+                val photo = photos[key]?.takeIf { (key to rule.tag) !in given && rule.tag !in known.own[key].orEmpty() && rule.allows(it) } ?: return@mapNotNull null
+                val above = (rule.unseen[key] ?: return@mapNotNull null) - rule.belongs
+                if (above < CLEARLY || !known.concepts.hasParts(rule.tag, photo.guesses, known.own[key].orEmpty()::contains)) return@mapNotNull null
+                GuessScore(key, rule.tag, 1 / (1 + exp(-(above + logit(0.35f)))))
+            }.sortedByDescending { it.sure }.take(MOST_CHANCES_OF_TAG)
+        }.sortedByDescending { it.sure }.take(most)
+    }
+
+    /** How much each photo with one of [keys] looks like [tag], judged as if nothing was known about it. Learns the tag anew. */
+    fun likeness(context: Context, tag: String, keys: Set<String>): Map<String, Float> {
+        val known = learn(context, Extras.dao(context).lookedAt().toHashSet(), setOf(tag)) ?: return emptyMap()
+        val rule = known.rules.firstOrNull() ?: return emptyMap()
+        return known.photos.filter { it.key in keys }.associate { it.key to (rule.unseen[it.key] ?: rule.rule.score(unpackFeatures(it.packed, known.mean), priorOf(it, rule.meaning))) }
     }
 
     /** Photos that have, or have just got, a tag made of others get those others as well, also when they are hardly seen. */
@@ -462,6 +528,7 @@ object Agent {
         // choosing a word from the library makes it an own one
         val main = dao.mainTags().toSet()
         tags.filter { it !in main }.forEach { dao.acceptTag(it, false) }
+        dao.closeLostChances()
         val known = learn(context, everything.keys, tags.toSet()) ?: return Expansion(emptyList(), tags, !isStopped)
         val sure = ArrayList<GuessScore>()
         val looked = known.rules.mapTo(HashSet()) { it.tag }
@@ -482,7 +549,9 @@ object Agent {
         val before = known.rows.filter { it.source == TAG_FROM_AGENT }.mapTo(HashSet()) { it.ckey to it.tag }
         val able = known.rules.map { it.tag }
         keepMain(context, known, everything, everything.keys, able.toSet(), found, sure, open)
+        val asked = openChances(dao)
         dao.replaceAgentTagsOf(able, everything.keys, found, sure)
+        dao.giveSecondChance(asked)
         val fresh = found.filter { (it.ckey to it.tag) !in before }.groupingBy { it.tag }.eachCount()
         return Expansion(able.map { TagCount(it, fresh[it] ?: 0) }.sortedByDescending { it.cnt }, tags - able.toSet(), !isStopped)
     }
@@ -669,6 +738,11 @@ object Agent {
 
 
     private const val PAGES = 6
+
+    // refused tags shown once more: a few at a time, so that going through them stays short
+    private const val MOST_CHANCES = 8
+    private const val MOST_CHANCES_OF_TAG = 2
+    private const val CLEARLY = 0.6f
     private const val PAGE = 300
     private const val PROPOSALS = 10
     private const val BOLD_PROPOSALS = 15

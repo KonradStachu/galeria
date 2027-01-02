@@ -44,7 +44,7 @@ import java.io.File
 class TagPhotosActivity : ExtrasListActivity() {
     private class Item(var path: String, var cover: String?, val key: String, var isWaiting: Boolean)
 
-    private class Holder(val image: ImageView, val shade: View, val mark: ImageView, view: View) : RecyclerView.ViewHolder(view)
+    private class Holder(val image: ImageView, val shade: View, val mark: ImageView, val again: View, view: View) : RecyclerView.ViewHolder(view)
 
     private val tag by lazy { intent.getStringExtra(TAG)!! }
     private var items = ArrayList<Item>()
@@ -52,6 +52,9 @@ class TagPhotosActivity : ExtrasListActivity() {
     private val isAccepting by lazy { intent.getBooleanExtra(ONLY_WAITING, false) }
     private var isOfficial = false
     private var seenCount = 0
+
+    // refused once, and proposed for the second and last time
+    private var chances = emptySet<String>()
     private val decision by lazy { intent.getLongExtra(DECISION, 0) }
 
     // photos of the decision that have no tag now
@@ -133,6 +136,7 @@ class TagPhotosActivity : ExtrasListActivity() {
     private fun reload() {
         load({
             val dao = Extras.dao(this)
+            chances = dao.openChances().filter { it.tag == tag }.mapTo(HashSet()) { it.ckey }
             val sources = dao.rowsWithTag(tag).filter { !isAccepting || it.source == TAG_FROM_AGENT }.associate { it.ckey to it.source }
             val comics = Extras.comics(this).associate { it.path to it.pages.first().path }
             val paths = Extras.tagged(this).paths
@@ -404,14 +408,23 @@ class TagPhotosActivity : ExtrasListActivity() {
             val image = ImageView(parent.context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
             val shade = View(parent.context).apply { setBackgroundColor(DARK_RED.adjustAlpha(0.55f)) }
             val mark = ImageView(parent.context).apply { setImageResource(org.fossify.commons.R.drawable.ic_cross_vector) }
+            val again = MyTextView(parent.context).apply {
+                id = R.id.tag_second_chance
+                setText(R.string.second_chance)
+                textSize = 12f
+                setTextColor(0xFFFFFFFF.toInt())
+                setBackgroundColor(0xB3000000.toInt())
+                setPadding((8 * dp).toInt(), (3 * dp).toInt(), (8 * dp).toInt(), (3 * dp).toInt())
+            }
             val view = FrameLayout(parent.context).apply {
                 val gap = (2 * dp).toInt()
                 layoutParams = GridLayoutManager.LayoutParams(full, (128 * dp).toInt()).apply { setMargins(gap, gap, gap, gap) }
                 addView(image, FrameLayout.LayoutParams(full, full))
                 addView(shade, FrameLayout.LayoutParams(full, full))
                 addView(mark, FrameLayout.LayoutParams((36 * dp).toInt(), (36 * dp).toInt(), Gravity.CENTER))
+                addView(again, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START))
             }
-            return Holder(image, shade, mark, view)
+            return Holder(image, shade, mark, again, view)
         }
 
         override fun onBindViewHolder(holder: Holder, position: Int) {
@@ -428,6 +441,7 @@ class TagPhotosActivity : ExtrasListActivity() {
                 enlarge(item)
                 true
             }
+            holder.again.beVisibleIf(item.isWaiting && item.key in chances)
             showMark(holder, item)
         }
 
