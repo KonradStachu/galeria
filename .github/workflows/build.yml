@@ -26,12 +26,22 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
-      # the tests download the systems they run on, and that sometimes breaks halfway
+      # the tests run on this system. They would download it themselves, without trying again when that breaks
       - uses: actions/cache@v4
+        id: system
         with:
-          path: ~/.m2/repository
-          key: test-systems-${{ hashFiles('gradle/libs.versions.toml') }}
-          restore-keys: test-systems-
+          path: ~/test-system
+          key: test-system-14-robolectric-10818077-i7
+      - name: Get the system for the tests
+        if: steps.system.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/test-system
+          name=14-robolectric-10818077-i7
+          file=org/robolectric/android-all-instrumented/$name/android-all-instrumented-$name.jar
+          for place in https://repo1.maven.org/maven2 https://maven-central.storage-download.googleapis.com/maven2; do
+            curl -fSL --retry 6 --retry-all-errors -o ~/test-system/${file##*/} "$place/$file" && unzip -tqq ~/test-system/${file##*/} && exit 0
+          done
+          exit 1
       - name: Get the native toolkit
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "cmake;3.31.6" "ndk;29.0.14206865" > /dev/null
       - name: Prepare signing key
@@ -51,7 +61,7 @@ jobs:
           echo "VERSION=${base}.$(( ${last:--1} + 1 ))" >> "$GITHUB_ENV"
           sed -i "s/^VERSION_NAME=.*/VERSION_NAME=${base}.$(( ${last:--1} + 1 ))/" gradle.properties
       - name: Test and build
-        run: ./gradlew testFossDebugUnitTest assembleFossRelease
+        run: ROBOLECTRIC_JARS=~/test-system ./gradlew testFossDebugUnitTest assembleFossRelease
       - name: Keep pictures of the screens
         if: always()
         uses: actions/upload-artifact@v4
