@@ -72,10 +72,12 @@ object PlotTags {
      * stopping loses at most the one being read. One the model has refused to describe is asked about again only when chosen alone, since
      * the answer would take minutes and most likely be the same.
      */
-    fun read(context: Context, comics: Map<String, Comic>, open: () -> PlotReader, isStopped: () -> Boolean, progress: (done: Int, total: Int, secondsLeft: Long) -> Unit): Unread {
+    fun read(context: Context, comics: Map<String, Comic>, open: () -> PlotReader, isStopped: () -> Boolean, progress: (done: Int, total: Int, secondsLeft: Long, part: Float) -> Unit): Unread {
         val dao = Extras.dao(context)
         val words = words(context)
-        val plots = comics.keys.chunked(500).flatMap(dao::plotsOf).filterNot { isRefusal(it.text) }.associateByTo(HashMap()) { it.ckey }
+        // what the small one has made of a comic is not good enough for the large one
+        val model = PlotModel.kind(context)
+        val plots = comics.keys.chunked(500).flatMap(dao::plotsOf).filterNot { isRefusal(it.text) || model == PlotModel.Kind.LARGE && it.model == PlotModel.Kind.SMALL.name }.associateByTo(HashMap()) { it.ckey }
         val asked = comics.keys.chunked(500).flatMap(dao::plotOdds).groupBy { it.ckey }.mapValues { entry -> entry.value.mapTo(HashSet()) { it.tag } }
         val refused = if (comics.size > 1) comics.keys.filterTo(LinkedHashSet()) { it !in plots && it in context.config.refusedComics } else LinkedHashSet()
         fun unread(failed: Int) = Unread(failed, refused.map { comics.getValue(it).name })
@@ -104,17 +106,17 @@ object PlotTags {
                     val started = System.nanoTime()
                     val usual = if (done > 0) spent / done else context.config.plotSeconds.toLong()
                     var pagesSeen = started
-                    fun tell(part: Float) {
-                        if (part >= 1f) pagesSeen = System.nanoTime()
+                    fun tell(part: Float, all: Float = part / PAGES_TO_ALL) {
+                        if (part >= 1f && pagesSeen == started) pagesSeen = System.nanoTime()
                         val now = (System.nanoTime() - started) / 1_000_000_000
                         // the first one says how long the others will take
                         val one = if (usual > 0) usual else if (part > 0.1f) (now / part * PAGES_TO_ALL).toLong() else 0L
-                        progress(at, left.size, if (one == 0L) -1 else (one * (unread - done) - now).coerceAtLeast(0))
+                        progress(at, left.size, if (one == 0L) -1 else (one * (unread - done) - now).coerceAtLeast(0), all)
                     }
                     val isNew = key !in plots
                     if (isNew) {
                         tell(0f)
-                        val text = reader.read(PageView.of(comic.pages, PAGES), questionWith(accepted[key].orEmpty()), ::tell)
+                        val text = reader.read(PageView.of(comic.pages, PAGES), questionWith(accepted[key].orEmpty())) { tell(it) }
                         if (text == null) {
                             if (!isStopped()) failed++
                             return@forEachIndexed
@@ -125,14 +127,18 @@ object PlotTags {
                             return@forEachIndexed
                         }
                         context.config.refusedComics -= key
-                        plots[key] = Plot(key, text).also(dao::putPlot)
+                        // answers about the plot there was before say nothing about this one
+                        dao.deletePlotOdds(key)
+                        plots[key] = Plot(key, text, model.name).also(dao::putPlot)
+                        tell(1f, 0.85f)
                     }
                     val written = System.nanoTime()
-                    val fresh = words.filter { it !in asked[key].orEmpty() }
+                    val fresh = if (isNew) words else words.filter { it !in asked[key].orEmpty() }
                     if (fresh.isNotEmpty()) {
                         val odds = reader.judge(textOf(plots.getValue(key).text), fresh.map(::questionAbout)) ?: return@forEachIndexed
                         dao.putPlotOdds(fresh.mapIndexed { i, tag -> PlotOdds(key, tag, odds[i]) })
                     }
+                    if (isNew) tell(1f, 0.93f)
                     if (key !in named) reader.name(PageView(comic.pages.first().path), ComicNames.questionAbout(plots.getValue(key).text))?.let { answer ->
                         val name = ComicNames.clean(answer)
                         dao.putComicName(ComicName(key, name.orEmpty(), if (name != null) ComicNames.PROPOSED else ComicNames.REFUSED))
@@ -188,15 +194,17 @@ object PlotModel {
 
     /**
      * The small one reads smaller pages, about three times as fast as the large one. Tags it is the surest of were as often right, but it
-     * mixes up who is who. It says yes more carefully, so [shift] makes both as strict. Measured on four comics, against what people wrote.
+     * loses the hero and the thread of a story, which the owner has seen on his comics. It says yes more carefully, so [shift] makes both as strict. Measured on four comics, against what people wrote.
      */
-    enum class Kind(val words: Part, val eyes: Part, val height: Int, val shift: Float, val leastMemory: Long) {
+    enum class Kind(val title: Int, val words: Part, val eyes: Part, val height: Int, val shift: Float, val leastMemory: Long) {
         SMALL(
+            org.fossify.gallery.R.string.comics_small,
             Part("Qwen3.5-2B-Q4_0.gguf", 1_214_873_856, "cd70221bebaee0503e0f6717e174250cd7825aa88438b3aabec9ad55731d9bb1", "Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_0.gguf"),
             Part("Qwen3.5-2B-mmproj-F16.gguf", 668_227_264, "7035e9cb8d7c6a9681d07eef9a364783e86ea4cd73faab2eabb4f43a101830c7", "Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/mmproj-F16.gguf"),
             720, 1.2f, 5_000_000_000L
         ),
         LARGE(
+            org.fossify.gallery.R.string.comics_large,
             Part("Qwen3.5-4B-Q4_0.gguf", 2_583_221_408, "298fcb5fe7a77ccc79745ae24751560c5ac56874caff4bb39b1f2055bd72b8bb", "Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_0.gguf"),
             Part("mmproj-F16.gguf", 672_423_616, "cd88edcf8d031894960bb0c9c5b9b7e1fea6ebee02b9f7ce925a00d12891f864", "Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/mmproj-F16.gguf"),
             1000, 0f, 7_000_000_000L
@@ -206,7 +214,15 @@ object PlotModel {
     }
 
     /** The one chosen last, or the only one that is there. */
-    fun kind(context: Context): Kind = Kind.entries.firstOrNull { it.name == context.config.plotKind } ?: Kind.entries.firstOrNull { isReady(context, it) } ?: Kind.SMALL
+    fun kind(context: Context): Kind = Kind.entries.firstOrNull { it.name == context.config.plotKind } ?: Kind.entries.lastOrNull { isReady(context, it) } ?: Kind.LARGE
+
+    /** For trying things out: everything about comics is forgotten but what the owner has decided to keep. */
+    fun reset(context: Context) {
+        Extras.dao(context).resetComics()
+        context.config.refusedComics = emptySet()
+        context.config.plotSeconds = 0
+        context.config.plotTimes = ""
+    }
 
     fun isReady(context: Context, kind: Kind) = kind.parts.all { part -> find(context, part)?.let { isChecked(context, part, it) } == true }
 

@@ -1,6 +1,7 @@
 package org.fossify.gallery.extras
 
 import android.content.Context
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -74,7 +75,11 @@ data class MadeByAi(@PrimaryKey val ckey: String, val sure: Float)
 
 /** What happens in a comic, as the model has read it. */
 @Entity(tableName = "plots")
-data class Plot(@PrimaryKey val ckey: String, val text: String)
+data class Plot(
+    @PrimaryKey val ckey: String, val text: String,
+    /** Which [PlotModel.Kind] wrote it, empty for those from before it was remembered. */
+    @ColumnInfo(defaultValue = "") val model: String = ""
+)
 
 /** What the model would call a comic. [state] is one of those in [ComicNames]. */
 @Entity(tableName = "comic_names")
@@ -426,6 +431,35 @@ abstract class ExtrasDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract fun putPlotOdds(rows: List<PlotOdds>)
+
+    @Query("DELETE FROM plots")
+    abstract fun deletePlots()
+
+    @Query("DELETE FROM plot_odds")
+    abstract fun deleteAllPlotOdds()
+
+    @Query("DELETE FROM comic_names WHERE state <> 1")
+    abstract fun deleteComicNames()
+
+    @Query("DELETE FROM rejected_tags WHERE ckey LIKE 'comic:%'")
+    abstract fun allowOnComics()
+
+    @Query("DELETE FROM tags WHERE source = 1 AND ckey LIKE 'comic:%'")
+    abstract fun dropGuessesOnComics()
+
+    @Query("DELETE FROM agent_before WHERE ckey LIKE 'comic:%'")
+    abstract fun forgetBeforeOnComics()
+
+    /** As if no comic had ever been read. What the owner has given or accepted stays, and so do names already used. */
+    @Transaction
+    open fun resetComics() {
+        deletePlots()
+        deleteAllPlotOdds()
+        deleteComicNames()
+        allowOnComics()
+        dropGuessesOnComics()
+        forgetBeforeOnComics()
+    }
 
     /** The next time it is read anew. */
     @Transaction
@@ -961,7 +995,7 @@ abstract class ExtrasDao {
     entities = [MediaKey::class, TagRow::class, Story::class, StoryItem::class, Reaction::class, ViewStat::class,
         FolderType::class, PhotoOrder::class, LikedTag::class, MainTag::class,
         Look::class, RejectedTag::class, AgentBefore::class, Placed::class, TagChange::class, ConfirmedTag::class, Reviewed::class, RecipePart::class, AcceptedTag::class, FolderBan::class, LogPhoto::class, GuessScore::class, HeldTag::class, Middle::class, MadeByAi::class, SecondChance::class, Plot::class, PlotOdds::class, ComicName::class],
-    version = 18,
+    version = 19,
     exportSchema = false
 )
 abstract class ExtrasDatabase : RoomDatabase() {
@@ -973,7 +1007,7 @@ abstract class ExtrasDatabase : RoomDatabase() {
 
         fun get(context: Context): ExtrasDatabase = db ?: synchronized(this) {
             db ?: Room.databaseBuilder(context.applicationContext, ExtrasDatabase::class.java, "extras.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19)
                 .build().also { db = it }
         }
 
@@ -1002,6 +1036,12 @@ abstract class ExtrasDatabase : RoomDatabase() {
         private val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE IF NOT EXISTS `placed` (`ckey` TEXT NOT NULL, PRIMARY KEY(`ckey`))")
+            }
+        }
+
+        private val MIGRATION_18_19 = object : Migration(18, 19) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `plots` ADD COLUMN `model` TEXT NOT NULL DEFAULT ''")
             }
         }
 

@@ -286,8 +286,8 @@ class AgentActivity : ExtrasListActivity() {
                 progress.isIndeterminate = isUnknown
                 progress.beVisible()
             }
-            progress.max = state.total.coerceAtLeast(1)
-            if (!isUnknown) progress.progress = state.done
+            progress.max = state.total.coerceAtLeast(1) * Agent.STEPS
+            if (!isUnknown) progress.progress = state.steps
         }
         status.text = when {
             state.isBusy -> "${describe(this, state)}\n${getString(if (Agent.job == Agent.Job.TAGS || Agent.job == Agent.Job.ANALYZE) R.string.agent_busy_hint else R.string.agent_busy_short)}"

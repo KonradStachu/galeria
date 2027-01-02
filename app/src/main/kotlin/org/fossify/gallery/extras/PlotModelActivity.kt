@@ -6,6 +6,7 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import androidx.core.net.toUri
 import com.google.android.material.button.MaterialButton
+import org.fossify.commons.dialogs.ConfirmationDialog
 import org.fossify.commons.extensions.beGone
 import org.fossify.commons.extensions.beVisible
 import org.fossify.commons.extensions.beVisibleIf
@@ -28,7 +29,7 @@ class PlotModelActivity : ExtrasListActivity() {
     private lateinit var kinds: LinearLayout
     private lateinit var about: MyTextView
     private lateinit var littleMemory: MyTextView
-    private var kind = PlotModel.Kind.SMALL
+    private var kind = PlotModel.Kind.LARGE
     private val parts get() = kind.parts
     private val isReady get() = parts.all { found[it] == Found.YES }
     private val found = HashMap<PlotModel.Part, Found>()
@@ -38,7 +39,13 @@ class PlotModelActivity : ExtrasListActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding.extrasToolbar.setTitle(R.string.agent_comics)
+        binding.extrasToolbar.setTitle(R.string.comics_which_model)
+        binding.extrasToolbar.menu.add(0, R.id.comics_reset, 100, R.string.comics_reset).setOnMenuItemClickListener {
+            if (Agent.state.isBusy) toast(R.string.agent_is_busy) else ConfirmationDialog(this, getString(R.string.comics_reset_question), positive = R.string.comics_reset_yes) {
+                load({ PlotModel.reset(this) }) { toast(R.string.comics_reset_done, android.widget.Toast.LENGTH_LONG) }
+            }
+            true
+        }
         binding.extrasList.beGone()
         val margin = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.activity_margin)
         fun line(size: Float = 16f) = MyTextView(this).apply {
@@ -115,7 +122,7 @@ class PlotModelActivity : ExtrasListActivity() {
 
     private fun show() {
         fillSegments(kinds, PlotModel.Kind.entries.map { one ->
-            Segment(getString(if (one == PlotModel.Kind.SMALL) R.string.comics_small else R.string.comics_large), one == kind, TagKind.COMIC.color(this)) {
+            Segment(getString(one.title), one == kind, TagKind.COMIC.color(this)) {
                 kind = one
                 if (isReady) PlotModel.choose(this, one)
                 show()

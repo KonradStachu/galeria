@@ -428,8 +428,8 @@
     <string name="comics_which_model">Model do komiksów</string>
     <string name="comics_small">Szybki</string>
     <string name="comics_large">Dokładny</string>
-    <string name="comics_small_about">Mniejszy model. Czyta około 3 razy szybciej, a tagi, których jest najbardziej pewny, były w próbie równie trafne. Częściej myli, kto jest kim, więc opis fabuły bywa gorszy.</string>
-    <string name="comics_large_about">Większy model. Lepiej opisuje fabułę, ale czyta dużo dłużej. Dobry dla kilku wybranych komiksów.</string>
+    <string name="comics_small_about">Mniejszy model. Czyta szybciej, ale często gubi bohatera i wątek, przez co tagi też mogą być błędne.</string>
+    <string name="comics_large_about">Większy model. Lepiej śledzi postacie i historię, ale czyta dłużej. Zalecany.</string>
     <string name="comic_names">Nazwy komiksów od AI</string>
     <string name="comic_names_help">Dotknij propozycji, aby ją zmienić albo przeczytać fabułę. Nowa nazwa zmienia nazwę folderu, a tagi zostają.</string>
     <string name="comic_names_none">Nie ma propozycji nazw. Powstają, gdy AI czyta komiksy w „Otaguj komiksy”.</string>
@@ -469,7 +469,6 @@
     <string name="comics_look_again">Sprawdź jeszcze raz</string>
     <string name="comic_plot">Fabuła według AI</string>
     <string name="comic_plot_none">AI nie czytała jeszcze tego komiksu. Użyj „Otaguj komiksy” w zakładce AI.</string>
-    <string name="comic_plot_forget">Przeczytaj od nowa</string>
     <string name="comic_plot_forgotten">Następnym razem AI przeczyta ten komiks od nowa</string>
     <string name="library_comics">Komiks</string>
     <string name="library_comic_word">fabuła komiksu</string>
@@ -613,4 +612,14 @@
         <item quantity="many">%d nazw komiksów</item>
         <item quantity="other">%d nazwy komiksu</item>
     </plurals>
+    <string name="comic_plot_model">Model: %s</string>
+    <string name="comics_reset">Resetuj naukę AI od komiksów</string>
+    <string name="comics_reset_question">AI zapomni opisy fabuły, propozycje tagów i nazw oraz to, które tagi zostały na komiksach odrzucone. Zostaną tagi dodane albo przyjęte przez Ciebie i zmienione już nazwy. Nie da się tego cofnąć, a każdy komiks trzeba będzie przeczytać od nowa.</string>
+    <string name="comics_reset_yes">Resetuj</string>
+    <string name="comics_reset_done">Gotowe. AI przeczyta komiksy od nowa</string>
+    <string name="plot_repeat">Powtórz</string>
+    <string name="plot_delete">Usuń</string>
+    <string name="plot_delete_question">Usunąć opis fabuły? Tagi zostaną. AI napisze nowy opis, gdy następnym razem otagujesz ten komiks.</string>
+    <string name="plot_deleted">Usunięto opis fabuły</string>
+    <string name="plot_repeating">AI czyta ten komiks od nowa. Postęp widać w zakładce AI.</string>
 </resources>

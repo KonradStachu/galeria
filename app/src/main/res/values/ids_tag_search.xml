@@ -66,4 +66,9 @@
     <item name="comics_kinds" type="id" />
     <item name="agent_comic_names" type="id" />
     <item name="comic_name_field" type="id" />
+    <item name="comics_reset" type="id" />
+    <item name="plot_text" type="id" />
+    <item name="plot_repeat" type="id" />
+    <item name="plot_delete" type="id" />
+    <item name="plot_ok" type="id" />
 </resources>

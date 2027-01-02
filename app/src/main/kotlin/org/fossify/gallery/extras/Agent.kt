@@ -50,10 +50,17 @@ object Agent {
         val phase: Phase = Phase.IDLE, val done: Int = 0, val total: Int = 0, val secondsLeft: Long = -1,
         val report: Report? = null, val sorted: Matching? = null, val checkedTags: TagCheck? = null, val stories: StoryFinding? = null, val comics: ComicReport? = null, val expanded: Expansion? = null, val copies: Int = 0, val error: String? = null,
         /** While learning tags, [done] and [total] count them. */
-        val isLearning: Boolean = false
+        val isLearning: Boolean = false,
+        /** How much of the next one is done already, for those that take minutes. */
+        val part: Float = 0f
     ) {
+        /** For a progress bar that goes up to [total] times [STEPS]. */
+        val steps get() = ((done + part) * STEPS).toInt()
+
         val isBusy get() = phase == Phase.LOOKING || phase == Phase.TAGGING
     }
+
+    const val STEPS = 1000
 
     /** Own words of the agent are shown only from this many photos on. */
     @Volatile
@@ -143,7 +150,7 @@ object Agent {
         val targets = everything.filterValues { it.isTarget && it.path in comics }
         look(context, targets.mapValues { it.value.files }, emptySet(), open)
         state = State(Phase.LOOKING)
-        val unread = PlotTags.read(context, targets.mapValues { comics.getValue(it.value.path) }, openReader, { isStopped }) { done, total, left -> state = State(Phase.LOOKING, done, total, left) }
+        val unread = PlotTags.read(context, targets.mapValues { comics.getValue(it.value.path) }, openReader, { isStopped }) { done, total, left, part -> state = State(Phase.LOOKING, done, total, left, part = part) }
         state = State(Phase.TAGGING, state.done, state.total)
         val report = tag(context, everything, targets.keys, isBold = false, hasSecondChances = false, open, PlotTags.found(context, targets.keys))
         tagged = targets.filterKeys(report.taggedKeys::contains).values.map { it.path }

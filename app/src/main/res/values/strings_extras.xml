@@ -428,8 +428,8 @@
     <string name="comics_which_model">Model for comics</string>
     <string name="comics_small">Fast</string>
     <string name="comics_large">Thorough</string>
-    <string name="comics_small_about">The smaller model. It reads about 3 times as fast, and the tags it was the surest of were as often right in a trial. It mixes up who is who more often, so its plots can be worse.</string>
-    <string name="comics_large_about">The larger model. It describes the plot better, but reads much longer. Good for a few chosen comics.</string>
+    <string name="comics_small_about">The smaller model. It reads faster, but often loses the hero and the thread of the story, and then tags can be wrong as well.</string>
+    <string name="comics_large_about">The larger model. It follows characters and the story better, but reads longer. Recommended.</string>
     <string name="comic_names">Names of comics by AI</string>
     <string name="comic_names_help">Tap a proposal to change it or to read the plot. A new name renames the folder, and the tags stay.</string>
     <string name="comic_names_none">No names are proposed. They are made when AI reads comics in “Tag comics”.</string>
@@ -467,7 +467,6 @@
     <string name="comics_look_again">Look again</string>
     <string name="comic_plot">The plot, as the AI sees it</string>
     <string name="comic_plot_none">The AI has not read this comic yet. Use “Tag comics” on the AI screen.</string>
-    <string name="comic_plot_forget">Read it again</string>
     <string name="comic_plot_forgotten">Next time the AI will read this comic anew</string>
     <string name="library_comics">Comics</string>
     <string name="library_comic_word">the plot of a comic</string>
@@ -597,4 +596,14 @@
         <item quantity="one">%d name of a comic</item>
         <item quantity="other">%d names of comics</item>
     </plurals>
+    <string name="comic_plot_model">Model: %s</string>
+    <string name="comics_reset">Reset what AI has learned about comics</string>
+    <string name="comics_reset_question">AI will forget plots, proposed tags and names, and which tags were refused on comics. Tags you have given or accepted and names already changed stay. This cannot be undone, and every comic will have to be read anew.</string>
+    <string name="comics_reset_yes">Reset</string>
+    <string name="comics_reset_done">Done. AI will read comics anew</string>
+    <string name="plot_repeat">Repeat</string>
+    <string name="plot_delete">Delete</string>
+    <string name="plot_delete_question">Delete the plot? Tags stay. AI will write a new one the next time you tag this comic.</string>
+    <string name="plot_deleted">The plot is deleted</string>
+    <string name="plot_repeating">AI reads this comic anew. See the AI tab for progress.</string>
 </resources>

@@ -4413,10 +4413,12 @@ class ScreensTest {
         val files = open(PlotModelActivity::class.java, next)
         settle(800)
         shoot(files, "comics_model")
-        assertTrue(texts(files.window.decorView).toString(), texts(files.window.decorView).any { it.startsWith("Plik 1 z 2 (1") })
+        assertTrue(texts(files.window.decorView).toString(), texts(files.window.decorView).any { it.startsWith("Plik 1 z 2 (2") })
+        files.findViewById<ViewGroup>(R.id.comics_kinds).getChildAt(0).performClick()
+        settle(300)
+        assertTrue("the small one", texts(files.window.decorView).any { it.startsWith("Plik 1 z 2 (1") })
         files.findViewById<ViewGroup>(R.id.comics_kinds).getChildAt(1).performClick()
         settle(300)
-        assertTrue("the large one", texts(files.window.decorView).any { it.startsWith("Plik 1 z 2 (2") })
         files.findViewById<View>(R.id.comics_download_1).performClick()
         val link = shadowOf(files).nextStartedActivity
         assertEquals("huggingface.co", link.data!!.host)
@@ -4459,6 +4461,23 @@ class ScreensTest {
             Agent.work(app, listOf(path("komiksy")), Agent.Job.COMICS, { FakeReader(ArrayList()) }, { eyes })
             assertEquals(listOf("Title of akcja1", "Title of akcja2"), ComicNames.proposals(app).map { it.name }.sorted())
         }
+        background {
+            val dao = Extras.dao(app)
+            val eyes = LikenessEyes(knownTags(app).size)
+            val key = Extras.index(app, listOf(one)).getValue(one)
+            fun read() = ArrayList<String>().also { log -> Agent.work(app, listOf(one), Agent.Job.COMICS, { FakeReader(log) }, { eyes }) }.any { it.startsWith("read") }
+            assertTrue("read already", !read())
+            // what the small model wrote is read again by the large one
+            dao.putPlot(Plot(key, "Plot of akcja1", PlotModel.Kind.SMALL.name))
+            assertTrue(read())
+            // after a reset everything is new, and own tags stay
+            Extras.changeTags(app, listOf(one), emptySet(), setOf("revenge"))
+            PlotModel.reset(app)
+            assertTrue(dao.allPlotOdds().isEmpty() && dao.comicNames().isEmpty() && dao.rejected().none { it.ckey == key })
+            assertEquals(listOf("sword"), dao.allTags().filter { it.ckey == key }.map { it.tag })
+            Agent.work(app, listOf(path("komiksy")), Agent.Job.COMICS, { FakeReader(ArrayList()) }, { eyes })
+            assertEquals(setOf("sword", "revenge", "betrayal"), dao.allTags().filter { it.ckey == key }.mapTo(HashSet()) { it.tag })
+        }
         val agent = open(AgentActivity::class.java)
         settle(1000)
         agent.findViewById<View>(R.id.agent_comic_names).let { card ->
@@ -4471,6 +4490,26 @@ class ScreensTest {
         shoot(bell, "bell_names")
         assertTrue("${texts(bell.window.decorView)}", texts(bell.window.decorView).any { it.startsWith("2 nazwy komiksów") })
         assertEquals(ComicNamesActivity::class.java.name, background { AgentNotes.all(app) }.first { it.job == Agent.Job.NAMES }.screen(app)!!.component!!.className)
+        // the plot, with what can be done about it
+        fun dialog() = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+        bell.showPlot(one)
+        settle(1000)
+        shoot(dialog().window!!.decorView, "plot")
+        assertTrue("Plot of akcja1" in texts(dialog().findViewById<ViewGroup>(R.id.plot_text)!!))
+        listOf(R.id.plot_repeat to "Powtórz", R.id.plot_delete to "Usuń", R.id.plot_ok to "OK").forEach { (id, name) ->
+            dialog().findViewById<TextView>(id)!!.let { button ->
+                assertEquals(name, button.text.toString())
+                assertTrue("$name is cut", button.isShown && button.layout.getEllipsisCount(0) == 0 && button.layout.lineCount == 1)
+            }
+        }
+        val plot = dialog()
+        plot.findViewById<View>(R.id.plot_delete)!!.performClick()
+        settle(300)
+        dialog().getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+        settle(1000)
+        assertTrue(!plot.isShowing && background { Extras.dao(app).plotsOf(Extras.index(app, listOf(one)).values.toList()) }.isEmpty())
+        // its proposed name went with it
+        background { Agent.work(app, listOf(one), Agent.Job.COMICS, { FakeReader(ArrayList()) }, { LikenessEyes(knownTags(app).size) }) }
         val screen = open(ComicNamesActivity::class.java)
         settle(1000)
         shoot(screen, "comic_names")
