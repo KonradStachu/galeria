@@ -1743,6 +1743,42 @@ class ScreensTest {
     }
 
     @Test
+    fun photosOfAStoryGetSimilarTags() {
+        val names = background { knownTags(app) }.map { it.name }
+        val eyes = object : Eyes {
+            override fun look(path: String): Sight {
+                val random = kotlin.random.Random(path.substringAfter("/DCIM/").hashCode())
+                val scores = FloatArray(names.size)
+                val name = File(path).nameWithoutExtension
+                scores[names.indexOf("sword")] = if (name in listOf("h1", "h2")) 0.9f else 0.17f
+                scores[names.indexOf("armor")] = if (name == "h1") 0.4f else if (name == "luz1") 0.4f else 0f
+                scores[names.indexOf("crown")] = if (name == "h3") 0.9f else 0f
+                return Sight(FloatArray(768) { random.nextFloat() - 0.5f }, scores)
+            }
+
+            override fun close() = Unit
+        }
+        listOf("h1", "h2", "h3", "h4", "luz1", "luz2").forEachIndexed { i, name -> picture("DCIM/Inne/$name.png", 60 + i, 60, 60) }
+        fun at(name: String) = path("Inne/$name.png")
+        background {
+            fillGalleryCache()
+            val story = listOf("h1", "h2", "h3", "h4").map(::at)
+            Extras.index(app, story).let { keys -> Extras.saveStory(app, null, "", story.map(keys::getValue)) }
+            // own words, given wherever they fit
+            listOf("sword", "armor", "crown").forEach { Extras.dao(app).acceptTag(it, false) }
+            Extras.changeTags(app, listOf(at("h4")), setOf("sword"), emptySet())
+            Extras.changeTags(app, listOf(at("h4")), emptySet(), setOf("sword"))
+            Agent.work(app, null, Agent.Job.ANALYZE) { eyes }
+        }
+        assertEquals(Agent.state.error, Agent.Phase.DONE, Agent.state.phase)
+        fun tags(name: String) = background { Extras.tagsOf(app, listOf(at(name)))[at(name)].orEmpty() }.map { it.tag }.filter { it in listOf("sword", "armor", "crown") }.toSet()
+        assertEquals("half of the story has it, so a trace is enough", setOf("sword", "crown"), tags("h3"))
+        assertEquals("unsure and alone in the story", setOf("sword"), tags("h1"))
+        assertEquals("a no stays a no", emptySet<String>(), tags("h4"))
+        assertEquals("outside of stories nothing changes", setOf("armor") to emptySet<String>(), tags("luz1") to tags("luz2"))
+    }
+
+    @Test
     fun theAgentFindsMoreForStoriesAlsoFilms() {
         val eyes = plotEyes()
         listOf("luz x", "plot1 b", "plot1 a", "plot1 c", "luz y", "plot2 b", "plot2 a").forEachIndexed { i, name -> picture("DCIM/Pobrane/$name.png", 40 + i, 300, 200 + 10 * i) }
@@ -2789,6 +2825,12 @@ class ScreensTest {
             (1..7).forEach { AutoBackup.runIfDue(app, start + day + it * 7 * day) }
             assertEquals("five and a file of the owner", 6, files().size)
             assertTrue("moje.json" in files() && files().none { it.endsWith(".tmp") })
+            // copies older than a month go away by themselves, but never the last one
+            val last = start + 50 * day
+            AutoBackup.dropOld(app, last + 20 * day)
+            assertEquals("two of the last month and the file of the owner", 3, files().size)
+            AutoBackup.dropOld(app, last + 300 * day)
+            assertEquals(2, files().size)
             // it can be read back
             val newest = files().filter { it.startsWith("galeryon_kopia_") }.max()
             Extras.dao(app).deleteTagEverywhere("moj")
@@ -2796,7 +2838,7 @@ class ScreensTest {
             assertEquals(TAG_FROM_USER, Extras.dao(app).rowsWithTag("moj").single().source)
             // turned off, and a folder that cannot be made
             app.config.tagBackup = false
-            assertTrue(AutoBackup.runIfDue(app, start + 100 * day) && files().size == 6)
+            assertTrue(AutoBackup.runIfDue(app, start + 100 * day) && files().size == 2)
             app.config.tagBackup = true
             app.config.backupFolder = File(folder, "moje.json/x").path
             assertTrue("the owner has to hear about it", !AutoBackup.runIfDue(app, start + 200 * day))
@@ -2809,14 +2851,14 @@ class ScreensTest {
         fun line(id: Int) = screen.findViewById<TextView>(id).text.toString()
         fun copies() = screen.findViewById<ViewGroup>(R.id.backup_copies)
         assertTrue(line(R.id.backup_last), line(R.id.backup_last).startsWith("Nie udało się"))
-        assertEquals("only its own files", 5, copies().childCount)
+        assertEquals("only its own files", 1, copies().childCount)
         assertTrue(line(R.id.backup_folder), line(R.id.backup_folder).contains("Kopie"))
-        // a copy made now is the newest, and the oldest one goes
+        // a copy made now is the newest, and the one from long ago goes
         screen.findViewById<View>(R.id.backup_make).performClick()
         settle(1500)
         shoot(screen, "backup")
         assertTrue(line(R.id.backup_last), line(R.id.backup_last).startsWith("Ostatnia: dzisiaj"))
-        assertEquals(5, files().count { it.startsWith("galeryon_kopia_") })
+        assertEquals(1, files().count { it.startsWith("galeryon_kopia_") })
         assertTrue(line(R.id.backup_next).startsWith("Następna: "))
         screen.findViewById<View>(R.id.backup_weekly).performClick()
         settle(500)

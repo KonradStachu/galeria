@@ -227,6 +227,7 @@ class RandomActivity : SimpleActivity() {
                 schedule()
             }
             film?.isLooping = !isPlaying
+            film?.keepsScreenOn = true
             followFilm()
         }
         showFilmState()

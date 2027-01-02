@@ -191,6 +191,8 @@ Z filmu AI ogląda kilka klatek, a z komiksu kilka stron. Po powiększeniu wida�
 
 Poprawki zapisują się od razu, a AI korzysta z nich przy następnym uruchomieniu. AI się myli, zwłaszcza przy tagach z małą liczbą przykładów.
 
+**Historie.** Zdjęcia z jednej historii dostają podobne tagi. Gdy tag jest na co najmniej jednej trzeciej jej zdjęć, na pozostałych wystarczy słabszy ślad, żeby AI go zaproponowała. Niepewny tag, który pasowałby tylko do jednego zdjęcia z historii, jest pomijany.
+
 **Tempo.** Przed pierwszą dłuższą pracą AI przez kilka sekund sprawdza, przy jakich ustawieniach ten telefon jest najszybszy, i je zapamiętuje. Wynik widać w „Informacje o AI”. Kilka zdjęć ogląda naraz i kilku tagów uczy się jednocześnie. Na odpowiedzi AI to nie wpływa.
 
 Kilka etykiet modelu, które dotyczą seksualizowania dzieci, jest zablokowanych na stałe: AI ich nie nadaje, nie proponuje i się ich nie uczy.
@@ -206,7 +208,7 @@ Zawsze zostaje co najmniej jedna sztuka, a przed usunięciem jest pytanie o potw
 
 **Kopia danych** (menu ⋮ w galerii) zapisuje tagi, historie i serduszka do pliku, który można wczytać na drugim telefonie. Są w niej też składniki tagów, bany, typy folderów i kolejność stron.
 
-**Automatyczna kopia.** Raz w tygodniu, przy otwarciu galerii, taki sam plik zapisuje się w `Documents/Galeryon`. Zostaje 5 ostatnich, a na tym samym ekranie wczytasz każdą z nich i zmienisz folder. Wczytanie dodaje dane do obecnych, niczego nie usuwa.
+**Automatyczna kopia.** Raz w tygodniu, przy otwarciu galerii, taki sam plik zapisuje się w `Documents/Galeryon`. Zostaje najwyżej 5 ostatnich, a starsze niż miesiąc usuwają się same (najnowsza zostaje zawsze). Na tym samym ekranie wczytasz każdą z nich i zmienisz folder. Wczytanie dodaje dane do obecnych, niczego nie usuwa.
 
 Nie ma w niej zdjęć, trzeba je skopiować osobno. Na drugim telefonie uruchom potem **Analizuj**, żeby AI obejrzało je od nowa.
 

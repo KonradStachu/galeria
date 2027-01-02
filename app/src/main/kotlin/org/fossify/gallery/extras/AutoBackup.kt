@@ -17,6 +17,7 @@ import java.util.Locale
 object AutoBackup {
     private const val EVERY = 7 * DateUtils.DAY_IN_MILLIS
     private const val KEPT = 5
+    private const val OLD = 31 * DateUtils.DAY_IN_MILLIS
     private val name = Regex("galeryon_kopia_\\d{4}-\\d{2}-\\d{2}\\.json")
 
     fun folder(context: Context) = File(context.config.backupFolder.ifEmpty { File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "Galeryon").path })
@@ -24,6 +25,8 @@ object AutoBackup {
     /** False only when it was time for a copy and it could not be written. */
     fun runIfDue(context: Context, now: Long = System.currentTimeMillis()): Boolean {
         val config = context.config
+        // also between copies, and when they are turned off
+        if (config.lastBackup != 0L) dropOld(context, now)
         // the clock may have been set back
         if (!config.tagBackup || now - config.lastBackup in 0 until EVERY || now - config.lastBackupTry in 0 until DateUtils.DAY_IN_MILLIS) return true
         config.lastBackupTry = now
@@ -55,9 +58,13 @@ object AutoBackup {
         }
         context.config.lastBackup = now
         context.config.backupFailed = false
-        folder.listFiles().orEmpty().filter { name.matches(it.name) }.sortedByDescending { it.name }.drop(KEPT).forEach { it.delete() }
+        dropOld(context, now)
         return file
     }
+
+    /** The newest copy stays however old it is, or after a long break there would be none at all. */
+    fun dropOld(context: Context, now: Long = System.currentTimeMillis()) =
+        copies(context).drop(1).filterIndexed { i, (_, day) -> i >= KEPT - 1 || now - day > OLD }.forEach { (file, _) -> file.delete() }
 
     enum class State { NONE, DONE, FAILED }
 

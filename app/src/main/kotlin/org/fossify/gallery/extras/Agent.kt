@@ -452,6 +452,9 @@ object Agent {
         val guessesOf = chosen.associate { it.key to it.guesses }
         proposed.mapTo(sure) { GuessScore(it.ckey, it.tag, numbers[it.tag]?.let(guessesOf.getValue(it.ckey)::get) ?: 0f) }
 
+        evenOutStories(dao, known, targets, rows.filter { it.source == TAG_FROM_AGENT && it.ckey !in targets }, found, sure)
+        dropForbidden(found, rules, found)
+
         keepMain(context, known, everything, targets, null, found, sure, open)
         addCompanions(known.concepts, Companions(dao.recipes()), chosen, own, refused, found, sure)
 
@@ -466,6 +469,54 @@ object Agent {
         val counts = found.groupingBy { it.tag }.eachCount().map { TagCount(it.key, it.value) }.sortedByDescending { it.cnt }
         val taggedKeys = found.mapTo(HashSet()) { it.ckey }
         return Report(taggedKeys.size, found.size, counts, known.learned, known.waiting.sortedByDescending { it.cnt }, seen, taggedKeys)
+    }
+
+    /**
+     * Photos of a story show the same people and things, so what is on most of them is probably on the rest as well: there a weaker
+     * trace of it is enough. And what only one of them seems to show, without being sure, is rather a mistake. [given] are guesses
+     * that stay as they are.
+     */
+    private fun evenOutStories(dao: ExtrasDao, known: Knowledge, targets: Set<String>, given: List<TagRow>, found: MutableList<TagRow>, sure: MutableList<GuessScore>) {
+        val photos = known.photos.associateBy { it.key }
+        val stories = dao.allStoryItems().groupBy { it.storyId }.values.map { story -> story.map { it.ckey }.distinct().filter(photos::containsKey) }.filter { it.size > 1 }
+        if (stories.isEmpty()) return
+        val keys = stories.flatten().toHashSet()
+        val have = HashMap<String, HashSet<String>>()
+        keys.forEach { have[it] = known.own[it].orEmpty().toHashSet() }
+        (given + found).forEach { have[it.ckey]?.add(it.tag) }
+        val seen = keys.associateWith { unpackFeatures(photos.getValue(it).packed, known.mean) }
+        val words = known.vocabulary.associateBy { it.name }
+        val rules = known.rules.associateBy { it.tag }
+        val sureOf = sure.associate { (it.ckey to it.tag) to it.sure }
+        val mine = found.mapTo(HashSet()) { it.ckey to it.tag }
+        val more = ArrayList<GuessScore>()
+        val less = HashSet<Pair<String, String>>()
+        stories.forEach { story ->
+            story.flatMapTo(HashSet()) { have.getValue(it) }.filter { it !in FILE_TAGS && !Concepts.isMadeByAi(it) }.forEach { tag ->
+                val (with, without) = story.partition { tag in have.getValue(it) }
+                if (story.size >= 3 && with.size == 1) {
+                    val one = with[0] to tag
+                    if (one in mine && (sureOf[one] ?: 1f) < ALONE) less.add(one)
+                }
+                val ease = if (with.size * 2 >= story.size) MOST_EASE else if (with.size * 3 >= story.size) MOST_EASE / 2 else return@forEach
+                val rule = rules[tag]
+                without.filter { it in targets && isFree(it, tag, known.own, known.refused) }.forEach { key ->
+                    val photo = photos.getValue(key)
+                    if (rule != null) {
+                        val score = rule.rule.score(seen.getValue(key), priorOf(photo, rule.meaning))
+                        if (score > rule.from - ease && rule.allows(photo) && known.concepts.hasParts(tag, photo.guesses, have.getValue(key)::contains)) more.add(GuessScore(key, tag, rule.sureness(score)))
+                    } else {
+                        val value = words[tag]?.let { photo.guesses[it.index] } ?: return@forEach
+                        if (logit(value) > logit(0.5f) - ease) more.add(GuessScore(key, tag, value))
+                    }
+                }
+            }
+        }
+        found.removeAll { (it.ckey to it.tag) in less }
+        sure.removeAll { (it.ckey to it.tag) in less }
+        val fresh = more.filter { (it.ckey to it.tag) !in mine }.distinctBy { it.ckey to it.tag }
+        sure.addAll(fresh)
+        fresh.mapTo(found) { TagRow(it.ckey, it.tag, TAG_FROM_AGENT) }
     }
 
     private fun openChances(dao: ExtrasDao): List<GuessScore> {
@@ -548,6 +599,7 @@ object Agent {
                 .sortedByDescending { it.first }.take(rule.most)
                 .map { (score, key) -> GuessScore(key, rule.tag, rule.sureness(score)) }
         }.flatten().onEach(sure::add).mapTo(ArrayList()) { TagRow(it.ckey, it.tag, TAG_FROM_AGENT) }
+        evenOutStories(dao, known, everything.keys, others.filter { it.source == TAG_FROM_AGENT }, found, sure)
         dropForbidden(found, known.rules, found + known.rows)
         dropWithoutParts(found, known, others)
         val before = known.rows.filter { it.source == TAG_FROM_AGENT }.mapTo(HashSet()) { it.ckey to it.tag }
@@ -742,6 +794,10 @@ object Agent {
 
 
     private const val PAGES = 6
+
+    // inside a story: about 11% sure is enough instead of 35% when half of its photos have the tag
+    private const val MOST_EASE = 1.5f
+    private const val ALONE = 0.5f
 
     // refused tags shown once more: a few at a time, so that going through them stays short
     private const val MOST_CHANCES = 8

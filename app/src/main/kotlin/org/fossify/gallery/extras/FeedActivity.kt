@@ -198,7 +198,8 @@ class FeedActivity : ExtrasListActivity() {
         // a phone can only decode a few at a time, so those no longer needed go first
         (films.keys - near.mapTo(HashSet()) { it.first }).forEach(::stopFilm)
         near.forEach { (path, page, distance) ->
-            val film = films[path] ?: PeekFilm(this, page, page.getChildAt(0), path, page.width, page.height, hasSound && path == watchedPath, failed = {
+            val known = films[path]
+            val film = known ?: PeekFilm(this, page, page.getChildAt(0), path, page.width, page.height, hasSound && path == watchedPath, failed = {
                 brokenFilms.add(path)
                 stopFilm(path)
             }).also {
@@ -207,6 +208,8 @@ class FeedActivity : ExtrasListActivity() {
                 page.findViewById<View>(R.id.feed_sound)?.bringToFront()
             }
             film.play(distance < 0)
+            // once let go, it stays so until another film is watched
+            if (films[path] !== known) film.keepsScreenOn = path == watchedPath
         }
     }
 
@@ -245,7 +248,10 @@ class FeedActivity : ExtrasListActivity() {
             logWatched()
             watchedPath = path
             watchedSince = SystemClock.elapsedRealtime()
-            films.forEach { (film, player) -> player.hasSound = hasSound && film == path }
+            films.forEach { (film, player) ->
+                player.hasSound = hasSound && film == path
+                player.keepsScreenOn = film == path
+            }
         }
     }
 

@@ -28,6 +28,16 @@ class PeekFilm(
     private val player = ExoPlayer.Builder(activity).build()
 
     private var ratio = 0f
+    private var startedAt = android.os.SystemClock.elapsedRealtime()
+
+    /** The phone does not go dark while the film is watched. One that goes round and round lets go after [LONG_ENOUGH], so a phone put away sleeps. */
+    var keepsScreenOn = false
+        set(value) {
+            if (value && !field) startedAt = android.os.SystemClock.elapsedRealtime()
+            field = value
+            screen.keepScreenOn = value && player.playWhenReady
+        }
+
     val isPlaying get() = player.playWhenReady
     val position get() = player.currentPosition
     val length get() = player.duration.coerceAtLeast(0)
@@ -57,6 +67,10 @@ class PeekFilm(
 
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_ENDED) ended()
+            }
+
+            override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT && android.os.SystemClock.elapsedRealtime() - startedAt > LONG_ENOUGH) keepsScreenOn = false
             }
 
             override fun onRenderedFirstFrame() {
@@ -91,11 +105,16 @@ class PeekFilm(
 
     fun play(isOn: Boolean) {
         player.playWhenReady = isOn
+        screen.keepScreenOn = isOn && keepsScreenOn
     }
 
     fun release() {
         player.release()
         page.removeView(screen)
         cover.alpha = 1f
+    }
+
+    private companion object {
+        const val LONG_ENOUGH = 10 * 60_000L
     }
 }
