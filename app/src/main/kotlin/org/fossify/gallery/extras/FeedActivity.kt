@@ -2,32 +2,41 @@ package org.fossify.gallery.extras
 
 import android.content.res.ColorStateList
 import android.graphics.BitmapFactory
+import android.graphics.drawable.Animatable
+import android.graphics.drawable.GradientDrawable
+import android.media.MediaMetadataRetriever
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import androidx.exifinterface.media.ExifInterface
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.PagerSnapHelper
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.snackbar.Snackbar
+import org.fossify.commons.dialogs.ConfirmationDialog
 import org.fossify.commons.extensions.adjustAlpha
 import org.fossify.commons.extensions.applyColorFilter
 import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.getFilenameFromPath
 import org.fossify.commons.extensions.getProperBackgroundColor
 import org.fossify.commons.extensions.getProperTextColor
+import org.fossify.commons.extensions.isVideoFast
 import org.fossify.commons.extensions.toast
 import org.fossify.commons.helpers.ensureBackgroundThread
-import org.fossify.gallery.extensions.config
 import org.fossify.gallery.R
 import org.fossify.gallery.databinding.ItemFeedBinding
+import org.fossify.gallery.extensions.config
 
 /** An endless list of picks from the gallery. Only the photos around the visible ones are kept in memory. */
 class FeedActivity : ExtrasListActivity() {
     private class Post(val item: FeedItem, val ratio: Float, var liked: Boolean, var tags: Map<String, List<TagRow>>, var page: Int = 0) {
         var isTagListOpen = false
+        var isPreloaded = false
 
         // the agent will write it
         val description = ""
@@ -47,6 +56,11 @@ class FeedActivity : ExtrasListActivity() {
     private var watchedPath: String? = null
     private var watchedSince = 0L
 
+    // on how many photos and stories each tag is
+    private var tagCounts = emptyMap<String, Int>()
+    private var film: PeekFilm? = null
+    private var filmPath: String? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding.extrasToolbar.setTitle(R.string.feed)
@@ -57,14 +71,26 @@ class FeedActivity : ExtrasListActivity() {
             restart()
             true
         }
-        layout = LinearLayoutManager(this)
+        layout = object : LinearLayoutManager(this) {
+            /** The next post is put together before it comes into view, not while it does. */
+            override fun calculateExtraLayoutSpace(state: RecyclerView.State, extra: IntArray) {
+                extra[0] = 0
+                extra[1] = height / 2
+            }
+        }
         binding.extrasList.layoutManager = layout
+        binding.extrasList.setItemViewCacheSize(4)
         binding.extrasList.adapter = postsAdapter
         binding.extrasPlaceholder.setText(R.string.feed_empty)
         binding.extrasList.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(list: RecyclerView, dx: Int, dy: Int) {
                 watch()
                 if (layout.findLastVisibleItemPosition() > posts.size - 5) more()
+            }
+
+            override fun onScrollStateChanged(list: RecyclerView, state: Int) {
+                // a player takes a moment to start, which would be felt while scrolling
+                if (state == RecyclerView.SCROLL_STATE_IDLE) playFilm()
             }
         })
         restart()
@@ -88,13 +114,18 @@ class FeedActivity : ExtrasListActivity() {
 
     private fun restart() {
         isLoading = true
+        stopFilm()
         posts.clear()
         postsAdapter.notifyDataSetChanged()
         load({
             storiesThen = storiesNow()
             mainTags = Extras.dao(this).mainTags().toSet()
-            FeedEngine(Extras.feedItems(this), System.currentTimeMillis(), likedTags = Extras.dao(this).likedTags().toSet())
-        }) {
+            val items = Extras.feedItems(this)
+            val counts = HashMap<String, Int>()
+            items.forEach { item -> item.tags.forEach { counts[it] = (counts[it] ?: 0) + 1 } }
+            FeedEngine(items, System.currentTimeMillis(), likedTags = Extras.dao(this).likedTags().toSet()) to counts
+        }) { (it, counts) ->
+            tagCounts = counts
             engine = it
             isLoading = false
             more()
@@ -121,12 +152,16 @@ class FeedActivity : ExtrasListActivity() {
             posts.addAll(added)
             postsAdapter.notifyItemRangeInserted(from, added.size)
             binding.extrasPlaceholder.beVisibleIf(posts.isEmpty())
-            binding.extrasList.post { watch() }
+            binding.extrasList.post {
+                watch()
+                if (binding.extrasList.scrollState == RecyclerView.SCROLL_STATE_IDLE) playFilm()
+            }
         }
     }
 
     /** Height to width, read from the file header only. */
     private fun ratioOf(path: String): Float {
+        if (path.isVideoFast()) return filmRatio(path)
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, options)
         if (options.outWidth <= 0 || options.outHeight <= 0) return 1f
@@ -137,6 +172,60 @@ class FeedActivity : ExtrasListActivity() {
         }
         val ratio = options.outHeight.toFloat() / options.outWidth
         return if (turned) 1 / ratio else ratio
+    }
+
+    private fun filmRatio(path: String): Float {
+        val film = MediaMetadataRetriever()
+        return try {
+            film.setDataSource(path)
+            fun number(key: Int) = film.extractMetadata(key)?.toFloatOrNull() ?: 0f
+            val (width, height) = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH) to number(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+            val isTurned = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION).toInt() % 180 != 0
+            if (width <= 0 || height <= 0) 1f else if (isTurned) width / height else height / width
+        } catch (_: Exception) {
+            1f
+        } finally {
+            film.release()
+        }
+    }
+
+    // ---- films ----
+
+    /** Only the one in the middle of the screen plays. */
+    private fun playFilm() {
+        val path = watchedPath?.takeIf { it.isVideoFast() }
+        if (path != null && path == filmPath && film != null) return
+        stopFilm()
+        val at = posts.indexOfFirst { path != null && it.item.unit.paths.getOrNull(it.page) == path }
+        val holder = binding.extrasList.findViewHolderForAdapterPosition(at.takeIf { it >= 0 } ?: return) as? Holder ?: return
+        val page = (holder.views.feedPages.findViewHolderForAdapterPosition(posts[at].page) as? PhotoHolder)?.page ?: return
+        if (page.width == 0 || page.height == 0) return
+        filmPath = path
+        film = PeekFilm(this, page, page.getChildAt(0), path!!, page.width, page.height, hasSound, failed = ::stopFilm)
+        // the picture of the film goes over it, the button over both
+        page.findViewById<View>(R.id.feed_sound)?.bringToFront()
+    }
+
+    private fun stopFilm() {
+        film?.release()
+        film = null
+        filmPath = null
+    }
+
+    private fun showSound(button: ImageView) {
+        button.setImageResource(if (hasSound) R.drawable.ic_vector_speaker_on else R.drawable.ic_vector_speaker_off)
+        button.contentDescription = getString(if (hasSound) R.string.feed_sound_off else R.string.feed_sound_on)
+    }
+
+    /** One switch for all films, until the gallery is opened again. */
+    private fun switchSound() {
+        hasSound = !hasSound
+        film?.hasSound = hasSound
+        fun each(view: View) {
+            if (view.id == R.id.feed_sound) showSound(view as ImageView)
+            if (view is ViewGroup) (0 until view.childCount).forEach { each(view.getChildAt(it)) }
+        }
+        each(binding.extrasList)
     }
 
     // ---- what is being looked at ----
@@ -150,6 +239,7 @@ class FeedActivity : ExtrasListActivity() {
         val path = post?.item?.unit?.paths?.getOrNull(post.page)
         if (path != watchedPath) {
             logWatched()
+            if (path != filmPath) stopFilm()
             watchedPath = path
             watchedSince = SystemClock.elapsedRealtime()
         }
@@ -170,12 +260,16 @@ class FeedActivity : ExtrasListActivity() {
 
     override fun onPause() {
         super.onPause()
+        stopFilm()
         logWatched()
     }
 
     override fun onResume() {
         super.onResume()
-        binding.extrasList.post { watch() }
+        binding.extrasList.post {
+            watch()
+            playFilm()
+        }
         // photos put together in the meantime would still be shown one by one
         if (!isLoading && posts.isNotEmpty()) load({ storiesNow() }) { if (it != storiesThen && !isLoading) restart() }
     }
@@ -219,15 +313,48 @@ class FeedActivity : ExtrasListActivity() {
         }
     }
 
-    private fun quietChip(label: String, isGuess: Boolean, tapped: () -> Unit) = makeChip(label, ChipLook.OFF).apply {
+    /** The tag goes from this one photo only. A tap can be a slip, so it asks first. */
+    private fun askToRemove(post: Post, row: TagRow, done: () -> Unit) {
+        val path = post.item.unit.paths[post.page]
+        ConfirmationDialog(this, getString(R.string.feed_tag_remove, row.tag), positive = org.fossify.commons.R.string.remove, negative = org.fossify.commons.R.string.cancel) {
+            load({
+                Extras.changeTags(this, listOf(path), emptySet(), setOf(row.tag))
+                Extras.tagsOf(this, listOf(path))[path].orEmpty()
+            }) {
+                post.tags = post.tags + (path to it)
+                done()
+            }
+        }
+    }
+
+    private fun addTags(post: Post, done: () -> Unit) {
+        val path = post.item.unit.paths[post.page]
+        TagsDialog(this, listOf(path)) {
+            load({ Extras.tagsOf(this, listOf(path))[path].orEmpty() }) {
+                post.tags = post.tags + (path to it)
+                done()
+            }
+        }
+    }
+
+    /** A plain text that looks like a chip. Real ones take so long to make that a dozen of them is felt while scrolling. */
+    private fun quietChip(label: String, isGuess: Boolean, isWaiting: Boolean = false, tapped: () -> Unit) = TextView(this).apply {
         val ink = getProperTextColor()
         val dp = resources.displayMetrics.density
-        chipBackgroundColor = ColorStateList.valueOf(if (isGuess) 0 else ink.adjustAlpha(0.1f))
-        chipStrokeColor = ColorStateList.valueOf(if (isGuess) ink.adjustAlpha(0.2f) else 0)
-        setTextColor(ink.adjustAlpha(0.65f))
+        text = label
         textSize = 13f
-        setEnsureMinTouchTargetSize(false)
-        chipMinHeight = 32 * dp
+        maxLines = 1
+        ellipsize = android.text.TextUtils.TruncateAt.END
+        gravity = android.view.Gravity.CENTER
+        minHeight = (34 * dp).toInt()
+        minWidth = (40 * dp).toInt()
+        setPadding((12 * dp).toInt(), 0, (12 * dp).toInt(), 0)
+        setTextColor(ink.adjustAlpha(0.65f))
+        background = GradientDrawable().apply {
+            cornerRadius = 8 * dp
+            setColor(if (isGuess) 0 else ink.adjustAlpha(0.1f))
+            if (isWaiting) setStroke(dp.toInt(), DARK_ORANGE) else if (isGuess) setStroke(dp.toInt(), ink.adjustAlpha(0.2f))
+        }
         setOnClickListener { tapped() }
     }
 
@@ -263,23 +390,35 @@ class FeedActivity : ExtrasListActivity() {
 
         fun showTags(post: Post) {
             views.feedChips.removeAllViews()
-            // the photo matters here, so a few quiet ones, own before those of the agent
-            val sorted = post.tagsHere.sortedBy { it.source == TAG_FROM_AGENT }
+            // the rarest say the most about a photo. New words of the agent come after official ones, and the kind of file last
+            val sorted = post.tagsHere.sortedWith(
+                compareBy<TagRow> { if (it.tag in FILE_TAGS) 2 else if (it.source == TAG_FROM_AGENT && it.tag !in mainTags) 1 else 0 }.thenBy { tagCounts[it.tag] ?: 0 }.thenBy { it.tag }
+            )
             // "+1" would take as much room as the tag itself
             val shown = if (post.isTagListOpen || sorted.size <= FEW_TAGS + 1) sorted else sorted.take(FEW_TAGS)
             shown.forEach { row ->
-                views.feedChips.addView(quietChip(row.tag, row.source == TAG_FROM_AGENT) { TagsActivity.start(this@FeedActivity, tag = row.tag) }.apply {
-                    if (lookOf(row, mainTags) == ChipLook.SOME) chipStrokeColor = ColorStateList.valueOf(DARK_ORANGE)
+                val isWaiting = lookOf(row, mainTags) == ChipLook.SOME
+                views.feedChips.addView(quietChip(row.tag, row.source == TAG_FROM_AGENT, isWaiting) {
+                    // the app would give these back by itself
+                    if (row.tag !in FILE_TAGS) askToRemove(post, row) { redraw(post) }
                 })
             }
             if (sorted.size > FEW_TAGS + 1) {
-                val label = if (post.isTagListOpen) getString(R.string.feed_tags_less) else "+${sorted.size - FEW_TAGS}"
+                val label = if (post.isTagListOpen) getString(R.string.feed_tags_less) else getString(R.string.feed_tags_rest, sorted.size - FEW_TAGS)
                 views.feedChips.addView(quietChip(label, false) {
                     post.isTagListOpen = !post.isTagListOpen
                     showTags(post)
                 }.apply { if (!post.isTagListOpen) contentDescription = getString(R.string.feed_tags_more) })
             }
-            views.feedChips.beVisibleIf(post.tagsHere.isNotEmpty())
+            views.feedChips.addView(quietChip("+", true) { addTags(post) { redraw(post) } }.apply {
+                id = R.id.feed_add_tag
+                contentDescription = getString(R.string.feed_tag_add)
+            })
+        }
+
+        /** The same view may show another post by now. */
+        private fun redraw(post: Post) {
+            if (posts.getOrNull(bindingAdapterPosition) === post) showTags(post)
         }
     }
 
@@ -296,12 +435,8 @@ class FeedActivity : ExtrasListActivity() {
             feedHeader.beVisibleIf(post.description.isNotEmpty() || unit.isStory)
             feedTitle.setTextColor(color)
             feedPosition.setTextColor(color)
-            feedTags.applyColorFilter(color)
             feedLess.applyColorFilter(color)
-            val width = binding.extrasList.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
-            // the whole photo with its buttons fits on the screen, a very tall one just gets narrower
-            val most = (binding.extrasList.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels) * 0.8f
-            feedPages.layoutParams = feedPages.layoutParams.apply { height = ((if (unit.paths.size > 1) width * 0.9f else width.toFloat()) * post.ratio).coerceIn(width * 0.2f, most).toInt() }
+            feedPages.layoutParams = feedPages.layoutParams.apply { height = heightOf(post) }
             feedLine.setBackgroundColor(color.adjustAlpha(0.14f))
             feedPages.adapter = PhotosAdapter(post)
             if (post.page > 0) feedPages.scrollToPosition(post.page)
@@ -310,58 +445,111 @@ class FeedActivity : ExtrasListActivity() {
             holder.showTags(post)
             feedLike.setOnClickListener { setLiked(post, holder) }
             feedLess.setOnClickListener { hide(post) }
-            feedTags.setOnClickListener {
-                val path = unit.paths[post.page]
-                TagsDialog(this@FeedActivity, listOf(path)) {
-                    load({ Extras.tagsOf(this@FeedActivity, listOf(path))[path].orEmpty() }) {
-                        post.tags = post.tags + (path to it)
-                        val at = posts.indexOf(post)
-                        if (at >= 0) postsAdapter.notifyItemChanged(at)
-                    }
-                }
-            }
+            preload(position)
         }
 
         override fun onViewRecycled(holder: Holder) {
             holder.views.feedPages.adapter = null
         }
+
+        // a GIF out of sight would go on drawing itself
+        override fun onViewDetachedFromWindow(holder: Holder) = eachGif(holder) { it.stop() }
+
+        override fun onViewAttachedToWindow(holder: Holder) = eachGif(holder) { it.start() }
+
+        private fun eachGif(holder: Holder, work: (Animatable) -> Unit) {
+            val pages = holder.views.feedPages
+            (0 until pages.childCount).forEach { i ->
+                val picture = (pages.getChildViewHolder(pages.getChildAt(i)) as? PhotoHolder)?.image?.drawable
+                // one made by Glide is looked after by Glide
+                if (picture is pl.droidsonroids.gif.GifDrawable) work(picture)
+            }
+        }
     }
 
-    private companion object {
-        const val FEW_TAGS = 3
+    private fun listWidth() = binding.extrasList.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+
+    // the edge of the next photo tells that there is more to the side
+    private fun pageWidth(post: Post) = if (post.item.unit.paths.size > 1) listWidth() * 9 / 10 else listWidth()
+
+    private fun heightOf(post: Post): Int {
+        // the whole photo with its buttons fits on the screen, a very tall one just gets narrower
+        val most = (binding.extrasList.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels) * 0.8f
+        return (pageWidth(post) * post.ratio).coerceIn(listWidth() * 0.2f, most).toInt()
     }
 
-    private class PhotoHolder(val image: ImageView) : RecyclerView.ViewHolder(image)
+    /** Photos of the next posts are read from the disk before they are needed. */
+    private fun preload(position: Int) {
+        for (at in position + 1..position + AHEAD) {
+            val post = posts.getOrNull(at) ?: return
+            if (post.isPreloaded) continue
+            post.isPreloaded = true
+            val path = post.item.unit.paths.first()
+            if (!canMove(path)) preloadPhoto(this, path, pageWidth(post), heightOf(post))
+        }
+    }
+
+    companion object {
+        private const val FEW_TAGS = 3
+        private const val AHEAD = 4
+
+        /** Of films here. Off again whenever the gallery is opened. */
+        var hasSound = false
+    }
+
+    private class PhotoHolder(val page: FrameLayout, val image: ImageView, val sound: ImageView) : RecyclerView.ViewHolder(page)
 
     private inner class PhotosAdapter(private val post: Post) : RecyclerView.Adapter<PhotoHolder>() {
         override fun getItemCount() = post.item.unit.paths.size
 
         override fun getItemViewType(position: Int) = if (itemCount > 1) 1 else 0
 
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = PhotoHolder(ImageView(parent.context).apply {
-            // the edge of the next photo tells that there is more to the side
-            val full = parent.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
-            val isStory = itemCount > 1
-            layoutParams = RecyclerView.LayoutParams(if (isStory) full * 9 / 10 else ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
-                if (isStory) marginEnd = (6 * resources.displayMetrics.density).toInt()
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PhotoHolder {
+            val dp = resources.displayMetrics.density
+            val full = ViewGroup.LayoutParams.MATCH_PARENT
+            val image = ImageView(parent.context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+            val sound = ImageView(parent.context).apply {
+                id = R.id.feed_sound
+                val inside = (14 * dp).toInt()
+                setPadding(inside, inside, inside, inside)
+                // seen over any picture
+                background = android.graphics.drawable.InsetDrawable(GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(0x99000000.toInt())
+                }, (6 * dp).toInt())
+                applyColorFilter(0xFFFFFFFF.toInt())
+                setOnClickListener { switchSound() }
             }
-        })
+            val page = FrameLayout(parent.context).apply {
+                addView(image, FrameLayout.LayoutParams(full, full))
+                addView(sound, FrameLayout.LayoutParams((52 * dp).toInt(), (52 * dp).toInt(), android.view.Gravity.BOTTOM or android.view.Gravity.END))
+                layoutParams = RecyclerView.LayoutParams(full, full)
+            }
+            return PhotoHolder(page, image, sound)
+        }
 
         override fun onBindViewHolder(holder: PhotoHolder, position: Int) {
-            holder.image.scaleType = ImageView.ScaleType.FIT_CENTER
+            holder.page.layoutParams = (holder.page.layoutParams as RecyclerView.LayoutParams).apply {
+                val isStory = itemCount > 1
+                width = if (isStory) pageWidth(post) else ViewGroup.LayoutParams.MATCH_PARENT
+                marginEnd = if (isStory) (6 * resources.displayMetrics.density).toInt() else 0
+            }
             holder.image.contentDescription = post.item.folder.getFilenameFromPath()
+            holder.sound.beVisibleIf(post.item.unit.paths[position].isVideoFast())
+            showSound(holder.sound)
             val path = post.item.unit.paths[position]
             holder.image.dropMovingPicture()
             holder.image.tag = path
             if (canMove(path)) {
-                load({ movingPicture(path) }) { if (holder.image.tag == path) if (it == null) holder.image.showPhoto(path) else holder.image.setImageDrawable(it) }
+                load({ movingPicture(path) }) { if (holder.image.tag == path) if (it == null) holder.image.showPhoto(path, pageWidth(post), heightOf(post)) else holder.image.setImageDrawable(it) }
             } else {
-                holder.image.showPhoto(path)
+                holder.image.showPhoto(path, pageWidth(post), heightOf(post))
             }
             holder.image.setOnClickListener { openPost(post) }
         }
 
         override fun onViewRecycled(holder: PhotoHolder) {
+            if (holder.image.tag == filmPath) stopFilm()
             holder.image.tag = null
             holder.image.dropMovingPicture()
             holder.image.showPhoto(null)

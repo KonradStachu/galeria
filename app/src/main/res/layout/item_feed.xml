@@ -51,15 +51,6 @@
             android:padding="10dp"
             android:src="@drawable/ic_heart_outline_vector" />
 
-        <ImageView
-            android:id="@+id/feed_tags"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/tags"
-            android:padding="11dp"
-            android:src="@drawable/ic_tag_vector" />
-
         <View
             android:layout_width="0dp"
             android:layout_height="1dp"
@@ -79,7 +70,8 @@
         android:id="@+id/feed_chips"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:paddingHorizontal="@dimen/activity_margin" />
+        android:paddingHorizontal="@dimen/activity_margin"
+        android:paddingVertical="@dimen/small_margin" />
 
     <View
         android:id="@+id/feed_line"

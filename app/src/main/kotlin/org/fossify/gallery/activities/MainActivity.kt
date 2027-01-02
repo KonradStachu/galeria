@@ -216,7 +216,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
         if (savedInstanceState == null) {
             // not for a folder opened in a window of its own
-            if (!intent.hasExtra(MANAGE_FOLDER)) FolderCovers.renew()
+            if (!intent.hasExtra(MANAGE_FOLDER)) {
+                FolderCovers.renew()
+                org.fossify.gallery.extras.FeedActivity.hasSound = false
+            }
             config.temporarilyShowHidden = false
             config.temporarilyShowExcluded = false
             config.tempSkipDeleteConfirmation = false

@@ -37,7 +37,11 @@ jobs:
       - name: Set version
         run: |
           sed -i "s/^VERSION_CODE=.*/VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))/" gradle.properties
-          sed -i "s/^VERSION_NAME=.*/VERSION_NAME=1.0.${GITHUB_RUN_NUMBER}/" gradle.properties
+          # version.txt has the first two numbers, changed by hand for new features. The third counts releases made with them
+          base=$(cat version.txt)
+          last=$(git ls-remote --tags origin "refs/tags/v${base}.*" | sed -n "s|.*refs/tags/v${base}\.\([0-9]*\)$|\1|p" | sort -n | tail -1)
+          echo "VERSION=${base}.$(( ${last:--1} + 1 ))" >> "$GITHUB_ENV"
+          sed -i "s/^VERSION_NAME=.*/VERSION_NAME=${base}.$(( ${last:--1} + 1 ))/" gradle.properties
       - name: Test and build
         run: ./gradlew testFossDebugUnitTest assembleFossRelease
       - name: Keep pictures of the screens
@@ -55,4 +59,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/foss/release/*.apk galeryon.apk
-          gh release create "v1.0.${GITHUB_RUN_NUMBER}" galeryon.apk --title "Galeryon 1.0.${GITHUB_RUN_NUMBER}" --target "$GITHUB_SHA" --notes "$(git log -1 --pretty=%B)"
+          gh release create "v${VERSION}" galeryon.apk --title "Galeryon ${VERSION}" --target "$GITHUB_SHA" --notes "$(git log -1 --pretty=%B)"

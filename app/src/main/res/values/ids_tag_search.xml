@@ -51,4 +51,6 @@
     <item name="history_photos" type="id" />
     <item name="history_photo" type="id" />
     <item name="history_line" type="id" />
+    <item name="feed_add_tag" type="id" />
+    <item name="feed_sound" type="id" />
 </resources>

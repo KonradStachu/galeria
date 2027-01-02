@@ -315,7 +315,7 @@ object Extras {
 
     fun feedItems(context: Context): List<FeedItem> {
         val dao = dao(context)
-        val media = visibleMedia(context)
+        val media = visibleMedia(context, withVideos = true)
         val keys = index(context, media.map { it.path })
         val tags = dao.allTags().groupBy({ it.ckey }, { it.tag })
         val reactions = dao.allReactions().associate { it.ckey to it.value }

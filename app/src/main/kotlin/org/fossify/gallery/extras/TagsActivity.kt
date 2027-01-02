@@ -269,7 +269,9 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
 
     private fun show() {
         val ordered = if (seed == 0L) media else media.sortedBy { shuffleKey(it.path, seed) }
-        val found = if (include.isEmpty() && exclude.isEmpty()) ordered else ordered.filter { matchesTags(tagsByPath[it.path].orEmpty(), include, exclude) }
+        val found = (if (include.isEmpty() && exclude.isEmpty()) ordered else ordered.filter { matchesTags(tagsByPath[it.path].orEmpty(), include, exclude) })
+            // what has a heart comes first, in the same order as the rest. All photos of a story count as one
+            .sortedByDescending { it.isFavorite || HEARTS in tagsByPath[it.path].orEmpty() }
         val byPath = found.associateBy { it.path }
         results = Folders.gather(found.map { it.path }, groups.map { it.within(byPath.keys) }).map(byPath::getValue)
         frames.update(results.map { it.path }, groups)

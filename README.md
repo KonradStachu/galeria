@@ -77,7 +77,11 @@ Historia to kilka zdjęć, które zawsze idą razem i po kolei.
 
 ## Dla Ciebie
 
-Przewijany zestaw zdjęć z całej galerii. Uczy się z serduszek, z „Mniej takich” i z tego, co oglądasz. Zapamiętywanie oglądanych zdjęć można wyłączyć, a historię wyczyścić w menu ⋮ tej zakładki.
+Przewijany zestaw zdjęć, GIF-ów i filmów z całej galerii. Film na środku ekranu gra sam, bez dźwięku. Głośnik w rogu włącza dźwięk wszystkim filmom, aż do ponownego otwarcia galerii, a stuknięcie filmu go powiększa.
+
+Pod zdjęciem widać od razu jego najrzadsze tagi. Stuknięcie tagu pozwala usunąć go z tego zdjęcia, a **+** dodaje nowe.
+
+Zestaw uczy się z serduszek, z „Mniej takich” i z tego, co oglądasz. Zapamiętywanie oglądanych zdjęć można wyłączyć, a historię wyczyścić w menu ⋮ tej zakładki.
 
 ## Tagi
 
@@ -91,7 +95,7 @@ Tagi należą do **zawartości pliku**, a nie do jego nazwy czy miejsca. Po prze
 | pomarańczowy | Twój tag dodany przez AI, czeka na decyzję |
 | sama obwódka | nowe słowo od AI, po przyjęciu dołącza do Twoich tagów |
 
-**Przeglądanie.** W zakładce „Tagi” stuknięcie tagu pokazuje tylko takie zdjęcia, drugie je ukrywa, a trzecie odznacza tag. Wyszukiwanie pokazuje też tagi, które mają szukany tag w składzie. Wynik jest od razu wylosowany, a ▶ włącza pokaz co 5 sekund.
+**Przeglądanie.** W zakładce „Tagi” stuknięcie tagu pokazuje tylko takie zdjęcia, drugie je ukrywa, a trzecie odznacza tag. Wyszukiwanie pokazuje też tagi, które mają szukany tag w składzie. Na początku są zdjęcia, filmy i GIF-y z serduszkiem. Wynik jest od razu wylosowany, a ▶ włącza pokaz co 5 sekund.
 
 **Zarządzanie**
 

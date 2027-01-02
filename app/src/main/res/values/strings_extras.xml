@@ -377,6 +377,11 @@
     <string name="library_unban">Remove the ban</string>
     <string name="tag_unbanned">No longer banned: %s</string>
     <string name="tag_unbanned_own">Official again: %s</string>
+    <string name="feed_tag_remove">Remove the tag “%s” from this photo?</string>
+    <string name="feed_tag_add">Add a tag</string>
+    <string name="feed_tags_rest">%d more</string>
+    <string name="feed_sound_on">Turn on the sound of films</string>
+    <string name="feed_sound_off">Mute films</string>
     <string name="feed_tags_more">Show all tags</string>
     <string name="feed_tags_less">Less</string>
     <string name="feed_undo">Undo</string>

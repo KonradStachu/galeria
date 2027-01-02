@@ -377,6 +377,11 @@
     <string name="library_unban">Zdejmij bana</string>
     <string name="tag_unbanned">Już niezbanowany: %s</string>
     <string name="tag_unbanned_own">Znów w oficjalnych: %s</string>
+    <string name="feed_tag_remove">Usunąć tag „%s” z tego zdjęcia?</string>
+    <string name="feed_tag_add">Dodaj tag</string>
+    <string name="feed_tags_rest">jeszcze %d</string>
+    <string name="feed_sound_on">Włącz dźwięk filmów</string>
+    <string name="feed_sound_off">Wycisz filmy</string>
     <string name="feed_tags_more">Pokaż wszystkie tagi</string>
     <string name="feed_tags_less">Zwiń</string>
     <string name="feed_undo">Cofnij</string>

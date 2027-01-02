@@ -77,6 +77,18 @@ fun ImageView.showPhoto(path: String?, size: Int = 0) {
     (if (size > 0) request.override(size) else request).into(this)
 }
 
+/** Fitted into [width] and [height]. Loaded like this ahead of time, see [preloadPhoto], it is there at once. */
+fun ImageView.showPhoto(path: String, width: Int, height: Int) {
+    photoRequest(context, path, width, height).error(R.drawable.ic_vector_warning_colored).into(this)
+}
+
+fun preloadPhoto(context: android.content.Context, path: String, width: Int, height: Int) {
+    photoRequest(context, path, width, height).preload(width, height)
+}
+
+private fun photoRequest(context: android.content.Context, path: String, width: Int, height: Int) =
+    Glide.with(context).load(File(path)).override(width, height).fitCenter()
+
 enum class ChipLook { ON, OFF, EXCLUDED, AGENT, SOME, PARTIAL, WANTED, BANNED }
 
 /** An official tag given by the agent waits in orange to be accepted, its own proposals only have an outline. */

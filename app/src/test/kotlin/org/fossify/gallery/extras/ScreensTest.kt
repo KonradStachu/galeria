@@ -4581,15 +4581,31 @@ class ScreensTest {
             list.getChildAt(0).findViewById<ViewGroup>(R.id.feed_chips).getChildAt(at).performClick()
             settle(300)
         }
-        assertEquals(4, labels().size)
+        assertEquals(5, labels().size)
         assertEquals("own ones first", setOf("moj", "ninja"), labels().take(2).toSet())
-        assertEquals("+4", labels().last())
+        assertEquals(listOf("jeszcze 4", "+"), labels().takeLast(2))
         shoot(screen, "feed_quiet")
         tap(3)
-        assertEquals(8, labels().size)
+        assertEquals(9, labels().size)
         shoot(screen, "feed_open")
         tap(7)
-        assertEquals("+4", labels().last())
+        assertEquals("jeszcze 4", labels()[3])
+
+        // a tap on a tag asks whether to take it off, and only from this photo
+        val before = background { Extras.dao(app).allTags().size }
+        fun dialog() = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+        val tag = labels()[0]
+        tap(0)
+        assertEquals("no longer leads to another screen", null, shadowOf(screen).nextStartedActivity)
+        shootDialog(dialog(), "feed_tag_remove")
+        dialog().getButton(android.content.DialogInterface.BUTTON_NEGATIVE).performClick()
+        settle(800)
+        assertEquals(before, background { Extras.dao(app).allTags().size })
+        tap(0)
+        dialog().getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+        settle(1500)
+        assertTrue("$tag in ${labels()}", tag !in labels())
+        assertEquals(before - 1, background { Extras.dao(app).allTags().size })
 
         val count = list.adapter!!.itemCount
         list.getChildAt(0).findViewById<View>(R.id.feed_less).performClick()
@@ -4601,6 +4617,66 @@ class ScreensTest {
         settle(1000)
         assertEquals(count, list.adapter!!.itemCount)
         assertTrue(background { Extras.feedItems(app) }.none { it.disliked })
+    }
+
+    @Test
+    fun theFeedStartsWithTheRarestTagsAndHasFilms() {
+        val film = File(dcim, "Ninja/film.mp4").apply { writeText("film") }.path
+        background {
+            fillGalleryCache()
+            val photos = Extras.feedItems(app).flatMap { it.unit.paths }
+            assertTrue("films too", film in photos)
+            listOf("czesty", "moj", "inny", "jeszcze").forEach { Extras.changeTags(app, photos, setOf(it), emptySet()) }
+            Extras.changeTags(app, photos.take(3), setOf("rzadki"), emptySet())
+            Extras.changeTags(app, photos.take(1), setOf("najrzadszy"), emptySet())
+            // everything but one photo and the film is out of the way
+            (photos - photos[0] - film).forEach { Extras.setReaction(app, it, -1) }
+        }
+        val screen = open(FeedActivity::class.java)
+        settle(1500)
+        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
+        fun posts() = (0 until list.childCount).map(list::getChildAt)
+        fun labels(post: View) = post.findViewById<ViewGroup>(R.id.feed_chips).let { group -> (0 until group.childCount).map { (group.getChildAt(it) as TextView).text.toString() } }
+        val rare = posts().first { "najrzadszy" in labels(it) }
+        assertEquals(listOf("najrzadszy", "rzadki"), labels(rare).take(2))
+        // one switch for the sound of all films, and photos have none
+        assertTrue(!rare.findViewById<View>(R.id.feed_sound).isShown)
+        val button = posts().map { it.findViewById<View>(R.id.feed_sound) }.first { it.isShown }
+        assertEquals("Włącz dźwięk filmów", button.contentDescription)
+        assertTrue(!FeedActivity.hasSound)
+        button.performClick()
+        assertTrue(FeedActivity.hasSound)
+        assertEquals("Wycisz filmy", button.contentDescription)
+        assertEquals("the sound is not a tap on the film", null, shadowOf(screen).nextStartedActivity)
+        shoot(screen, "feed_film")
+        (button.parent as ViewGroup).getChildAt(0).performClick()
+        assertEquals(RandomActivity::class.java.name, shadowOf(screen).nextStartedActivity.component!!.className)
+        open(org.fossify.gallery.activities.MainActivity::class.java)
+        settle(500)
+        assertTrue("quiet again once the gallery is opened", !FeedActivity.hasSound)
+    }
+
+    @Test
+    fun whatHasAHeartIsFirstAmongTheTags() {
+        val liked = listOf("Samuraje/zbroja 2.png", "rynek_01.png").map(::path)
+        background {
+            fillGalleryCache()
+            liked.forEach { Extras.setReaction(app, it, 1) }
+            Extras.changeTags(app, liked + path("Ninja/dach.png") + path("Ninja/cien.png"), setOf("moj"), emptySet())
+        }
+        val screen = open(TagsActivity::class.java)
+        settle(1500)
+        assertEquals(liked.map { File(it).name }.toSet(), shownNames(screen).take(2).toSet())
+        screen.findViewById<View>(R.id.tags_arrow).performClick()
+        settle(300)
+        repeat(3) {
+            chip(screen, "moj")!!.performClick()
+            settle(500)
+        }
+        chip(screen, "moj")!!.performClick()
+        settle(500)
+        assertEquals(liked.map { File(it).name }.toSet(), shownNames(screen).take(2).toSet())
+        background { liked.forEach { Extras.setReaction(app, it, 0) } }
     }
 
     @Test
