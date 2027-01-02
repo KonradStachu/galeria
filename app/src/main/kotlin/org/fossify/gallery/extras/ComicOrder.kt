@@ -2,10 +2,11 @@ package org.fossify.gallery.extras
 
 import android.content.Context
 import org.fossify.commons.helpers.AlphanumericComparator
+import org.fossify.gallery.extensions.config
 import java.io.File
 import kotlin.math.abs
 
-/** In what order the pages of a comic go. Chosen for each comic, by names unless two chapters got mixed up. */
+/** In what order the pages of a comic go. Until chosen for a comic it is the usual one, by date. */
 object ComicOrder {
     const val AUTO = 0
     const val NAMES = 1
@@ -17,10 +18,29 @@ object ComicOrder {
     private const val SMALLEST_CHAPTER = 3
 
     fun of(context: Context, folder: String): Int =
-        Extras.dao(context).photoOrder(folder).firstOrNull { it.name.startsWith(MARK) }?.name?.removePrefix(MARK)?.toIntOrNull() ?: AUTO
+        Extras.dao(context).photoOrder(folder).firstOrNull { it.name.startsWith(MARK) }?.name?.removePrefix(MARK)?.toIntOrNull() ?: context.config.usualComicOrder
 
     fun set(context: Context, folder: String, order: Int) =
-        if (order == AUTO) Extras.dao(context).clearPhotoOrder(folder) else Extras.dao(context).savePhotoOrder(folder, listOf(MARK + order))
+        Extras.dao(context).savePhotoOrder(folder, listOf(MARK + order))
+
+    /** Chosen by the owner: a plot read in another order may make no sense, so the comic is read anew. */
+    fun choose(context: Context, folder: String, order: Int) {
+        val before = pages(context, folder)
+        set(context, folder, order)
+        if (pages(context, folder) != before) Extras.index(context, listOf(folder))[folder]?.let { Extras.dao(context).forgetPlot(it) }
+    }
+
+    /**
+     * Once: comics were read by names, unless another order was chosen for them, until by date became the usual one. Nobody knows which
+     * of those with the newest pages first were read before that was chosen, so all where it matters are read anew.
+     */
+    fun forgetMisread(context: Context) {
+        if (context.config.wasPageOrderFixed) return
+        val dao = Extras.dao(context)
+        val comics = Extras.comics(context).filter { of(context, it.path) == NEWEST && sort(it.pages, AUTO) { page -> page } != it.pages }
+        Extras.index(context, comics.map { it.path }).values.forEach(dao::forgetPlot)
+        context.config.wasPageOrderFixed = true
+    }
 
     fun pages(context: Context, folder: String): List<File> = sort(Extras.pagesOf(File(folder)), of(context, folder)) { it }
 

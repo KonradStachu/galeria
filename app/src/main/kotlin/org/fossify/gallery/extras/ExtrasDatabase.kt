@@ -408,7 +408,8 @@ abstract class ExtrasDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract fun putComicName(row: ComicName)
 
-    @Query("DELETE FROM comic_names WHERE ckey = :key")
+    /** One already used stays, or the comic would be renamed again. */
+    @Query("DELETE FROM comic_names WHERE ckey = :key AND state <> 1")
     abstract fun deleteComicName(key: String)
 
     @Query("DELETE FROM plots WHERE ckey = :key")

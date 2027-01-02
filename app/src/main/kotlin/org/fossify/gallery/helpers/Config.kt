@@ -426,6 +426,15 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getBoolean("keeps_plot_model", false)
         set(keepsPlotModel) = prefs.edit().putBoolean("keeps_plot_model", keepsPlotModel).apply()
 
+    /** The order of pages in comics without one of their own, see ComicOrder. */
+    var usualComicOrder: Int
+        get() = prefs.getInt("usual_comic_order", org.fossify.gallery.extras.ComicOrder.NEWEST)
+        set(usualComicOrder) = prefs.edit().putInt("usual_comic_order", usualComicOrder).apply()
+
+    var wasPageOrderFixed: Boolean
+        get() = prefs.getBoolean("was_page_order_fixed", false)
+        set(wasPageOrderFixed) = prefs.edit().putBoolean("was_page_order_fixed", wasPageOrderFixed).apply()
+
     /** Which model reads comics, empty until chosen. */
     var plotKind: String
         get() = prefs.getString("plot_kind", "")!!

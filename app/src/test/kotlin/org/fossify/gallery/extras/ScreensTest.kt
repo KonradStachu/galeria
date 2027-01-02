@@ -136,6 +136,8 @@ class ScreensTest {
             "android.permission.READ_MEDIA_VISUAL_USER_SELECTED", "android.permission.READ_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE"
         )
         app.config.appRunCount = 5
+        // files made here one after another have dates that say nothing
+        app.config.usualComicOrder = ComicOrder.AUTO
         // the simulated gallery is small
         Agent.leastPhotos = 1
         Upkeep.isOn = false
@@ -4419,6 +4421,32 @@ class ScreensTest {
         val link = shadowOf(files).nextStartedActivity
         assertEquals("huggingface.co", link.data!!.host)
         assertEquals(Intent.ACTION_VIEW, link.action)
+    }
+
+    @Test
+    fun pagesGoFromTheNewestUnlessChosenOtherwise() {
+        makeComics()
+        app.config.usualComicOrder = ComicOrder.NEWEST
+        background {
+            val one = path("komiksy/akcja/akcja1")
+            listOf("10" to 3, "1" to 2, "2" to 1).forEach { (name, day) -> File(one, "$name.png").setLastModified(1_700_000_000_000 + day * 86_400_000L) }
+            fun names() = Extras.comics(app).first { it.path == one }.pages.map { it.nameWithoutExtension }
+            assertEquals(listOf("10", "1", "2"), names())
+            // what was read in the other order is forgotten, once
+            val key = Extras.index(app, listOf(one)).getValue(one)
+            val dao = Extras.dao(app)
+            dao.putPlot(Plot(key, "Plot"))
+            dao.putComicName(ComicName(key, "Used", ComicNames.USED))
+            ComicOrder.forgetMisread(app)
+            assertTrue(dao.plotsOf(listOf(key)).isEmpty() && dao.comicNames().size == 1)
+            dao.putPlot(Plot(key, "Plot"))
+            ComicOrder.forgetMisread(app)
+            ComicOrder.choose(app, one, ComicOrder.NEWEST)
+            assertEquals("nothing has changed", 1, dao.plotsOf(listOf(key)).size)
+            ComicOrder.choose(app, one, ComicOrder.AUTO)
+            assertEquals(listOf("1", "2", "10"), names())
+            assertTrue("another order is another story", dao.plotsOf(listOf(key)).isEmpty())
+        }
     }
 
     @Test

@@ -133,6 +133,7 @@ object Agent {
 
     /** Both agents work here: one reads the plot, the other one looks for characters and things on the pages. */
     private fun tagComics(context: Context, only: List<String>, open: () -> Eyes, openReader: () -> PlotReader): State {
+        ComicOrder.forgetMisread(context)
         val everything = subjects(context, only, withComics = true)
         val comics = Extras.comics(context).associateBy { it.path }
         val targets = everything.filterValues { it.isTarget && it.path in comics }

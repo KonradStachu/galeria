@@ -104,6 +104,8 @@ class AddComicActivity : StoryEditActivity() {
                     val folder = File(parent, title)
                     if (folder.exists()) return@load null
                     val moved = moveAsPages(pages.map(::File), folder)
+                    // the files were numbered in the order they were put here
+                    ComicOrder.set(this, folder.path, ComicOrder.NAMES)
                     moved.forEach { (old, _) -> mediaDB.deleteMediumPath(old.path) }
                     rescanPaths(moved.flatMap { listOf(it.first.path, it.second.path) }) {}
                     moved.size

@@ -442,7 +442,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             RadioItem(ComicOrder.NEWEST, getString(R.string.comic_order_newest))
         )
         RadioGroupDialog(this, items, now, R.string.comic_order) { order ->
-            load({ ComicOrder.set(this, mPath, order as Int) }) {
+            load({ ComicOrder.choose(this, mPath, order as Int) }) {
                 mLoadedInitialPhotos = false
                 binding.mediaGrid.adapter = null
                 getMedia()
