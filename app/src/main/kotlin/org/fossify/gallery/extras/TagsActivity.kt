@@ -246,16 +246,18 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
     /** A story is one whole: every photo in it answers to the tags of all of them. */
     private fun withStories(own: Map<String, Set<String>>, media: List<Medium>, stories: List<Folders.StoryGroup>): Map<String, Set<String>> {
         val hearts = media.filter { it.isFavorite }.mapTo(HashSet()) { it.path }
+        val best = bestPaths(this).toHashSet()
         val owner = media.map { it.path }.let { paths -> Folders.claim(paths, paths.toHashSet().let { here -> stories.map { it.within(here) } }) }
-        val shared = owner.entries.groupBy({ it.value }, { it.key }).mapValues { (_, paths) -> marked(paths, own, hearts) }
-        return own.mapValues { (path, _) -> owner[path]?.let(shared::get) ?: marked(listOf(path), own, hearts) }
+        val shared = owner.entries.groupBy({ it.value }, { it.key }).mapValues { (_, paths) -> marked(paths, own, hearts, best) }
+        return own.mapValues { (path, _) -> owner[path]?.let(shared::get) ?: marked(listOf(path), own, hearts, best) }
     }
 
-    private fun marked(paths: List<String>, own: Map<String, Set<String>>, hearts: Set<String>): Set<String> {
+    private fun marked(paths: List<String>, own: Map<String, Set<String>>, hearts: Set<String>, best: Set<String>): Set<String> {
         val tags = paths.flatMapTo(HashSet()) { own[it].orEmpty() }
         // a film marked by the app still waits for real tags
         if (tags.all { it in FILE_TAGS }) tags.add(NO_TAGS)
         if (paths.any(hearts::contains)) tags.add(HEARTS)
+        if (paths.any(best::contains)) tags.add(BEST_TAG)
         return tags
     }
 
@@ -270,8 +272,8 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
     private fun show() {
         val ordered = if (seed == 0L) media else media.sortedBy { shuffleKey(it.path, seed) }
         val found = (if (include.isEmpty() && exclude.isEmpty()) ordered else ordered.filter { matchesTags(tagsByPath[it.path].orEmpty(), include, exclude) })
-            // what has a heart comes first, in the same order as the rest. All photos of a story count as one
-            .sortedByDescending { it.isFavorite || HEARTS in tagsByPath[it.path].orEmpty() }
+            // the best come first, then what has a heart, in the same order as the rest. All photos of a story count as one
+            .sortedByDescending { photo -> tagsByPath[photo.path].orEmpty().let { if (BEST_TAG in it) 2 else if (photo.isFavorite || HEARTS in it) 1 else 0 } }
         val byPath = found.associateBy { it.path }
         results = Folders.gather(found.map { it.path }, groups.map { it.within(byPath.keys) }).map(byPath::getValue)
         frames.update(results.map { it.path }, groups)
@@ -307,6 +309,7 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
     private fun label(tag: String) = when (tag) {
         NO_TAGS -> getString(R.string.tag_none)
         HEARTS -> "♥ ${getString(R.string.tag_hearts)}"
+        BEST_TAG -> "\uD83D\uDD25 ${getString(R.string.best)}"
         else -> tag
     }
 
@@ -334,7 +337,7 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
         val counts = HashMap<String, Int>()
         media.forEach { photo -> tagsByPath[photo.path].orEmpty().forEach { counts[it] = (counts[it] ?: 0) + 1 } }
         // a tag that only comics have must be on the list too. Without tags they are not shown here
-        comics.forEach { comic -> tagsByPath[comic.path].orEmpty().filter { it != NO_TAGS && it != HEARTS }.forEach { counts[it] = (counts[it] ?: 0) + 1 } }
+        comics.forEach { comic -> tagsByPath[comic.path].orEmpty().filter { it !in SPECIAL }.forEach { counts[it] = (counts[it] ?: 0) + 1 } }
         return counts
     }
 
@@ -352,7 +355,7 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
         val counts = countTags()
         val typed = cleanTag(input.text.toString())
         // a chosen tag whose last photo is gone must stay visible, otherwise it could not be turned off
-        val all = (counts.keys + include + exclude).filter { it != NO_TAGS && it != HEARTS }
+        val all = (counts.keys + include + exclude).filter { it !in SPECIAL }
             .filter { typed.isEmpty() || it.contains(typed) || it in include || it in exclude }
             .sortedWith(compareByDescending<String> { counts[it] ?: 0 }.thenBy { it })
         val (mine, agents) = all.partition { it in mainTags || it !in counts }
@@ -363,7 +366,7 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
             setText(R.string.tags_help)
             alpha = 0.7f
         })
-        if (typed.isEmpty()) section(null, listOf(HEARTS, NO_TAGS).filter { it in counts }.map { tagChip(it, counts[it] ?: 0) })
+        if (typed.isEmpty()) section(null, listOf(BEST_TAG, HEARTS, NO_TAGS).filter { it in counts }.map { tagChip(it, counts[it] ?: 0) })
         section(if (agents.isEmpty()) null else R.string.tags_mine, mine.take(MAX_CHIPS).map { tagChip(it, counts[it] ?: 0) })
         val shown = all.toSet()
         val made = tagsMadeWith(recipes, typed).filter { it in counts && it !in shown }.sortedWith(compareByDescending<String> { counts[it] ?: 0 }.thenBy { it })
@@ -403,7 +406,7 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
     // ---- photos ----
 
     /** Comics live in the folders, here they only answer to a chosen tag. */
-    private fun foundComics() = if (include.none { it != NO_TAGS && it != HEARTS }) emptyList() else comics.filter {
+    private fun foundComics() = if (include.none { it !in SPECIAL }) emptyList() else comics.filter {
         matchesTags(tagsByPath[it.path].orEmpty(), include, exclude)
     }
 
@@ -474,6 +477,8 @@ class TagsActivity : ExtrasListActivity(), MediaOperationsListener {
         // real tags never contain a colon at the start
         private const val NO_TAGS = ":none"
         private const val HEARTS = ":hearts"
+        private const val BEST_TAG = ":best"
+        private val SPECIAL = setOf(NO_TAGS, HEARTS, BEST_TAG)
 
         fun start(context: Context, tag: String? = null) = context.startActivity(Intent(context, TagsActivity::class.java).putExtra(TAG, tag))
     }

@@ -1,5 +1,6 @@
 package org.fossify.gallery.extras
 
+import org.fossify.commons.dialogs.ConfirmationDialog
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
@@ -41,9 +42,10 @@ open class StoryEditActivity : ExtrasListActivity() {
         binding.extrasToolbar.setTitle(if (storyId == null) R.string.new_story else R.string.edit_story)
         binding.extrasToolbar.inflateMenu(R.menu.menu_story_edit)
         binding.extrasToolbar.setOnMenuItemClickListener {
-            sortByName()
+            if (it.itemId == R.id.delete_story) askToDelete() else sortByName()
             true
         }
+        binding.extrasToolbar.menu.findItem(R.id.delete_story).isVisible = storyId != null
 
         val margin = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.activity_margin)
         name = MyEditText(this).apply {
@@ -89,6 +91,16 @@ open class StoryEditActivity : ExtrasListActivity() {
     }
 
     protected open fun photosLoaded() {}
+
+    private fun askToDelete() {
+        val id = storyId ?: return
+        ConfirmationDialog(this, getString(R.string.story_delete_question)) {
+            load({ Extras.dao(this).deleteStory(id) }) {
+                toast(R.string.story_deleted)
+                finish()
+            }
+        }
+    }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)

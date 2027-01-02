@@ -5,4 +5,9 @@
         android:id="@+id/sort_by_name"
         android:title="@string/sort_by_file_name"
         app:showAsAction="never" />
+    <item
+        android:id="@+id/delete_story"
+        android:title="@string/story_delete"
+        android:visible="false"
+        app:showAsAction="never" />
 </menu>

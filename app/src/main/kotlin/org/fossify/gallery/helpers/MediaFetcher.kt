@@ -1,5 +1,7 @@
 package org.fossify.gallery.helpers
 
+import org.fossify.gallery.extras.isFavoritesOrBest
+import org.fossify.gallery.extras.BEST
 import android.content.ContentResolver
 import android.content.Context
 import android.database.Cursor
@@ -44,7 +46,7 @@ class MediaFetcher(val context: Context) {
                 curMedia.addAll(newMedia)
             }
         } else {
-            if (curPath != FAVORITES && curPath != RECYCLE_BIN && isRPlus() && !isExternalStorageManager()) {
+            if (!isFavoritesOrBest(curPath) && curPath != RECYCLE_BIN && isRPlus() && !isExternalStorageManager()) {
                 if (android11Files?.containsKey(curPath.lowercase(Locale.getDefault())) == true) {
                     curMedia.addAll(android11Files[curPath.lowercase(Locale.getDefault())]!!)
                 } else if (android11Files == null) {
@@ -255,7 +257,7 @@ class MediaFetcher(val context: Context) {
         val config = context.config
         val includedFolders = config.includedFolders
         val OTGPath = config.OTGPath
-        val foldersToScan = config.everShownFolders.filter { it == FAVORITES || it == RECYCLE_BIN || context.getDoesFilePathExist(it, OTGPath) }.toHashSet()
+        val foldersToScan = config.everShownFolders.filter { isFavoritesOrBest(it) || it == RECYCLE_BIN || context.getDoesFilePathExist(it, OTGPath) }.toHashSet()
 
         cursor.use {
             if (cursor.moveToFirst()) {
@@ -308,6 +310,7 @@ class MediaFetcher(val context: Context) {
 
         val files = when (folder) {
             FAVORITES -> favoritePaths.filter { showHidden || !it.contains("/.") }.map { File(it) }.toMutableList() as ArrayList<File>
+            BEST -> org.fossify.gallery.extras.bestPaths(context).filter { showHidden || !it.contains("/.") }.map { File(it) }.toMutableList() as ArrayList<File>
             RECYCLE_BIN -> deletedMedia.map { File(it.path) }.toMutableList() as ArrayList<File>
             else -> File(folder).listFiles()?.toMutableList() ?: return media
         }
@@ -612,7 +615,7 @@ class MediaFetcher(val context: Context) {
 
     fun getFolderDateTakens(folder: String): HashMap<String, Long> {
         val dateTakens = HashMap<String, Long>()
-        if (folder != FAVORITES) {
+        if (!isFavoritesOrBest(folder)) {
             val projection = arrayOf(
                 Images.Media.DISPLAY_NAME,
                 Images.Media.DATE_TAKEN
@@ -635,7 +638,7 @@ class MediaFetcher(val context: Context) {
         }
 
         val dateTakenValues = try {
-            if (folder == FAVORITES) {
+            if (isFavoritesOrBest(folder)) {
                 context.dateTakensDB.getAllDateTakens()
             } else {
                 context.dateTakensDB.getDateTakensFromPath(folder)
@@ -685,7 +688,7 @@ class MediaFetcher(val context: Context) {
 
     fun getFolderLastModifieds(folder: String): HashMap<String, Long> {
         val lastModifieds = HashMap<String, Long>()
-        if (folder != FAVORITES) {
+        if (!isFavoritesOrBest(folder)) {
             val projection = arrayOf(
                 Images.Media.DISPLAY_NAME,
                 Images.Media.DATE_MODIFIED
@@ -738,7 +741,7 @@ class MediaFetcher(val context: Context) {
 
     private fun getFolderSizes(folder: String): HashMap<String, Long> {
         val sizes = HashMap<String, Long>()
-        if (folder != FAVORITES) {
+        if (!isFavoritesOrBest(folder)) {
             val projection = arrayOf(
                 Images.Media.DISPLAY_NAME,
                 Images.Media.SIZE

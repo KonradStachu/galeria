@@ -103,8 +103,8 @@ class CoverActivity : ExtrasListActivity() {
     private val possible
         get() = when {
             sets.isNotEmpty() -> CoverChoice.Mode.entries
-            folder == FAVORITES -> listOf(CoverChoice.Mode.PHOTO, CoverChoice.Mode.RANDOM)
-            else -> listOf(CoverChoice.Mode.PHOTO, CoverChoice.Mode.RANDOM, CoverChoice.Mode.LIKED)
+            isFavoritesOrBest(folder) -> listOf(CoverChoice.Mode.PHOTO, CoverChoice.Mode.RANDOM)
+            else -> listOf(CoverChoice.Mode.PHOTO, CoverChoice.Mode.RANDOM, CoverChoice.Mode.LIKED, CoverChoice.Mode.BEST)
         }
 
     private fun isPossible(mode: CoverChoice.Mode) = mode in possible
@@ -118,6 +118,7 @@ class CoverActivity : ExtrasListActivity() {
                 CoverChoice.Mode.SEVERAL -> R.string.cover_several
                 CoverChoice.Mode.RANDOM -> R.string.cover_random
                 CoverChoice.Mode.LIKED -> R.string.cover_liked
+                CoverChoice.Mode.BEST -> R.string.cover_best
                 CoverChoice.Mode.PHOTO -> R.string.cover_photo
             }
             modes.addView(makeChip(getString(name), if (one == mode) ChipLook.ON else ChipLook.OFF).apply { setOnClickListener { show(one) } })
@@ -127,6 +128,7 @@ class CoverActivity : ExtrasListActivity() {
             CoverChoice.Mode.SEVERAL -> getString(R.string.cover_several_help, CoverChoice.MOST)
             CoverChoice.Mode.RANDOM -> getString(if (sets.isEmpty()) R.string.cover_random_photo_help else R.string.cover_random_help)
             CoverChoice.Mode.LIKED -> getString(R.string.cover_liked_help)
+            CoverChoice.Mode.BEST -> getString(R.string.cover_best_help)
             CoverChoice.Mode.PHOTO -> getString(R.string.cover_photo_help)
         }
         if (mode == CoverChoice.Mode.PHOTO && photos == null) {
@@ -153,7 +155,7 @@ class CoverActivity : ExtrasListActivity() {
         when {
             mode == CoverChoice.Mode.PHOTO && paths.isEmpty() -> toast(R.string.cover_choose)
             mode == CoverChoice.Mode.ONE && paths.isEmpty() -> toast(R.string.cover_choose_set)
-            mode == CoverChoice.Mode.RANDOM || mode == CoverChoice.Mode.LIKED -> save(CoverChoice(mode))
+            mode == CoverChoice.Mode.RANDOM || mode == CoverChoice.Mode.LIKED || mode == CoverChoice.Mode.BEST -> save(CoverChoice(mode))
             else -> save(CoverChoice(mode, paths))
         }
     }

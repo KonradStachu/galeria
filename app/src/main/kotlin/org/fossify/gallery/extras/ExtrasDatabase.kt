@@ -33,7 +33,7 @@ data class Story(@PrimaryKey val id: String, val name: String, val created: Long
 @Entity(tableName = "story_items", primaryKeys = ["storyId", "position"], indices = [Index("ckey")])
 data class StoryItem(val storyId: String, val position: Int, val ckey: String)
 
-/** value: 1 = liked, -1 = show less like this */
+/** value: 1 = liked, 2 = one of the best, -1 = show less like this */
 @Entity(tableName = "reactions")
 data class Reaction(@PrimaryKey val ckey: String, val value: Int, val ts: Long)
 
@@ -325,6 +325,9 @@ abstract class ExtrasDao {
 
     @Query("SELECT * FROM reactions")
     abstract fun allReactions(): List<Reaction>
+
+    @Query("SELECT k.path FROM media_keys k JOIN reactions r ON r.ckey = k.ckey WHERE r.value = 2")
+    abstract fun pathsOnFire(): List<String>
 
     @Query("SELECT * FROM reactions WHERE ckey = :key")
     abstract fun reactionFor(key: String): Reaction?

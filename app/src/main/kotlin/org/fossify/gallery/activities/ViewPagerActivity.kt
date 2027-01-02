@@ -1,5 +1,12 @@
 package org.fossify.gallery.activities
 
+import org.fossify.gallery.extras.Extras
+import org.fossify.gallery.extras.load
+import org.fossify.gallery.extras.showFire
+import org.fossify.gallery.extras.setFire
+import org.fossify.gallery.extras.ON_FIRE
+import org.fossify.gallery.extras.isFavoritesOrBest
+import org.fossify.gallery.extras.BEST
 import android.animation.Animator
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
@@ -456,6 +463,7 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
         val isShowingRecycleBin = intent.getBooleanExtra(SHOW_RECYCLE_BIN, false)
         mDirectory = when {
             isShowingFavorites -> FAVORITES
+            intent.getBooleanExtra(BEST, false) -> BEST
             isShowingRecycleBin -> RECYCLE_BIN
             else -> mPath.getParentPath()
         }
@@ -471,7 +479,7 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
         }
 
         // show the selected image asap, while loading the rest in the background to allow swiping between them. Might be needed at third party intents
-        if (mMediaFiles.isEmpty() && mPath.isNotEmpty() && mDirectory != FAVORITES) {
+        if (mMediaFiles.isEmpty() && mPath.isNotEmpty() && !isFavoritesOrBest(mDirectory)) {
             val filename = mPath.getFilenameFromPath()
             val folder = mPath.getParentPath()
             val type = getTypeFromPath(mPath)
@@ -894,6 +902,10 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
             toggleFavorite()
         }
 
+        binding.bottomActions.bottomFire.beVisibleIf(currentMedium?.getIsInRecycleBin() == false)
+        binding.bottomActions.bottomFire.setOnLongClickListener { toast(R.string.best); true }
+        binding.bottomActions.bottomFire.setOnClickListener { toggleFire() }
+
         binding.bottomActions.bottomTags.beVisibleIf(currentMedium?.getIsInRecycleBin() == false)
         binding.bottomActions.bottomTags.setOnLongClickListener { toast(R.string.tags); true }
         binding.bottomActions.bottomTags.setOnClickListener { editTags() }
@@ -1006,6 +1018,8 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
         val favoriteIcon =
             if (medium.isFavorite) R.drawable.ic_heart_filled_vector else R.drawable.ic_heart_outline_vector
         binding.bottomActions.bottomFavorite.setImageResource(favoriteIcon)
+        binding.bottomActions.bottomFire.showFire(false)
+        load({ Extras.reactionOf(this, medium.path) == ON_FIRE }) { if (getCurrentMedium()?.path == medium.path) binding.bottomActions.bottomFire.showFire(it) }
 
         val hideIcon =
             if (medium.isHidden()) org.fossify.commons.R.drawable.ic_unhide_vector else org.fossify.commons.R.drawable.ic_hide_vector
@@ -1013,6 +1027,21 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
 
         binding.bottomActions.bottomRotate.beVisibleIf(VIEWER_ACTIONS and BOTTOM_ACTION_ROTATE != 0 && getCurrentMedium()?.isImage() == true)
         binding.bottomActions.bottomChangeOrientation.setImageResource(getChangeOrientationIcon())
+    }
+
+    private fun toggleFire() {
+        val medium = getCurrentMedium() ?: return
+        load({
+            val isOn = Extras.reactionOf(this, medium.path) != ON_FIRE
+            setFire(this, listOf(medium.path), isOn)
+            isOn
+        }) { isOn ->
+            if (isOn && !medium.isFavorite) {
+                medium.isFavorite = true
+                mFavoritePaths.add(medium.path)
+            }
+            refreshMenuItems()
+        }
     }
 
     private fun toggleFavorite() {

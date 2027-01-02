@@ -1,5 +1,7 @@
 package org.fossify.gallery.activities
 
+import org.fossify.gallery.extras.isFavoritesOrBest
+import org.fossify.gallery.extras.BEST
 import android.app.WallpaperManager
 import android.content.Intent
 import android.graphics.Bitmap
@@ -369,15 +371,15 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             // pages have their own order
             findItem(R.id.sort).isVisible = !isComic
             findItem(R.id.stories).isVisible = isNormal && !isComic
-            findItem(R.id.shuffle_order).isVisible = isNormal && !mShowAll && mPath != FAVORITES && Folders.effectiveKind(mPath, hasPhotos = true) == Folders.PHOTOS
+            findItem(R.id.shuffle_order).isVisible = isNormal && !mShowAll && !isFavoritesOrBest(mPath) && Folders.effectiveKind(mPath, hasPhotos = true) == Folders.PHOTOS
                     && mMedia.any { it is Medium }
-            findItem(R.id.duplicates).isVisible = isNormal && mPath != FAVORITES
+            findItem(R.id.duplicates).isVisible = isNormal && !isFavoritesOrBest(mPath)
             findItem(R.id.arrange_folders).isVisible = isNormal && mSubfolders.size > 1
 
             findItem(R.id.folder_view).isVisible = mShowAll
             findItem(R.id.ai_info).isVisible = mShowAll
             findItem(R.id.create_new_folder).isVisible =
-                !mShowAll && mPath != RECYCLE_BIN && mPath != FAVORITES
+                !mShowAll && mPath != RECYCLE_BIN && !isFavoritesOrBest(mPath)
 
 
 
@@ -410,7 +412,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 R.id.comic_play -> RandomActivity.startComic(this, mPath, play = true)
                 R.id.comic_order -> chooseComicOrder()
                 R.id.comic_tags -> TagsDialog(this, listOf(mPath)) {}
-                R.id.stories -> StoriesActivity.start(this, if (mShowAll || mPath == FAVORITES) "" else mPath)
+                R.id.stories -> StoriesActivity.start(this, if (mShowAll || isFavoritesOrBest(mPath)) "" else mPath)
                 R.id.shuffle_order -> shuffleOrder()
                 R.id.duplicates -> DuplicatesActivity.start(this, if (mShowAll) "" else mPath)
                 R.id.arrange_folders -> arrangeFolders()
@@ -458,6 +460,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         val name = when {
             mShowAll -> getString(R.string.photos_home)
             mPath == FAVORITES -> getString(org.fossify.commons.R.string.favorites)
+            mPath == BEST -> getString(R.string.best)
             mPath == RECYCLE_BIN -> getString(org.fossify.commons.R.string.recycle_bin)
             else -> getHumanizedFilename(mPath)
         }
@@ -521,6 +524,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         requestMediaPermissions {
             val dirName = when (mPath) {
                 FAVORITES -> getString(org.fossify.commons.R.string.favorites)
+                BEST -> getString(R.string.best)
                 RECYCLE_BIN -> getString(org.fossify.commons.R.string.recycle_bin)
                 config.OTGPath -> getString(org.fossify.commons.R.string.usb)
                 else -> getHumanizedFilename(mPath)
@@ -615,7 +619,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     }
 
     private fun loadSubfolders() {
-        if (mShowAll || !config.groupDirectSubfolders || mPath == FAVORITES || mPath == RECYCLE_BIN) {
+        if (mShowAll || !config.groupDirectSubfolders || isFavoritesOrBest(mPath) || mPath == RECYCLE_BIN) {
             return
         }
 
@@ -843,14 +847,14 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
     private fun isDirEmpty(): Boolean {
         return if (mMedia.isEmpty() && config.filterMedia > 0) {
-            if (mPath != FAVORITES && mPath != RECYCLE_BIN) {
+            if (!isFavoritesOrBest(mPath) && mPath != RECYCLE_BIN) {
                 deleteDirectoryIfEmpty()
                 deleteDBDirectory()
             }
 
-            if (mPath == FAVORITES) {
+            if (isFavoritesOrBest(mPath)) {
                 ensureBackgroundThread {
-                    directoryDB.deleteDirPath(FAVORITES)
+                    directoryDB.deleteDirPath(mPath)
                 }
             }
 
@@ -1095,6 +1099,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             putExtra(PATH, path)
             putExtra(SHOW_ALL, mShowAll)
             putExtra(SHOW_FAVORITES, mPath == FAVORITES)
+            putExtra(BEST, mPath == BEST)
             putExtra(SHOW_RECYCLE_BIN, mPath == RECYCLE_BIN)
             putExtra(IS_FROM_GALLERY, true)
             startActivity(this)

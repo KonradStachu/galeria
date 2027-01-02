@@ -1,5 +1,7 @@
 package org.fossify.gallery.activities
 
+import org.fossify.gallery.extras.isFavoritesOrBest
+import org.fossify.gallery.extras.BEST
 import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
@@ -261,6 +263,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         if (!config.wereFavoritesPinned) {
             config.addPinnedFolders(hashSetOf(FAVORITES))
             config.wereFavoritesPinned = true
+        }
+        if (!config.wasBestPinned) {
+            config.addPinnedFolders(hashSetOf(BEST))
+            config.wasBestPinned = true
         }
 
         if (!config.wasRecycleBinPinned) {
@@ -1175,13 +1181,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
         // if hidden item showing is disabled but all Favorite items are hidden, hide the Favorites folder
         if (!config.shouldShowHidden) {
-            val favoritesFolder = newDirs.firstOrNull { it.areFavorites() }
-            if (
-                favoritesFolder != null
-                && favoritesFolder.tmb.getFilenameFromPath().startsWith('.')
-            ) {
-                newDirs.remove(favoritesFolder)
-            }
+            newDirs.removeAll { it.areFavorites() && it.tmb.getFilenameFromPath().startsWith('.') }
         }
 
         val dirs = getSortedDirectories(newDirs)
@@ -1366,8 +1366,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
 
         val foldersToScan = mLastMediaFetcher!!.getFoldersToScan()
-        foldersToScan.remove(FAVORITES)
-        foldersToScan.add(0, FAVORITES)
+        foldersToScan.removeAll { isFavoritesOrBest(it) }
+        foldersToScan.addAll(0, listOf(FAVORITES, BEST))
         if (config.showRecycleBinAtFolders) {
             if (foldersToScan.contains(RECYCLE_BIN)) {
                 foldersToScan.remove(RECYCLE_BIN)
@@ -1379,7 +1379,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             foldersToScan.remove(RECYCLE_BIN)
         }
 
-        dirs.filterNot { it.path == RECYCLE_BIN || it.path == FAVORITES }.forEach {
+        dirs.filterNot { it.path == RECYCLE_BIN || isFavoritesOrBest(it.path) }.forEach {
             foldersToScan.remove(it.path)
         }
 
@@ -1444,7 +1444,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             Thread {
                 try {
                     directoryDB.insert(newDir)
-                    if (folder != RECYCLE_BIN && folder != FAVORITES) {
+                    if (folder != RECYCLE_BIN && !isFavoritesOrBest(folder)) {
                         mediaDB.insertAll(newMedia)
                     }
                 } catch (ignored: Exception) {
@@ -1734,10 +1734,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
 
         if (getFavoritePaths().isEmpty()) {
-            val favoritesFolder = dirs.firstOrNull { it.areFavorites() }
-            if (favoritesFolder != null) {
-                invalidDirs.add(favoritesFolder)
-            }
+            invalidDirs.addAll(dirs.filter { it.areFavorites() })
+        } else if (org.fossify.gallery.extras.bestPaths(this).isEmpty()) {
+            invalidDirs.addAll(dirs.filter { it.path == BEST })
         }
 
         if (config.useRecycleBin) {

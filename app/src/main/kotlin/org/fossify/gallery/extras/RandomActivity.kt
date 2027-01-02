@@ -55,6 +55,7 @@ class RandomActivity : SimpleActivity() {
     private var shownAt = 0L
     private var shownPath: String? = null
     private var liked = false
+    private var isOnFire = false
     private var isStarted = false
     private var areBarsShown = true
     private val comic by lazy { intent.getStringExtra(COMIC) }
@@ -75,7 +76,7 @@ class RandomActivity : SimpleActivity() {
             hide(WindowInsetsCompat.Type.statusBars())
             isAppearanceLightNavigationBars = false
         }
-        listOf(binding.randomBack, binding.randomAuto, binding.randomLike, binding.randomTags, binding.randomFilmPlay, binding.randomFilmSound)
+        listOf(binding.randomBack, binding.randomAuto, binding.randomLike, binding.randomFire, binding.randomTags, binding.randomFilmPlay, binding.randomFilmSound)
             .forEach { it.applyColorFilter(Color.WHITE) }
 
         binding.randomPager.isVertical = comic != null
@@ -106,6 +107,7 @@ class RandomActivity : SimpleActivity() {
         binding.randomAuto.setOnClickListener { setPlaying(!isPlaying) }
         binding.randomAuto.setOnLongClickListener { chooseSeconds(); true }
         binding.randomLike.setOnClickListener { toggleLike() }
+        binding.randomFire.setOnClickListener { toggleFire() }
         binding.randomTags.setOnClickListener { current()?.let { page -> pause(); TagsDialog(this, listOf(comic ?: page.path)) {} } }
         binding.randomStory.setOnClickListener { current()?.let { page -> pause(); StoryEditActivity.startWithPhotos(this, listOf(page.path)) } }
 
@@ -205,7 +207,7 @@ class RandomActivity : SimpleActivity() {
             }
         }
 
-        load({ Extras.reactionOf(this, page.path) == 1 }) { if (current()?.path == page.path) showLiked(it) }
+        load({ Extras.reactionOf(this, page.path) }) { if (current()?.path == page.path) showLiked(it >= LIKED, it == ON_FIRE) }
         schedule()
         // the first page is there only after the layout
         binding.randomPager.post(::showFilm)
@@ -267,16 +269,26 @@ class RandomActivity : SimpleActivity() {
         binding.randomPager.setCurrentItem(next, false)
     }
 
-    private fun showLiked(value: Boolean) {
+    private fun showLiked(value: Boolean, fire: Boolean) {
         liked = value
+        isOnFire = fire
+        binding.randomFire.showFire(fire)
         binding.randomLike.setImageResource(if (value) R.drawable.ic_heart_filled_vector else R.drawable.ic_heart_outline_vector)
         binding.randomLike.applyColorFilter(if (value) LIKED_COLOR else Color.WHITE)
+    }
+
+    private fun toggleFire() {
+        val path = current()?.path ?: return
+        val value = !isOnFire
+        showLiked(true, value)
+        load({ setFire(this, listOf(path), value) }) {}
     }
 
     private fun toggleLike() {
         val path = current()?.path ?: return
         val value = !liked
-        showLiked(value)
+        // the fire goes out with the heart
+        showLiked(value, false)
         load({ Extras.setReaction(this, path, if (value) 1 else 0) }) {}
     }
 

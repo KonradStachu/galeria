@@ -135,6 +135,16 @@
                 android:src="@drawable/ic_heart_outline_vector" />
 
             <ImageView
+                android:id="@+id/random_fire"
+                android:layout_width="0dp"
+                android:layout_height="56dp"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/best"
+                android:padding="14dp"
+                android:src="@drawable/ic_fire_outline_vector" />
+
+            <ImageView
                 android:id="@+id/random_tags"
                 android:layout_width="0dp"
                 android:layout_height="56dp"

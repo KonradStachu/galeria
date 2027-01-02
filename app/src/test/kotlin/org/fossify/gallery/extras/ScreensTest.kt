@@ -4229,7 +4229,7 @@ class ScreensTest {
         val screen = open(CoverActivity::class.java, Intent(app, CoverActivity::class.java).putExtra(SCOPE_FOLDER, folder))
         settle(1000)
         val modes = screen.findViewById<ViewGroup>(R.id.cover_modes)
-        assertEquals(listOf("Jedna okładka", "Kilka okładek", "Losowo", "Losowo ulubione", "Wybrane zdjęcie"), texts(modes))
+        assertEquals(listOf("Jedna okładka", "Kilka okładek", "Losowo", "Losowo ulubione", "Losowo najlepsze", "Wybrane zdjęcie"), texts(modes))
         modes.getChildAt(1).performClick()
         settle(800)
         val list = screen.findViewById<RecyclerView>(R.id.extras_list)
@@ -4482,6 +4482,20 @@ class ScreensTest {
         again.findViewById<View>(R.id.extras_button).performClick()
         settle()
         assertEquals(paths.reversed(), order())
+        assertTrue("nothing to delete yet", !screen.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.extras_toolbar).menu.findItem(R.id.delete_story).isVisible)
+
+        val last = open(StoryEditActivity::class.java, Intent(app, StoryEditActivity::class.java).putExtra("story_id", background { Extras.dao(app).allStories().single().id }))
+        val menu = last.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.extras_toolbar).menu
+        assertTrue(menu.findItem(R.id.delete_story).isVisible)
+        menu.performIdentifierAction(R.id.delete_story, 0)
+        settle(500)
+        assertEquals("asks first", 1, background { Extras.dao(app).allStories() }.size)
+        val question = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+        question.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+        settle(1000)
+        assertTrue(background { Extras.dao(app).allStories() }.isEmpty())
+        assertTrue(last.isFinishing)
+        assertTrue("photos stay", paths.all { File(it).exists() })
     }
 
     @Test
@@ -4716,6 +4730,82 @@ class ScreensTest {
         settle(500)
         assertEquals(liked.map { File(it).name }.toSet(), shownNames(screen).take(2).toSet())
         background { liked.forEach { Extras.setReaction(app, it, 0) } }
+    }
+
+    @Test
+    fun theBestAreAlsoFavoritesAndHaveAFolder() {
+        val (one, two) = listOf("Ninja/cien.png", "Samuraje/zbroja 1.png").map(::path)
+        fun favorites() = background { app.favoritesDB.getValidFavoritePaths() }.toSet()
+        fun best() = background { bestPaths(app) }.toSet()
+        fun fire(path: String) = background { Extras.reactionOf(app, path) }
+
+        // in the full screen: the fire brings the heart, and goes out with it
+        val host = open(FeedActivity::class.java)
+        RandomActivity.startList(host, listOf(one), 0)
+        val viewer = open(RandomActivity::class.java, shadowOf(host).nextStartedActivity)
+        viewer.findViewById<View>(R.id.random_fire).performClick()
+        settle(600)
+        shoot(viewer, "viewer_fire")
+        assertEquals(setOf(one) to setOf(one), favorites() to best())
+        viewer.finish()
+        // one more heart, like from a selection, changes nothing
+        background { Extras.rememberReaction(app, one, LIKED) }
+        assertEquals(ON_FIRE, fire(one))
+        background { setFire(app, listOf(one), false) }
+        assertEquals("only the fire goes out", setOf(one) to emptySet<String>(), favorites() to best())
+        background { setFire(app, listOf(two), false) }
+        assertEquals("nothing to put out", 0, fire(two))
+        background { setFire(app, listOf(one), true) }
+        background { Extras.setReaction(app, one, 0) }
+        assertEquals(emptySet<String>() to emptySet<String>(), favorites() to best())
+
+        background {
+            setFire(app, listOf(two), true)
+            Extras.setReaction(app, one, LIKED)
+            Extras.refresh(app)
+        }
+        assertEquals(setOf(one, two) to setOf(two), favorites() to best())
+        assertEquals(listOf(two), background { Extras.visibleMedia(app, BEST) }.map { it.path })
+        assertEquals("Najlepsze", app.getString(R.string.best))
+
+        // the folder opens like the favorites and leaves the hearts alone
+        val folder = open(MediaActivity::class.java, Intent(app, MediaActivity::class.java).putExtra(DIRECTORY, BEST).putExtra(SKIP_AUTHENTICATION, true))
+        settle(1500)
+        assertTrue(texts(folder.window.decorView).toString(), "Najlepsze" in texts(folder.window.decorView))
+        val shown = (folder.findViewById<RecyclerView>(R.id.media_grid).adapter as org.fossify.gallery.adapters.MediaAdapter).media.filterIsInstance<Medium>().map { it.path }
+        assertEquals(listOf(two), shown)
+        shoot(folder, "best_folder")
+        assertEquals(setOf(one, two), favorites())
+
+        val tags = open(TagsActivity::class.java)
+        assertEquals("the best first, then hearts", listOf("zbroja 1.png", "cien.png"), shownNames(tags).take(2))
+        tags.findViewById<View>(R.id.tags_arrow).performClick()
+        settle(300)
+        chip(tags, "Najlepsze")!!.performClick()
+        settle(300)
+        assertEquals(listOf("zbroja 1.png"), shownNames(tags))
+    }
+
+    @Test
+    fun theFireButtonInForYou() {
+        fun favorites() = background { app.favoritesDB.getValidFavoritePaths() }.toSet()
+        fun best() = background { bestPaths(app) }.toSet()
+        val feed = open(FeedActivity::class.java)
+        settle(1000)
+        val posts = feed.findViewById<RecyclerView>(R.id.extras_list)
+        fun tap(id: Int) {
+            posts.getChildAt(0).findViewById<View>(id).performClick()
+            settle(600)
+        }
+        tap(R.id.feed_fire)
+        assertEquals(1, best().size)
+        assertEquals(best(), favorites())
+        shoot(feed, "feed_fire")
+        tap(R.id.feed_fire)
+        assertEquals(0 to 1, best().size to favorites().size)
+        tap(R.id.feed_fire)
+        tap(R.id.feed_like)
+        assertEquals("taking the heart puts it out", 0 to 0, best().size to favorites().size)
     }
 
     @Test

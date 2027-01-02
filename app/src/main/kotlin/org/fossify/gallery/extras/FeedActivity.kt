@@ -35,6 +35,7 @@ import org.fossify.gallery.extensions.config
 /** An endless list of picks from the gallery. Only the photos around the visible ones are kept in memory. */
 class FeedActivity : ExtrasListActivity() {
     private class Post(val item: FeedItem, val ratio: Float, var liked: Boolean, var tags: Map<String, List<TagRow>>, var page: Int = 0) {
+        var isOnFire = item.allOnFire
         var isTagListOpen = false
         var isPreloaded = false
 
@@ -282,9 +283,19 @@ class FeedActivity : ExtrasListActivity() {
     /** The heart of a story is the heart of all its photos, so the whole of it is in the favorites. */
     private fun setLiked(post: Post, holder: Holder) {
         post.liked = !post.liked
-        holder.showLiked(post.liked)
+        // the fire goes out with the heart
+        post.isOnFire = false
+        holder.showLiked(post)
         val value = if (post.liked) 1 else 0
         load({ post.item.unit.paths.forEach { Extras.setReaction(this, it, value) } }) {}
+    }
+
+    private fun setFire(post: Post, holder: Holder) {
+        post.isOnFire = !post.isOnFire
+        post.liked = true
+        holder.showLiked(post)
+        val isOn = post.isOnFire
+        load({ setFire(this, post.item.unit.paths, isOn) }) {}
     }
 
     private fun hide(post: Post) {
@@ -377,7 +388,9 @@ class FeedActivity : ExtrasListActivity() {
             })
         }
 
-        fun showLiked(liked: Boolean) {
+        fun showLiked(post: Post) {
+            val liked = post.liked
+            views.feedFire.showFire(post.isOnFire, getProperTextColor())
             views.feedLike.setImageResource(if (liked) R.drawable.ic_heart_filled_vector else R.drawable.ic_heart_outline_vector)
             views.feedLike.applyColorFilter(if (liked) RandomActivity.LIKED_COLOR else getProperTextColor())
         }
@@ -440,10 +453,11 @@ class FeedActivity : ExtrasListActivity() {
             feedLine.setBackgroundColor(color.adjustAlpha(0.14f))
             feedPages.adapter = PhotosAdapter(post)
             if (post.page > 0) feedPages.scrollToPosition(post.page)
-            holder.showLiked(post.liked)
+            holder.showLiked(post)
             holder.showPosition(post)
             holder.showTags(post)
             feedLike.setOnClickListener { setLiked(post, holder) }
+            feedFire.setOnClickListener { setFire(post, holder) }
             feedLess.setOnClickListener { hide(post) }
             preload(position)
         }

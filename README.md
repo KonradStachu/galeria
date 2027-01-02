@@ -45,7 +45,7 @@ Na dole ekranu są cztery zakładki: foldery, **Dla Ciebie**, **Tagi** i **Agent
 
 - **Prawdziwe drzewo:** podfoldery leżą w swoim folderze.
 - **Własna kolejność**, osobna na każdym poziomie.
-- **Okładka folderu** (przytrzymaj folder → ⋮): okładka jednego zbioru lub komiksu, do 4 okładek obok siebie, losowa, losowe zdjęcie z serduszkiem albo wybrane zdjęcie. Zbiór zdjęć może mieć okładkę wybraną, losową lub losową z serduszek, a komiks zawsze pokazuje pierwszą stronę. Zablokowane foldery nie trafiają na te okładki.
+- **Okładka folderu** (przytrzymaj folder → ⋮): okładka jednego zbioru lub komiksu, do 4 okładek obok siebie, losowa, losowe zdjęcie z serduszkiem lub z ogniem albo wybrane zdjęcie. Zbiór zdjęć może mieć okładkę wybraną lub jedną z losowych, a komiks zawsze pokazuje pierwszą stronę. Zablokowane foldery nie trafiają na te okładki.
 - **Losuj zdjęcia** pokazuje cały folder w losowej kolejności, bez powtórek. Historie są w całości i po kolei.
 - **Tagi folderu** mówią AI, co powinno w nim być (zielone), a czego nie może być (czerwone).
 
@@ -57,6 +57,10 @@ Na dole ekranu są cztery zakładki: foldery, **Dla Ciebie**, **Tagi** i **Agent
 | Folder Komiksów | folder, w którym są komiksy |
 
 Typ można zostawić na „Automatycznie”.
+
+## Serduszko i ogień
+
+Serduszko dodaje zdjęcie do **Ulubionych**, a ogień do **Najlepszych**. Ogień daje od razu też serduszko, a zabranie serduszka gasi ogień. Oba foldery tylko zbierają zdjęcia z innych miejsc, pliki nie są kopiowane.
 
 ## Historie
 
@@ -95,7 +99,7 @@ Tagi należą do **zawartości pliku**, a nie do jego nazwy czy miejsca. Po prze
 | pomarańczowy | Twój tag dodany przez AI, czeka na decyzję |
 | sama obwódka | nowe słowo od AI, po przyjęciu dołącza do Twoich tagów |
 
-**Przeglądanie.** W zakładce „Tagi” stuknięcie tagu pokazuje tylko takie zdjęcia, drugie je ukrywa, a trzecie odznacza tag. Wyszukiwanie pokazuje też tagi, które mają szukany tag w składzie. Na początku są zdjęcia, filmy i GIF-y z serduszkiem. Wynik jest od razu wylosowany, a ▶ włącza pokaz co 5 sekund.
+**Przeglądanie.** W zakładce „Tagi” stuknięcie tagu pokazuje tylko takie zdjęcia, drugie je ukrywa, a trzecie odznacza tag. Wyszukiwanie pokazuje też tagi, które mają szukany tag w składzie. Na początku są zdjęcia, filmy i GIF-y z ogniem, potem te z serduszkiem. Wynik jest od razu wylosowany, a ▶ włącza pokaz co 5 sekund.
 
 **Zarządzanie**
 

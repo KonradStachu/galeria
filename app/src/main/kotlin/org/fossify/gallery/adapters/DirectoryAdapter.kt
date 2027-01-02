@@ -1,5 +1,7 @@
 package org.fossify.gallery.adapters
 
+import org.fossify.gallery.extras.isFavoritesOrBest
+import org.fossify.gallery.extras.BEST
 import org.fossify.gallery.extras.TagSessionActivity
 import org.fossify.gallery.extras.TagProgress
 import android.text.style.ImageSpan
@@ -195,7 +197,7 @@ class DirectoryAdapter(
             findItem(R.id.cab_move_to_top).isVisible = isDragAndDropping
             findItem(R.id.cab_move_to_bottom).isVisible = isDragAndDropping
 
-            findItem(R.id.cab_rename).isVisible = !selectedPaths.contains(FAVORITES) && !selectedPaths.contains(RECYCLE_BIN)
+            findItem(R.id.cab_rename).isVisible = selectedPaths.none(::isFavoritesOrBest) && !selectedPaths.contains(RECYCLE_BIN)
             // a comic always shows its first page
             findItem(R.id.cab_change_cover_image).isVisible = isOneItemSelected && getSelectedItems().none { Folders.effectiveKind(it) == Folders.COMIC }
 
@@ -204,13 +206,13 @@ class DirectoryAdapter(
             findItem(R.id.cab_empty_recycle_bin).isVisible = isOneItemSelected && selectedPaths.first() == RECYCLE_BIN
             findItem(R.id.cab_empty_disable_recycle_bin).isVisible = isOneItemSelected && selectedPaths.first() == RECYCLE_BIN
 
-            val isPlainFolder = selectedPaths.none { it == FAVORITES || it == RECYCLE_BIN }
+            val isPlainFolder = selectedPaths.none { isFavoritesOrBest(it) || it == RECYCLE_BIN }
             // a few comics can get the same tags at once, folders of them only one by one
             val areComics = isPlainFolder && getSelectedItems().all { Folders.effectiveKind(it) == Folders.COMIC }
             val isComicSet = isPlainFolder && isOneItemSelected && getSelectedItems().all { Folders.effectiveKind(it) == Folders.COMIC_SET }
             // a folder of folders or comics has no photos of its own to shuffle
             val arePhotos = getSelectedItems().all { Folders.effectiveKind(it) == Folders.PHOTOS }
-            findItem(R.id.cab_shuffle).isVisible = isOneItemSelected && (selectedPaths.first() == FAVORITES || (isPlainFolder && arePhotos))
+            findItem(R.id.cab_shuffle).isVisible = isOneItemSelected && (isFavoritesOrBest(selectedPaths.first()) || (isPlainFolder && arePhotos))
             findItem(R.id.cab_tag_session).isVisible = isOneItemSelected && isPlainFolder && arePhotos
             findItem(R.id.cab_shuffle_order).isVisible = isPlainFolder && arePhotos
             val kind = getSelectedItems().firstOrNull()?.let(Folders::effectiveKind)
@@ -320,7 +322,7 @@ class DirectoryAdapter(
     private fun showProperties() {
         if (selectedKeys.size <= 1) {
             val path = getFirstSelectedItemPath() ?: return
-            if (path != FAVORITES && path != RECYCLE_BIN) {
+            if (!isFavoritesOrBest(path) && path != RECYCLE_BIN) {
                 activity.handleLockedFolderOpening(path) { success ->
                     if (success) {
                         PropertiesDialog(activity, path, config.shouldShowHidden)
@@ -329,7 +331,7 @@ class DirectoryAdapter(
             }
         } else {
             PropertiesDialog(activity, getSelectedPaths().filter {
-                it != FAVORITES && it != RECYCLE_BIN && !config.isFolderProtected(it)
+                !isFavoritesOrBest(it) && it != RECYCLE_BIN && !config.isFolderProtected(it)
             }.toMutableList(), config.shouldShowHidden)
         }
     }
@@ -424,7 +426,7 @@ class DirectoryAdapter(
                 return
             }
 
-            selectedPaths.filter { it != FAVORITES && it != RECYCLE_BIN && (selectedPaths.size == 1 || !config.isFolderProtected(it)) }.forEach {
+            selectedPaths.filter { !isFavoritesOrBest(it) && it != RECYCLE_BIN && (selectedPaths.size == 1 || !config.isFolderProtected(it)) }.forEach {
                 val path = it
                 activity.handleLockedFolderOpening(path) { success ->
                     if (success) {
@@ -677,6 +679,11 @@ class DirectoryAdapter(
                     if (it.areFavorites() || it.isRecycleBin()) {
                         if (it.isRecycleBin()) {
                             tryEmptyRecycleBin(false)
+                        } else if (it.path == BEST) {
+                            ensureBackgroundThread {
+                                org.fossify.gallery.extras.setFire(activity, org.fossify.gallery.extras.bestPaths(activity), false)
+                                listener?.refreshItems()
+                            }
                         } else {
                             ensureBackgroundThread {
                                 activity.mediaDB.clearFavorites()

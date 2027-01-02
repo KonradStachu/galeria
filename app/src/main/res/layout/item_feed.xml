@@ -51,6 +51,15 @@
             android:padding="10dp"
             android:src="@drawable/ic_heart_outline_vector" />
 
+        <ImageView
+            android:id="@+id/feed_fire"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/best"
+            android:padding="10dp"
+            android:src="@drawable/ic_fire_outline_vector" />
+
         <View
             android:layout_width="0dp"
             android:layout_height="1dp"

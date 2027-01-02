@@ -23,7 +23,7 @@ object FolderTree {
         val childPaths = HashMap<String, String>()
 
         for (dir in dirs) {
-            if (dir.path == FAVORITES || dir.path == RECYCLE_BIN) {
+            if (isFavoritesOrBest(dir.path) || dir.path == RECYCLE_BIN) {
                 if (prefix.isEmpty()) result.add(dir.single())
                 continue
             }

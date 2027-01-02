@@ -13,7 +13,8 @@ data class FeedItem(
     val views: Int = 0,
     val skips: Int = 0,
     val lastSeen: Long = 0,
-    val allLiked: Boolean = false
+    val allLiked: Boolean = false,
+    val allOnFire: Boolean = false
 )
 
 /**
@@ -44,6 +45,7 @@ class FeedEngine(items: List<FeedItem>, private val now: Long, private val rando
         val tags = item.tags.map { tagTaste[it] ?: 0.0 }
         var score = 2.0 * ((tags.maxOrNull() ?: 0.0) + (tags.minOrNull() ?: 0.0)) + (folderTaste[item.folder] ?: 0.0)
         if (item.liked) score += 0.4
+        if (item.allOnFire) score += 0.4
         if (item.tags.any(likedTags::contains)) score += 0.8
         val days = (now - item.lastSeen) / 86_400_000.0
         score += when {

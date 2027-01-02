@@ -39,7 +39,7 @@ data class Directory(
         else -> taken.formatDate(context)
     }
 
-    fun areFavorites() = path == FAVORITES
+    fun areFavorites() = org.fossify.gallery.extras.isFavoritesOrBest(path)
 
     fun isRecycleBin() = path == RECYCLE_BIN
 

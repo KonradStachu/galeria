@@ -1,5 +1,6 @@
 package org.fossify.gallery.extensions
 
+import org.fossify.gallery.extras.BEST
 import android.annotation.SuppressLint
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
@@ -413,6 +414,7 @@ fun Context.getFolderNameFromPath(path: String): String {
         sdCardPath -> getString(org.fossify.commons.R.string.sd_card)
         otgPath -> getString(org.fossify.commons.R.string.usb)
         FAVORITES -> getString(org.fossify.commons.R.string.favorites)
+        BEST -> getString(R.string.best)
         RECYCLE_BIN -> getString(org.fossify.commons.R.string.recycle_bin)
         else -> path.getFilenameFromPath()
     }
@@ -754,6 +756,11 @@ fun Context.getCachedMedia(
         var media = ArrayList<Medium>()
         if (path == FAVORITES) {
             media.addAll(mediaDB.getFavorites())
+        }
+
+        if (path == BEST) {
+            val best = org.fossify.gallery.extras.bestPaths(this).toHashSet()
+            media.addAll(mediaDB.getFavorites().filter { it.path in best })
         }
 
         if (path == RECYCLE_BIN) {

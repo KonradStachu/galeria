@@ -31,8 +31,9 @@ object Extras {
     /** Photos and GIFs the gallery may show, never from locked, hidden or excluded folders, except [folder] once it is opened. */
     fun visibleMedia(context: Context, folder: String = "", withVideos: Boolean = false, withComics: Boolean = false): List<Medium> {
         val config = context.config
-        val media = if (folder == FAVORITES) {
-            context.mediaDB.getFavorites().filter { !config.isFolderProtected(it.path.getParentPath()) }
+        val media = if (isFavoritesOrBest(folder)) {
+            val best = if (folder == BEST) bestPaths(context).toHashSet() else null
+            context.mediaDB.getFavorites().filter { !config.isFolderProtected(it.path.getParentPath()) && (best == null || it.path in best) }
         } else {
             MediaFetcher(context).getFoldersToScan()
                 .filter { folder.isEmpty() || it.isInside(folder) }
@@ -137,7 +138,7 @@ object Extras {
         val current = paths.toHashSet()
         dao.allKeys().filter { it.path !in current && !File(it.path).exists() }.forEach { dao.deleteKey(it.path) }
 
-        val liked = dao.allReactions().filter { it.value == 1 }.map { it.ckey }.toHashSet()
+        val liked = dao.allReactions().filter { it.value >= LIKED }.map { it.ckey }.toHashSet()
         val favorites = context.getFavoritePaths().toHashSet()
         // one copy of a photo in the favorites is enough
         val starred = favorites.mapNotNullTo(HashSet()) { keys[it] }
@@ -235,7 +236,7 @@ object Extras {
 
     /** The heart and Fossify's favorite star are the same thing. */
     fun setReaction(context: Context, path: String, value: Int) {
-        if (value == 1) {
+        if (value >= LIKED) {
             context.favoritesDB.insert(context.getFavoriteFromPath(path))
         } else {
             // a star left on a copy would bring the heart back
@@ -244,13 +245,20 @@ object Extras {
                 context.mediaDB.updateFavorite(it, false)
             }
         }
-        if (value == 1) context.mediaDB.updateFavorite(path, true)
+        if (value >= LIKED) context.mediaDB.updateFavorite(path, true)
         rememberReaction(context, path, value)
     }
 
     fun rememberReaction(context: Context, path: String, value: Int) {
         val key = keyOf(context, path) ?: return
+        // another heart does not put out the fire
+        if (value == LIKED && dao(context).reactionFor(key)?.value == ON_FIRE) return
         if (value == 0) dao(context).deleteReaction(key) else dao(context).putReactions(listOf(Reaction(key, value, System.currentTimeMillis())))
+    }
+
+    fun putOutFire(context: Context, path: String) {
+        val key = keyOf(context, path) ?: return
+        dao(context).putReactions(listOf(Reaction(key, LIKED, System.currentTimeMillis())))
     }
 
     fun reactionOf(context: Context, path: String) = keyOf(context, path)?.let { dao(context).reactionFor(it)?.value } ?: 0
@@ -328,8 +336,9 @@ object Extras {
                 unit = unit,
                 folder = unit.paths.first().getParentPath(),
                 tags = unitKeys.flatMap { tags[it].orEmpty() }.toSet(),
-                liked = unitKeys.any { reactions[it] == 1 },
-                allLiked = unitKeys.isNotEmpty() && unitKeys.all { reactions[it] == 1 },
+                liked = unitKeys.any { (reactions[it] ?: 0) >= LIKED },
+                allLiked = unitKeys.isNotEmpty() && unitKeys.all { (reactions[it] ?: 0) >= LIKED },
+                allOnFire = unitKeys.isNotEmpty() && unitKeys.all { reactions[it] == ON_FIRE },
                 disliked = unitKeys.isNotEmpty() && unitKeys.all { reactions[it] == -1 },
                 views = stats.maxOfOrNull { it.count } ?: 0,
                 skips = stats.minOfOrNull { it.skips } ?: 0,

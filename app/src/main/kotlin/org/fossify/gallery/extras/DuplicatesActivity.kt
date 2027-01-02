@@ -199,7 +199,8 @@ class DuplicatesActivity : ExtrasListActivity() {
         Extras.index(this, gonePaths + path)
         val tags = Extras.tagsOf(this, gonePaths).values.flatten().filter { it.source == TAG_FROM_USER && it.tag !in FILE_TAGS }.mapTo(HashSet()) { it.tag }
         if (tags.isNotEmpty()) Extras.changeTags(this, listOf(path), tags, emptySet())
-        if (Extras.reactionOf(this, path) == 0 && gonePaths.any { Extras.reactionOf(this, it) == 1 }) Extras.setReaction(this, path, 1)
+        val best = gonePaths.maxOfOrNull { Extras.reactionOf(this, it) } ?: 0
+        if (best >= LIKED && Extras.reactionOf(this, path) in 0 until best) Extras.setReaction(this, path, best)
         gone
     }.map { FileDirItem(it.path, it.name, false, 0, it.length(), it.lastModified()) }
 

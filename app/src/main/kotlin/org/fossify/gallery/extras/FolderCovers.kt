@@ -25,7 +25,7 @@ import java.util.concurrent.TimeUnit
 
 /** How the cover of a folder is chosen. It is kept where a photo chosen as the cover has always been, see [AlbumCover.tmb]. */
 class CoverChoice(val mode: Mode, val paths: List<String> = emptyList()) {
-    enum class Mode { ONE, SEVERAL, RANDOM, LIKED, PHOTO }
+    enum class Mode { ONE, SEVERAL, RANDOM, LIKED, BEST, PHOTO }
 
     fun write() = if (mode == Mode.PHOTO) paths.single() else (listOf(PREFIX + mode.name) + paths).joinToString("\n")
 
@@ -97,7 +97,7 @@ object FolderCovers {
 
     /** Sets and comics anywhere inside [folder], without locked ones: their photos must not show up on the outside. */
     fun setsIn(context: Context, folder: String, dirs: List<Directory>): List<Directory> {
-        if (folder == FAVORITES || folder == RECYCLE_BIN) return emptyList()
+        if (isFavoritesOrBest(folder) || folder == RECYCLE_BIN) return emptyList()
         val inside = dirs.filter { it.path.isInside(folder) && !it.path.equals(folder, true) && it.tmb.isNotEmpty() && !isLocked(context, it.path, folder) }
         return if (inside.size < 2) inside else context.getSortedDirectories(ArrayList(inside.map { it.copy() }))
     }
@@ -126,7 +126,9 @@ object FolderCovers {
                 }
         }
 
-        fun likedPhoto(folder: String) = liked.filter { it.parentPath.isInside(folder) && !isLocked(context, it.parentPath, folder) }.map { it.path }
+        val onFire by lazy { bestPaths(context).toHashSet() }
+
+        fun likedPhoto(folder: String, isBest: Boolean = false) = liked.filter { (!isBest || it.path in onFire) && it.parentPath.isInside(folder) && !isLocked(context, it.parentPath, folder) }.map { it.path }
             .takeIf { it.isNotEmpty() }?.let { pick(folder, it) }
 
         // what a set or comic shows on its own tile
@@ -134,6 +136,7 @@ object FolderCovers {
             val cover = when (choices[set.path.lowercase()]?.mode) {
                 CoverChoice.Mode.RANDOM -> if (setsOf(set.path).isEmpty()) randomPhoto(context, set.path) else null
                 CoverChoice.Mode.LIKED -> likedPhoto(set.path)
+                CoverChoice.Mode.BEST -> likedPhoto(set.path, isBest = true)
                 else -> null
             }
             return cover ?: set.tmb
@@ -156,6 +159,7 @@ object FolderCovers {
                 }
                 // until something gets a heart, the usual cover stays
                 CoverChoice.Mode.LIKED -> likedPhoto(path)
+                CoverChoice.Mode.BEST -> likedPhoto(path, isBest = true)
                 CoverChoice.Mode.PHOTO -> null
             }
             if (cover != null) result[path] = cover
@@ -177,7 +181,7 @@ object FolderCovers {
         val id = folder.lowercase()
         picks[id]?.takeIf { File(it).exists() }?.let { return it }
         val config = context.config
-        val photos = if (folder == FAVORITES) context.mediaDB.getFavorites().filter { !config.isFolderProtected(it.path.getParentPath()) } else context.mediaDB.getMediaFromPath(folder)
+        val photos = if (folder == FAVORITES) context.mediaDB.getFavorites().filter { !config.isFolderProtected(it.path.getParentPath()) } else if (folder == BEST) Extras.visibleMedia(context, BEST) else context.mediaDB.getMediaFromPath(folder)
         val showHidden = config.shouldShowHidden
         val paths = photos.filter { (it.isImage() || it.isGIF()) && (showHidden || !it.name.startsWith('.')) }.map { it.path }.shuffled()
         return (paths.filter { it != before[id] } + paths).firstOrNull { File(it).exists() }?.also { picks[id] = it }

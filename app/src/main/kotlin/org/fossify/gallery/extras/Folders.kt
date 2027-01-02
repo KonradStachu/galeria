@@ -139,7 +139,7 @@ object Folders {
     fun arrange(context: Context, folder: String, media: ArrayList<Medium>) {
         if (folder.isEmpty() || folder == RECYCLE_BIN || media.size < 2) return
         try {
-            if (folder != FAVORITES && isComic(context, folder)) {
+            if (!isFavoritesOrBest(folder) && isComic(context, folder)) {
                 val pages = ComicOrder.sort(media, ComicOrder.of(context, folder)) { File(it.path) }
                 media.clear()
                 media.addAll(pages)
