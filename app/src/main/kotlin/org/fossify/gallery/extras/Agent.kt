@@ -620,6 +620,8 @@ object Agent {
             val used = seen.filter { (tag, sure) -> tag.name in parts && tag.name !in main && sure >= 0.5f }
             val others = seen
                 .filter { (tag, sure) -> tag.canPropose && tag.name !in main && sure >= (if (tag.isCharacter) 0.75f else if (isBold) 0.35f else 0.5f) }
+                // what has been decided must not take the place of new words
+                .filter { (tag, _) -> isFree(photo.key, tag.name, own, refused) }
                 .sortedByDescending { (tag, sure) -> sure * ln(1e7f / tag.count) }
                 .take(if (isBold) BOLD_PROPOSALS else PROPOSALS)
             (used + others).distinctBy { it.first.name }

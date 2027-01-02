@@ -50,6 +50,7 @@ class CoverChoice(val mode: Mode, val paths: List<String> = emptyList()) {
 object FolderCovers {
     private const val LASTS = 60 * 60 * 1000L
     private const val SIDE = 720
+    private const val COMIC_TAG = "comic"
 
     @Volatile
     private var shown = emptyMap<String, String>()
@@ -118,6 +119,11 @@ object FolderCovers {
             val visible = dirs.mapTo(HashSet()) { it.path.lowercase() }
             context.mediaDB.getFavorites().filter { (it.isImage() || it.isGIF()) && it.parentPath.lowercase() in visible && File(it.path).exists() }
                 .filter { context.config.shouldShowHidden || !it.name.startsWith('.') }
+                .let { photos ->
+                    // a page full of small pictures and text says little on a tile
+                    val tags = Extras.tagsOf(context, photos.map { it.path })
+                    photos.filter { photo -> tags[photo.path].orEmpty().none { it.tag.equals(COMIC_TAG, true) } }
+                }
         }
 
         fun likedPhoto(folder: String) = liked.filter { it.parentPath.isInside(folder) && !isLocked(context, it.parentPath, folder) }.map { it.path }

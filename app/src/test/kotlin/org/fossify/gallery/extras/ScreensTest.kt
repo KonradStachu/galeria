@@ -1545,6 +1545,35 @@ class ScreensTest {
     }
 
     @Test
+    fun decidedWordsLeaveRoomForNewOnes() {
+        picture("DCIM/Ninja/n1.png", 1, 60, 60)
+        val photo = path("Ninja/n1.png")
+        val vocabulary = knownTags(app)
+        val words = vocabulary.filter { it.canPropose && !it.isCharacter }.take(16)
+        val eyes = object : Eyes {
+            // each a bit less sure than the one before
+            override fun look(path: String) = Sight(FloatArray(768) { 0.1f }, FloatArray(vocabulary.size).also { all ->
+                if (path.endsWith("n1.png")) words.forEachIndexed { i, word -> all[word.index] = 0.95f - i * 0.02f }
+            })
+
+            override fun close() = Unit
+        }
+        fun guesses() = background {
+            Agent.work(app, null, Agent.Job.ANALYZE) { eyes }
+            Extras.tagsOf(app, listOf(photo)).values.flatten().filter { it.source == TAG_FROM_AGENT }.map { it.tag }.toSet()
+        }
+        background { fillGalleryCache() }
+        val first = guesses()
+        assertEquals(10, first.size)
+        background {
+            Extras.changeTags(app, listOf(photo), emptySet(), first.take(8).toSet())
+            first.drop(8).forEach { Extras.dao(app).acceptTag(it, false) }
+            Extras.changeTags(app, listOf(photo), first.drop(8).toSet(), emptySet())
+        }
+        assertEquals("the six that had no room before", words.map { it.name }.toSet() - first, guesses())
+    }
+
+    @Test
     fun aTagIsNotGivenWithoutWhatItIsMadeOf() {
         (1..30).forEach { picture("DCIM/Ninja/n$it.png", it, 60, 60) }
         val vocabulary = knownTags(app)
@@ -4268,6 +4297,16 @@ class ScreensTest {
             drawn.add(cover())
         }
         assertEquals(hearts.toSet(), drawn)
+        // but no pages of comics
+        background { Extras.changeTags(app, listOf(hearts[0]), setOf("comic"), emptySet()) }
+        drawn.clear()
+        repeat(20) {
+            FolderCovers.renew()
+            prepare()
+            drawn.add(cover())
+        }
+        assertEquals(hearts.drop(1).toSet(), drawn)
+        background { Extras.changeTags(app, listOf(hearts[0]), emptySet(), setOf("comic")) }
         choose(set(3), CoverChoice.Mode.LIKED)
         assertTrue(cover(set(3)) in hearts.drop(1))
         choose(folder, CoverChoice.Mode.ONE, set(3))

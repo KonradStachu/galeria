@@ -108,7 +108,7 @@
     <string name="cover_several">Kilka okładek</string>
     <string name="cover_random">Losowo</string>
     <string name="cover_liked">Losowo ulubione</string>
-    <string name="cover_liked_help">Okładką będzie losowe zdjęcie z serduszkiem, które leży w tym folderze lub głębiej. Nowe losuje się tak samo jak przy „Losowo”. Dopóki nie ma tu serduszek, widać zwykłą okładkę.</string>
+    <string name="cover_liked_help">Okładką będzie losowe zdjęcie z serduszkiem, które leży w tym folderze lub głębiej. Nowe losuje się tak samo jak przy „Losowo”. Zdjęcia z tagiem „comic” są pomijane. Dopóki nie ma tu innych serduszek, widać zwykłą okładkę.</string>
     <string name="cover_photo">Wybrane zdjęcie</string>
     <string name="cover_one_help">Folder pokaże okładkę wybranego zbioru lub komiksu.</string>
     <string name="cover_several_help">Wybierz do %d okładek w kolejności, w jakiej mają leżeć obok siebie. Bez wyboru pokażą się pierwsze z folderu.</string>
