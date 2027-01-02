@@ -1,5 +1,6 @@
 package org.fossify.gallery.extras
 
+import android.widget.FrameLayout
 import android.os.Bundle
 import android.view.Gravity
 import android.view.ViewGroup
@@ -30,6 +31,7 @@ class AgentReviewActivity : ExtrasListActivity() {
     private class Holder(val image: ImageView, val chips: ChipGroup, view: LinearLayout) : RecyclerView.ViewHolder(view)
 
     private var rows = emptyList<Row>()
+    private lateinit var tiles: LiveTiles
     private var main = emptySet<String>()
     private val noteId by lazy { intent.getLongExtra(NOTE, 0) }
 
@@ -57,6 +59,7 @@ class AgentReviewActivity : ExtrasListActivity() {
         binding.extrasHeader.beVisible()
         binding.extrasPlaceholder.setText(R.string.agent_review_empty)
         binding.extrasList.layoutManager = LinearLayoutManager(this)
+        tiles = LiveTiles(this, binding.extrasList) { (it as? ViewGroup)?.getChildAt(0) as? FrameLayout }
         binding.extrasList.adapter = Adapter()
         binding.extrasButton.setOnClickListener { hideDone() }
         load({
@@ -182,7 +185,8 @@ class AgentReviewActivity : ExtrasListActivity() {
                 gravity = Gravity.TOP
                 setPadding(margin, margin / 2, margin, margin / 2)
                 layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                addView(image, LinearLayout.LayoutParams((112 * dp).toInt(), (148 * dp).toInt()).apply { marginEnd = margin * 3 / 4 })
+                val full = ViewGroup.LayoutParams.MATCH_PARENT
+                addView(FrameLayout(parent.context).apply { addView(image, FrameLayout.LayoutParams(full, full)) }, LinearLayout.LayoutParams((112 * dp).toInt(), (148 * dp).toInt()).apply { marginEnd = margin * 3 / 4 })
                 addView(chips, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             }
             return Holder(image, chips, view)
@@ -191,7 +195,7 @@ class AgentReviewActivity : ExtrasListActivity() {
         override fun onBindViewHolder(holder: Holder, position: Int) {
             val row = rows[position]
             holder.image.contentDescription = File(row.path).name
-            holder.image.showPhoto(row.cover, 400)
+            tiles.show(holder.image, row.cover, 400)
             holder.image.setOnClickListener {
                 PeekDialog(this@AgentReviewActivity, rows.map { it.path }, rows.indexOf(row), canOpen = true, tagsTaken = ::taken, moved = { old, new ->
                     rows.firstOrNull { it.path == old }?.let {
@@ -210,7 +214,7 @@ class AgentReviewActivity : ExtrasListActivity() {
             if (payloads.isEmpty()) super.onBindViewHolder(holder, position, payloads) else showTags(rows[position], holder.chips)
         }
 
-        override fun onViewRecycled(holder: Holder) = holder.image.showPhoto(null)
+        override fun onViewRecycled(holder: Holder) = tiles.drop(holder.image)
     }
 
     companion object {

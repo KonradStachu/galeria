@@ -206,9 +206,14 @@
     <string name="ai_waiting">Tags waiting for a decision: %s</string>
     <string name="ai_held">Hidden words of the AI (on fewer than %1$d photos): %2$s</string>
     <string name="ai_sure">Average certainty of those waiting: %d%%</string>
-    <string name="ai_worst">Most often wrong</string>
-    <string name="ai_best">Knows best</string>
-    <string name="ai_tag_right">right: %1$d of %2$d</string>
+    <string name="ai_group_good">Good (%d)</string>
+    <string name="ai_group_weak">Weak (%d)</string>
+    <string name="ai_group_bad">Bad (%d)</string>
+    <string name="ai_group_good_range">Right at least as often as on the whole: from %d%%</string>
+    <string name="ai_group_weak_range">Right less often than on the whole: %1$d–%2$d%%</string>
+    <string name="ai_group_bad_range">Right less often than %d%%</string>
+    <string name="ai_group_none">No tags here</string>
+    <string name="ai_tag_right">right: %1$d, refused: %2$d</string>
     <string name="refused">Refused</string>
     <string name="refused_count">Refused (%d)</string>
     <string name="refused_help">This tag was refused on these photos. At the top are those the AI finds most like it. Tap to choose, hold to enlarge.</string>
@@ -218,9 +223,7 @@
     <string name="refused_fits_done">Photos that got the tag: %d</string>
     <string name="refused_forget_done">Removed from refused: %d. The AI may propose the tag there again.</string>
     <string name="second_chance">Second chance</string>
-    <string name="ai_tag_refused">refused: %d</string>
     <string name="ai_pace">Pace on this phone: %1$.2f s a photo, %2$d at a time</string>
-    <string name="ai_tag_sure">certainty of those waiting: %d%%</string>
     <string name="ai_tags_none">A tag appears here after 5 of your decisions about it.</string>
     <string name="ai_version">Galeryon %s, based on Fossify Gallery (GPL-3.0)</string>
     <string name="tag_history_empty">No changes yet. They are written down from this version on.</string>

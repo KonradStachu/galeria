@@ -246,7 +246,7 @@ class ModelEyes(private val context: Context) : Eyes {
     private val detector = lazy { AiDetector(environment, modelFile(context, AiDetector.MODEL), optionsFor(pace.threads)) }
 
     override fun madeByAi(path: String): Float? {
-        if (fileTagOf(path) != null) return null
+        if (fileTagOf(path) != null) framesOf(path, AiDetector.SIDE).map { frame -> detector.value.judge(frame, 0).also { frame.recycle() } }.takeIf { it.isNotEmpty() }?.let { return it.average().toFloat() }
         val picture = open(path, AiDetector.SIDE) ?: return null
         return detector.value.judge(picture, turnOf(path)).also { picture.recycle() }
     }

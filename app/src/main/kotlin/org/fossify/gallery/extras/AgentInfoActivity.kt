@@ -24,14 +24,20 @@ import kotlin.math.roundToInt
 class AgentInfoActivity : ExtrasListActivity() {
     private class Holder(val tag: MyTextView, val info: MyTextView, val percent: MyTextView, view: View) : RecyclerView.ViewHolder(view)
 
+    /** Tags the agent knows better than it does on the whole, worse, and those it mostly takes for something else. */
+    private enum class Group(val title: Int, val color: Int) {
+        GOOD(R.string.ai_group_good, TagManagerActivity.ACCEPT_COLOR), WEAK(R.string.ai_group_weak, TagHistoryActivity.AGENT_COLOR), BAD(R.string.ai_group_bad, TagManagerActivity.BAN_COLOR)
+    }
+
     private var stats: AgentStats? = null
     private var rows = emptyList<TagSkill>()
-    private var isBestFirst = false
+    private var shown = Group.GOOD
     private lateinit var percent: MyTextView
     private lateinit var summary: MyTextView
     private lateinit var facts: MyTextView
     private lateinit var card: LinearLayout
     private lateinit var order: ChipGroup
+    private lateinit var range: MyTextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -65,6 +71,12 @@ class AgentInfoActivity : ExtrasListActivity() {
         }
         binding.extrasHeader.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(margin, margin / 2, margin, 0) })
         binding.extrasHeader.addView(order)
+        range = MyTextView(this).apply {
+            id = R.id.ai_range
+            alpha = 0.7f
+            setPadding(margin * 2, 0, margin * 2, margin / 4)
+        }
+        binding.extrasHeader.addView(range)
         // which version it is, and whose work it is built on
         binding.extrasHolder.addView(MyTextView(this).apply {
             id = R.id.ai_version
@@ -113,20 +125,31 @@ class AgentInfoActivity : ExtrasListActivity() {
         ).joinToString("\n")
         binding.extrasHeader.beVisible()
 
-        order.beVisibleIf(now.skills.size > 1)
+        // better or worse than usual, so the line moves with the whole
+        val usual = if (now.judged > 0) 100 * now.right / now.judged else 0
+        val groups = now.skills.sortedWith(compareByDescending<TagSkill> { 100.0 * it.right / it.judged }.thenByDescending { it.judged }.thenBy { it.tag })
+            .groupBy { if (it.percent >= usual) Group.GOOD else if (it.percent >= BAD) Group.WEAK else Group.BAD }
+        order.beVisibleIf(now.skills.isNotEmpty())
         order.removeAllViews()
-        listOf(false to R.string.ai_worst, true to R.string.ai_best).forEach { (best, name) ->
-            order.addView(makeChip(getString(name), if (best == isBestFirst) ChipLook.ON else ChipLook.OFF).apply {
+        Group.entries.forEach { group ->
+            order.addView(makeChip(getString(group.title, groups[group].orEmpty().size), if (group == shown) ChipLook.ON else ChipLook.OFF).apply {
                 setOnClickListener {
-                    isBestFirst = best
+                    shown = group
                     show()
                     binding.extrasList.scrollToPosition(0)
                 }
             })
         }
-        val sign = if (isBestFirst) -1 else 1
-        rows = now.skills.sortedWith(compareBy<TagSkill> { sign * it.percent }.thenByDescending { it.judged }.thenBy { it.tag })
+        range.beVisibleIf(now.skills.isNotEmpty())
+        range.setTextColor(ink)
+        range.text = when (shown) {
+            Group.GOOD -> getString(R.string.ai_group_good_range, usual)
+            Group.WEAK -> if (usual > BAD) getString(R.string.ai_group_weak_range, BAD, usual - 1) else ""
+            Group.BAD -> getString(R.string.ai_group_bad_range, minOf(BAD, usual))
+        }
+        rows = groups[shown].orEmpty()
         binding.extrasList.adapter?.notifyDataSetChanged()
+        binding.extrasPlaceholder.setText(if (now.skills.isEmpty()) R.string.ai_tags_none else R.string.ai_group_none)
         binding.extrasPlaceholder.beVisibleIf(rows.isEmpty())
     }
 
@@ -164,11 +187,16 @@ class AgentInfoActivity : ExtrasListActivity() {
         override fun onBindViewHolder(holder: Holder, position: Int) {
             val row = rows[position]
             holder.tag.text = row.tag
-            holder.info.text = listOfNotNull(getString(R.string.ai_tag_right, row.right, row.judged), row.sure?.let { getString(R.string.ai_tag_sure, (it * 100).roundToInt()) }, row.refused.takeIf { it > 0 }?.let { getString(R.string.ai_tag_refused, it) }).joinToString(", ")
+            holder.info.text = getString(R.string.ai_tag_right, row.right, row.judged - row.right)
             holder.percent.text = getString(R.string.ai_percent, row.percent)
             listOf(holder.tag, holder.info).forEach { it.setTextColor(getProperTextColor()) }
-            holder.percent.setTextColor(colorOf(row.percent))
+            holder.percent.setTextColor(shown.color)
             holder.itemView.setOnClickListener { TagHistoryActivity.start(this@AgentInfoActivity, row.tag) }
         }
+    }
+
+    private companion object {
+        /** In percent. */
+        const val BAD = 30
     }
 }

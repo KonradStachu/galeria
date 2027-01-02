@@ -2,8 +2,8 @@ package org.fossify.gallery.extras
 
 import android.content.Context
 
-/** [right] of [judged] guesses of one tag were accepted by the owner. [sure] is what the agent says about those still waiting. */
-class TagSkill(val tag: String, val right: Int, val judged: Int, val sure: Float?, val refused: Int = 0) {
+/** [right] of [judged] guesses of one tag were accepted by the owner, the others were refused. */
+class TagSkill(val tag: String, val right: Int, val judged: Int) {
     val percent get() = 100 * right / judged
 }
 
@@ -21,11 +21,9 @@ class AgentStats(val seen: Int, val learned: Int, val waiting: Int, val sure: Fl
             val verdicts = verdictsOf(dao.judgements())
             val waiting = dao.agentTags()
             val scores = dao.scoresOfWaiting()
-            val sureOf = scores.groupBy { it.tag }.mapValues { entry -> entry.value.map { it.sure }.average().toFloat() }
             val banned = dao.bannedTags().toSet()
             val examples = dao.allTags().filter { it.source == TAG_FROM_USER && it.tag !in FILE_TAGS && it.tag !in banned }.groupingBy { it.tag }.eachCount()
-            val refused = dao.rejected().filter { it.ckey != "*" }.groupingBy { it.tag }.eachCount()
-            val skills = verdicts.entries.groupBy { it.key.second }.filterKeys { it !in banned }.map { (tag, all) -> TagSkill(tag, all.count { it.value }, all.size, sureOf[tag], refused[tag] ?: 0) }
+            val skills = verdicts.entries.groupBy { it.key.second }.filterKeys { it !in banned }.map { (tag, all) -> TagSkill(tag, all.count { it.value }, all.size) }
             return AgentStats(
                 dao.lookedAt().size, examples.count { it.value >= TagRule.MIN_EXAMPLES }, waiting.size, scores.map { it.sure }.average().toFloat().takeIf { !it.isNaN() },
                 verdicts.count { it.value }, verdicts.size, skills.filter { it.judged >= ENOUGH }, dao.heldCount()

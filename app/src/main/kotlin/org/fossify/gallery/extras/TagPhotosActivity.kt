@@ -65,6 +65,7 @@ class TagPhotosActivity : ExtrasListActivity() {
     private val look by lazy { getSharedPreferences("tag_photos_look", MODE_PRIVATE) }
     private val grid get() = binding.extrasList.layoutManager as GridLayoutManager
     private val changed get() = items.filter { (it.path in wrong) != (it.path in without) }
+    private lateinit var tiles: LiveTiles
     private lateinit var acceptRest: MaterialButton
     private lateinit var accept: MenuItem
     private lateinit var acceptAll: MenuItem
@@ -112,6 +113,7 @@ class TagPhotosActivity : ExtrasListActivity() {
             override fun onScrolled(list: RecyclerView, dx: Int, dy: Int) = showAccept()
         })
         binding.extrasList.layoutManager = GridLayoutManager(this, look.getInt(COLUMNS, 2))
+        tiles = LiveTiles(this, binding.extrasList) { it as? FrameLayout }
         binding.extrasList.adapter = Adapter()
         binding.extrasList.setupZoomListener(object : MyRecyclerView.MyZoomListener {
             override fun zoomIn() = setColumns(grid.spanCount - 1)
@@ -434,7 +436,7 @@ class TagPhotosActivity : ExtrasListActivity() {
             // most photos are upright, so little of their top and bottom is cut off, and alone in a row nothing is
             holder.itemView.layoutParams.height = if (columns == 2) width * 8 / 5 else width * 4 / 3
             holder.image.scaleType = if (columns == 1) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
-            holder.image.showPhoto(item.cover, (width * 8 / 5).coerceIn(400, 1200))
+            tiles.show(holder.image, item.cover, (width * 8 / 5).coerceIn(400, 1200))
             holder.itemView.contentDescription = item.path.getFilenameFromPath()
             holder.itemView.setOnClickListener { toggle(item.path) }
             holder.itemView.setOnLongClickListener {
@@ -455,7 +457,7 @@ class TagPhotosActivity : ExtrasListActivity() {
             holder.mark.beVisibleIf(item.path in wrong)
         }
 
-        override fun onViewRecycled(holder: Holder) = holder.image.showPhoto(null)
+        override fun onViewRecycled(holder: Holder) = tiles.drop(holder.image)
     }
 
     companion object {

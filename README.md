@@ -145,7 +145,7 @@ Rodzaj może też pociągać za sobą całość: `elf` może mieć w składzie `
 
 Pracuje w tle, można wyjść z ekranu. Wynik czeka pod dzwonkiem: u góry *Do przejrzenia* z liczbą tego, co jeszcze czeka na decyzję, niżej *Załatwione*.
 
-**Informacje o AI** (menu ⋮ w galerii i w zakładce Agent AI) pokazują, jak często AI ma rację: ogólnie i dla każdego tagu, o którym zdecydowałeś co najmniej 5 razy. Liczą się propozycje zaakceptowane i wyrzucone, a nie anulowane.
+**Informacje o AI** (menu ⋮ w galerii i w zakładce Agent AI) pokazują, jak często AI ma rację: ogólnie i dla każdego tagu, o którym zdecydowałeś co najmniej 5 razy. Liczą się propozycje zaakceptowane i wyrzucone, a nie anulowane. Tagi są w trzech grupach: **Dobrze** (co najmniej taka trafność jak ogólna), **Słabo** i **Źle** (poniżej 30%).
 
 **Nowe zdjęcia.** Gdy zbierze się ich 50, pod dzwonkiem pojawi się pytanie, czy je otagować. AI rusza dopiero po stuknięciu **Otaguj**.
 
@@ -187,7 +187,7 @@ Z filmu AI ogląda kilka klatek, a z komiksu kilka stron. Po powiększeniu wida�
 
 **Druga szansa.** Po analizie całej galerii kilka odrzuconych zdjęć może wrócić do akceptacji z takim podpisem: najwyżej 2 na tag i 8 naraz, tylko tam, gdzie AI jest bardzo pewna. Każde wraca raz, drugie odrzucenie jest ostateczne. Postaci to nie dotyczy.
 
-**Tag `ai generated`** podpowiada osobny, mały model. Przy rysunkach ludzi myli się rzadko, ale wielu obrazów z generatorów nie zauważa, a fotografie pomija. Reszty uczy się z Twoich decyzji, jak przy każdym tagu. Jeśli go nie chcesz, zbanuj go w Bibliotece, wtedy ten model w ogóle się nie uruchomi.
+**Tag `ai generated`** podpowiada osobny, mały model. Przy rysunkach ludzi myli się rzadko, ale wielu obrazów z generatorów nie zauważa, a fotografie pomija. Z filmów i GIF-ów ogląda kilka klatek. Reszty uczy się z Twoich decyzji, jak przy każdym tagu. Jeśli go nie chcesz, zbanuj go w Bibliotece, wtedy ten model w ogóle się nie uruchomi.
 
 Poprawki zapisują się od razu, a AI korzysta z nich przy następnym uruchomieniu. AI się myli, zwłaszcza przy tagach z małą liczbą przykładów.
 

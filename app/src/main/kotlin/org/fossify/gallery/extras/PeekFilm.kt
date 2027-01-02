@@ -15,11 +15,11 @@ import java.io.File
 
 /**
  * A film played over its [cover], over and over unless [isLooping] says otherwise, then [ended] is called. When it cannot be
- * played, the cover stays and [failed] is called. The cover is only made transparent, so that it still gets the touches.
+ * played, the cover stays and [failed] is called. When it [isFilling] the page, what does not fit is cut off. The cover is only made transparent, so that it still gets the touches.
  */
 class PeekFilm(
     activity: BaseSimpleActivity, private val page: FrameLayout, private val cover: View, path: String, private var width: Int, private var height: Int,
-    hasSound: Boolean = false, private val ended: () -> Unit = {}, private val failed: () -> Unit = {}
+    hasSound: Boolean = false, private val isFilling: Boolean = false, at: Int = -1, private val ended: () -> Unit = {}, private val failed: () -> Unit = {}
 ) {
     private val screen = TextureView(activity).apply {
         id = R.id.peek_film
@@ -44,7 +44,7 @@ class PeekFilm(
         }
 
     init {
-        page.addView(screen, FrameLayout.LayoutParams(width, height, Gravity.CENTER))
+        page.addView(screen, at, FrameLayout.LayoutParams(width, height, Gravity.CENTER))
         player.setVideoTextureView(screen)
         player.volume = if (hasSound) 1f else 0f
         player.repeatMode = Player.REPEAT_MODE_ONE
@@ -77,7 +77,7 @@ class PeekFilm(
 
     private fun fit() {
         if (ratio <= 0f) return
-        val wide = minOf(width.toFloat(), height * ratio)
+        val wide = if (isFilling) maxOf(width.toFloat(), height * ratio) else minOf(width.toFloat(), height * ratio)
         screen.layoutParams = FrameLayout.LayoutParams(wide.toInt(), (wide / ratio).toInt(), Gravity.CENTER)
     }
 

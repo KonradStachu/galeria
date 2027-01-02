@@ -1,5 +1,11 @@
 package org.fossify.gallery.extras
 
+import org.fossify.commons.views.MyRecyclerView
+import org.fossify.commons.models.RadioItem
+import org.fossify.commons.extensions.getProperTextColor
+import org.fossify.commons.dialogs.RadioGroupDialog
+import androidx.appcompat.content.res.AppCompatResources
+import android.view.MenuItem
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -33,6 +39,9 @@ class RefusedActivity : ExtrasListActivity() {
     private val tag by lazy { intent.getStringExtra(TAG)!! }
     private var items = emptyList<Item>()
     private val chosen = LinkedHashSet<String>()
+    private val look by lazy { getSharedPreferences("tag_photos_look", MODE_PRIVATE) }
+    private val grid get() = binding.extrasList.layoutManager as GridLayoutManager
+    private lateinit var tiles: LiveTiles
     private lateinit var fits: MaterialButton
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -45,8 +54,23 @@ class RefusedActivity : ExtrasListActivity() {
             setPadding(margin, 0, margin, margin / 2)
         })
         binding.extrasPlaceholder.setText(R.string.refused_none)
-        binding.extrasList.layoutManager = GridLayoutManager(this, COLUMNS)
+        binding.extrasToolbar.menu.add(0, R.id.tag_photo_size, 0, R.string.tag_photo_size).apply {
+            icon = AppCompatResources.getDrawable(this@RefusedActivity, org.fossify.commons.R.drawable.ic_column_count_vector)!!.mutate().apply { setTint(getProperTextColor()) }
+            setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+            setOnMenuItemClickListener {
+                val sizes = (1..MOST_COLUMNS).map { RadioItem(it, resources.getQuantityString(org.fossify.commons.R.plurals.column_counts, it, it)) }
+                RadioGroupDialog(this@RefusedActivity, ArrayList(sizes), grid.spanCount) { setColumns(it as Int) }
+                true
+            }
+        }
+        binding.extrasList.layoutManager = GridLayoutManager(this, look.getInt(COLUMNS, 3))
+        tiles = LiveTiles(this, binding.extrasList) { it as? FrameLayout }
         binding.extrasList.adapter = Adapter()
+        binding.extrasList.setupZoomListener(object : MyRecyclerView.MyZoomListener {
+            override fun zoomIn() = setColumns(grid.spanCount - 1)
+
+            override fun zoomOut() = setColumns(grid.spanCount + 1)
+        })
         fits = MaterialButton(this).apply {
             id = R.id.refused_fits
             backgroundTintList = ColorStateList.valueOf(DARK_GREEN)
@@ -71,6 +95,16 @@ class RefusedActivity : ExtrasListActivity() {
             binding.extrasList.adapter?.notifyDataSetChanged()
             sort()
         }
+    }
+
+    /** Fewer columns make larger photos. The first photo on the screen stays there. */
+    private fun setColumns(count: Int) {
+        if (count !in 1..MOST_COLUMNS || count == grid.spanCount) return
+        val at = grid.findFirstVisibleItemPosition()
+        look.edit().putInt(COLUMNS, count).apply()
+        grid.spanCount = count
+        binding.extrasList.adapter?.notifyDataSetChanged()
+        if (at > 0) grid.scrollToPositionWithOffset(at, 0)
     }
 
     /** Learning the tag takes a moment, so the photos are shown before that. */
@@ -126,7 +160,7 @@ class RefusedActivity : ExtrasListActivity() {
             val mark = ImageView(parent.context).apply { setImageResource(org.fossify.commons.R.drawable.ic_check_vector) }
             val view = FrameLayout(parent.context).apply {
                 val gap = (2 * dp).toInt()
-                layoutParams = GridLayoutManager.LayoutParams(full, resources.displayMetrics.widthPixels / COLUMNS * 4 / 3).apply { setMargins(gap, gap, gap, gap) }
+                layoutParams = GridLayoutManager.LayoutParams(full, (128 * dp).toInt()).apply { setMargins(gap, gap, gap, gap) }
                 addView(image, FrameLayout.LayoutParams(full, full))
                 addView(shade, FrameLayout.LayoutParams(full, full))
                 addView(mark, FrameLayout.LayoutParams((36 * dp).toInt(), (36 * dp).toInt(), Gravity.CENTER))
@@ -136,7 +170,12 @@ class RefusedActivity : ExtrasListActivity() {
 
         override fun onBindViewHolder(holder: Holder, position: Int) {
             val item = items[position]
-            holder.image.showPhoto(item.cover, (resources.displayMetrics.widthPixels / COLUMNS * 4 / 3).coerceIn(400, 1200))
+            // the same shape as where tags are accepted
+            val columns = grid.spanCount
+            val width = resources.displayMetrics.widthPixels / columns
+            holder.itemView.layoutParams.height = if (columns == 2) width * 8 / 5 else width * 4 / 3
+            holder.image.scaleType = if (columns == 1) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
+            tiles.show(holder.image, item.cover, (width * 8 / 5).coerceIn(400, 1200))
             holder.itemView.contentDescription = item.path.getFilenameFromPath()
             holder.itemView.setOnClickListener { toggle(item.path) }
             holder.itemView.setOnLongClickListener {
@@ -156,12 +195,13 @@ class RefusedActivity : ExtrasListActivity() {
             holder.mark.beVisibleIf(item.path in chosen)
         }
 
-        override fun onViewRecycled(holder: Holder) = holder.image.showPhoto(null)
+        override fun onViewRecycled(holder: Holder) = tiles.drop(holder.image)
     }
 
     companion object {
         private const val TAG = "tag"
-        private const val COLUMNS = 3
+        private const val COLUMNS = "refused_columns"
+        private const val MOST_COLUMNS = 5
         private const val DARK_GREEN = 0xFF2E7D32.toInt()
 
         fun start(context: Context, tag: String) = context.startActivity(Intent(context, RefusedActivity::class.java).putExtra(TAG, tag))

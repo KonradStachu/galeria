@@ -240,12 +240,12 @@ object Agent {
         }
     }
 
-    /** A second, small model that knows only one thing. Each drawing is shown to it once, also those looked at long ago. */
+    /** A second, small model that knows only one thing. Each picture, film and GIF is shown to it once, also those looked at long ago. */
     private fun lookForAi(context: Context, subjects: Map<String, List<String>>, open: () -> Eyes) {
         val dao = Extras.dao(context)
         if (isStopped || MADE_BY_AI in dao.bannedTags()) return
         val known = dao.madeByAi().mapTo(HashSet()) { it.ckey }
-        val left = subjects.filter { (key, paths) -> key !in known && paths.any { fileTagOf(it) == null } }
+        val left = subjects.filterKeys { it !in known }
         if (left.isEmpty()) return
         open().use { eyes ->
             eyes.getReady(left.size)

@@ -220,7 +220,7 @@ class RandomActivity : SimpleActivity() {
         val page = current()
         val holder = binding.randomPager.findViewWithTag<FrameLayout>(binding.randomPager.currentItem)
         if (!isDestroyed && page != null && holder != null && page.path.isVideoFast()) {
-            film = PeekFilm(this, holder, holder.getChildAt(0), page.path, binding.randomPager.width, binding.randomPager.height, config.hasFilmSound, { if (isPlaying) next() }) {
+            film = PeekFilm(this, holder, holder.getChildAt(0), page.path, binding.randomPager.width, binding.randomPager.height, config.hasFilmSound, ended = { if (isPlaying) next() }) {
                 film?.release()
                 film = null
                 showFilmState()

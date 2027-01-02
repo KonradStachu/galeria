@@ -2753,10 +2753,19 @@ class ScreensTest {
         assertTrue("12 z 20" in screen.findViewById<TextView>(R.id.ai_summary).text)
         val facts = screen.findViewById<TextView>(R.id.ai_facts).text.toString()
         assertTrue(facts, "czekające na decyzję: 1" in facts && "czekających: 60%" in facts && "przykładami: 1" in facts)
-        assertEquals("the weakest first", listOf("hood", "trafne: 3 z 10, odrzucone: 7", "30%", "sword", "trafne: 9 z 10, odrzucone: 1", "90%"), texts(list))
-        screen.findViewById<ViewGroup>(R.id.ai_order).getChildAt(1).performClick()
-        settle(500)
-        assertEquals("sword", texts(list)[0])
+        val groups = screen.findViewById<ViewGroup>(R.id.ai_order)
+        fun group(at: Int): List<String> {
+            groups.getChildAt(at).performClick()
+            settle(500)
+            return texts(list)
+        }
+        assertEquals("the line is what it gets right on the whole", listOf("Dobrze (1)", "Słabo (1)", "Źle (0)"), texts(groups))
+        assertEquals(listOf("sword", "trafione: 9, odrzucone: 1", "90%"), texts(list))
+        assertEquals("Trafność co najmniej taka jak ogólna: od 60%", screen.findViewById<TextView>(R.id.ai_range).text.toString())
+        assertEquals("just 30 is not bad yet", listOf("hood", "trafione: 3, odrzucone: 7", "30%"), group(1))
+        assertEquals(emptyList<String>(), group(2))
+        assertTrue(screen.findViewById<View>(R.id.extras_placeholder).isShown)
+        group(0)
         list.getChildAt(0).performClick()
         assertEquals(TagHistoryActivity::class.java.name, shadowOf(screen).nextStartedActivity.component!!.className)
     }
@@ -4915,6 +4924,14 @@ class ScreensTest {
         list.getChildAt(0).performClick()
         settle(300)
         shoot(screen, "refused")
+        val columns = list.layoutManager as androidx.recyclerview.widget.GridLayoutManager
+        assertEquals(3, columns.spanCount)
+        screen.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.extras_toolbar).menu.performIdentifierAction(R.id.tag_photo_size, 0)
+        settle(300)
+        val sizes = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+        find(sizes.window!!.decorView, android.widget.RadioButton::class.java) { it.text.startsWith("2") }!!.performClick()
+        settle(500)
+        assertEquals(2, columns.spanCount)
         assertEquals("Jednak pasuje (1)", screen.findViewById<TextView>(R.id.refused_fits).text.toString())
         assertEquals("Usuń z odrzuconych (1)", screen.findViewById<TextView>(R.id.extras_button).text.toString())
         screen.findViewById<View>(R.id.refused_fits).performClick()
@@ -4952,12 +4969,12 @@ class ScreensTest {
         fun run() = background { Agent.work(app, null, Agent.Job.ANALYZE) { eyes } }.also { assertEquals(Agent.state.error, Agent.Phase.DONE, Agent.state.phase) }
         fun tagged() = background { Extras.dao(app).rowsWithTag("ai generated") }.size
         run()
-        assertEquals(12, tagged())
-        assertTrue("moving pictures are not drawings", "ruch.gif" !in eyes.asked)
+        assertEquals("a GIF as well", 13, tagged())
+        assertTrue("ruch.gif" in eyes.asked)
         val first = eyes.asked.size
         run()
         assertEquals("each is shown to it once", first, eyes.asked.size)
-        assertEquals(12, tagged())
+        assertEquals(13, tagged())
         // banned, it is not even asked
         background { Extras.removeTag(app, "ai generated") }
         picture("DCIM/Inne/nowe.png", 99, 60, 60)

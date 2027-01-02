@@ -56,4 +56,5 @@
     <item name="refused_fits" type="id" />
     <item name="tag_second_chance" type="id" />
     <item name="story_tabs" type="id" />
+    <item name="ai_range" type="id" />
 </resources>
