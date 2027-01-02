@@ -72,6 +72,14 @@ class Middle(@PrimaryKey val ckey: String, val features: ByteArray, val guesses:
 @Entity(tableName = "made_by_ai")
 data class MadeByAi(@PrimaryKey val ckey: String, val sure: Float)
 
+/** What happens in a comic, as the model has read it. */
+@Entity(tableName = "plots")
+data class Plot(@PrimaryKey val ckey: String, val text: String)
+
+/** How much likelier it is that a tag fits the plot than that it does not, see [PlotReader.judge]. */
+@Entity(tableName = "plot_odds", primaryKeys = ["ckey", "tag"])
+data class PlotOdds(val ckey: String, val tag: String, val odds: Float)
+
 /** A tag once refused on this photo that the agent was allowed to propose again. Only once: the second no is the last one. */
 @Entity(tableName = "second_chances", primaryKeys = ["ckey", "tag"])
 data class SecondChance(val ckey: String, val tag: String)
@@ -379,6 +387,34 @@ abstract class ExtrasDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract fun putLooks(rows: List<Look>)
+
+    @Query("SELECT * FROM plots WHERE ckey IN (:keys)")
+    abstract fun plotsOf(keys: List<String>): List<Plot>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract fun putPlot(row: Plot)
+
+    @Query("DELETE FROM plots WHERE ckey = :key")
+    abstract fun deletePlot(key: String)
+
+    @Query("DELETE FROM plot_odds WHERE ckey = :key")
+    abstract fun deletePlotOdds(key: String)
+
+    @Query("SELECT * FROM plot_odds WHERE ckey IN (:keys)")
+    abstract fun plotOdds(keys: List<String>): List<PlotOdds>
+
+    @Query("SELECT * FROM plot_odds")
+    abstract fun allPlotOdds(): List<PlotOdds>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract fun putPlotOdds(rows: List<PlotOdds>)
+
+    /** The next time it is read anew. */
+    @Transaction
+    open fun forgetPlot(key: String) {
+        deletePlot(key)
+        deletePlotOdds(key)
+    }
 
     @Query("SELECT * FROM made_by_ai")
     abstract fun madeByAi(): List<MadeByAi>
@@ -813,11 +849,14 @@ abstract class ExtrasDao {
         trimScores()
     }
 
-    /** Words of the agent on fewer than [least] photos of the whole gallery go out of sight, and those that have reached it come back. */
+    /**
+     * Words of the agent on fewer than [least] photos of the whole gallery go out of sight, and those that have reached it come back.
+     * There are few comics, so those with the keys [always] show theirs.
+     */
     @Transaction
-    open fun holdRare(least: Int) {
+    open fun holdRare(least: Int, always: Set<String> = emptySet()) {
         val main = mainTags().toHashSet()
-        val shown = agentTags().filter { it.tag !in main }.groupBy({ it.tag }, { it.ckey })
+        val shown = agentTags().filter { it.tag !in main && it.ckey !in always }.groupBy({ it.tag }, { it.ckey })
         val held = heldTags().groupBy { it.tag }
         val (enough, rare) = (shown.keys + held.keys).partition { tag ->
             tag in main || (shown[tag].orEmpty() + held[tag].orEmpty().map { it.ckey }).distinct().size >= least
@@ -839,7 +878,7 @@ abstract class ExtrasDao {
 
     /** Tags given by hand are never touched: the agent only replaces its own, and never writes over an existing one. */
     @Transaction
-    open fun replaceAgentTags(keys: Collection<String>, rows: List<TagRow>, sure: List<GuessScore> = emptyList(), least: Int = 1) {
+    open fun replaceAgentTags(keys: Collection<String>, rows: List<TagRow>, sure: List<GuessScore> = emptyList(), least: Int = 1, always: Set<String> = emptySet()) {
         val before = agentTags()
         clearAgentBefore()
         // the extra row tells that there is something to undo, even after the first run
@@ -850,7 +889,7 @@ abstract class ExtrasDao {
         }
         rows.chunked(5000).forEach(::addTags)
         remember(sure)
-        holdRare(least)
+        holdRare(least, always)
         noteAgent(before, agentTags(), CHANGED_BY_AGENT)
     }
 
@@ -902,8 +941,8 @@ abstract class ExtrasDao {
 @Database(
     entities = [MediaKey::class, TagRow::class, Story::class, StoryItem::class, Reaction::class, ViewStat::class,
         FolderType::class, PhotoOrder::class, LikedTag::class, MainTag::class,
-        Look::class, RejectedTag::class, AgentBefore::class, Placed::class, TagChange::class, ConfirmedTag::class, Reviewed::class, RecipePart::class, AcceptedTag::class, FolderBan::class, LogPhoto::class, GuessScore::class, HeldTag::class, Middle::class, MadeByAi::class, SecondChance::class],
-    version = 16,
+        Look::class, RejectedTag::class, AgentBefore::class, Placed::class, TagChange::class, ConfirmedTag::class, Reviewed::class, RecipePart::class, AcceptedTag::class, FolderBan::class, LogPhoto::class, GuessScore::class, HeldTag::class, Middle::class, MadeByAi::class, SecondChance::class, Plot::class, PlotOdds::class],
+    version = 17,
     exportSchema = false
 )
 abstract class ExtrasDatabase : RoomDatabase() {
@@ -915,7 +954,7 @@ abstract class ExtrasDatabase : RoomDatabase() {
 
         fun get(context: Context): ExtrasDatabase = db ?: synchronized(this) {
             db ?: Room.databaseBuilder(context.applicationContext, ExtrasDatabase::class.java, "extras.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17)
                 .build().also { db = it }
         }
 
@@ -944,6 +983,13 @@ abstract class ExtrasDatabase : RoomDatabase() {
         private val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE IF NOT EXISTS `placed` (`ckey` TEXT NOT NULL, PRIMARY KEY(`ckey`))")
+            }
+        }
+
+        private val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `plots` (`ckey` TEXT NOT NULL, `text` TEXT NOT NULL, PRIMARY KEY(`ckey`))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `plot_odds` (`ckey` TEXT NOT NULL, `tag` TEXT NOT NULL, `odds` REAL NOT NULL, PRIMARY KEY(`ckey`, `tag`))")
             }
         }
 

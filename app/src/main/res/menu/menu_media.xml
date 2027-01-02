@@ -13,6 +13,10 @@
         android:title="@string/comic_order"
         app:showAsAction="never" />
     <item
+        android:id="@+id/comic_plot"
+        android:title="@string/comic_plot"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/comic_tags"
         android:title="@string/comic_tags"
         app:showAsAction="never" />

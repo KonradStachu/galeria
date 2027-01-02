@@ -332,7 +332,10 @@ object Extras {
         val dao = dao(context)
         val media = visibleMedia(context, withVideos = true)
         val keys = index(context, media.map { it.path })
-        val tags = dao.allTags().groupBy({ it.ckey }, { it.tag })
+        val rows = dao.allTags()
+        val tags = rows.groupBy({ it.ckey }, { it.tag })
+        // a guess does not count until the owner says yes
+        val madeByAi = rows.filter { it.source == TAG_FROM_USER && Concepts.isMadeByAi(it.tag) }.mapTo(HashSet()) { it.ckey }
         val reactions = dao.allReactions().associate { it.ckey to it.value }
         val views = dao.allViews().associateBy { it.ckey }
         val stories = stories(context, media, keys)
@@ -345,6 +348,7 @@ object Extras {
                 tags = unitKeys.flatMap { tags[it].orEmpty() }.toSet(),
                 liked = unitKeys.any { (reactions[it] ?: 0) >= LIKED },
                 allLiked = unitKeys.isNotEmpty() && unitKeys.all { (reactions[it] ?: 0) >= LIKED },
+                madeByAi = unitKeys.any { it in madeByAi },
                 allOnFire = unitKeys.isNotEmpty() && unitKeys.all { reactions[it] == ON_FIRE },
                 disliked = unitKeys.isNotEmpty() && unitKeys.all { reactions[it] == -1 },
                 views = stats.maxOfOrNull { it.count } ?: 0,
@@ -365,6 +369,7 @@ object Extras {
             .put("likedTags", JSONArray(dao.likedTags()))
             .put("mainTags", JSONArray(dao.mainTags()))
             .put("characterTags", JSONArray(context.config.characterTags))
+            .put("comicTags", JSONArray(context.config.comicTags))
             .put("notCharacterTags", JSONArray(context.config.notCharacterTags))
             .put("rejected", JSONArray().apply { dao.rejected().forEach { put(JSONArray().put(it.ckey).put(it.tag)) } })
             .put("secondChances", JSONArray().apply { dao.secondChances().forEach { put(JSONArray().put(it.ckey).put(it.tag)) } })
@@ -420,6 +425,8 @@ object Extras {
         val characters = json.optJSONArray("characterTags")?.let { list -> (0 until list.length()).map(list::getString) }.orEmpty()
         val notCharacters = json.optJSONArray("notCharacterTags")?.let { list -> (0 until list.length()).map(list::getString) }.orEmpty()
 
+        val comicTags = json.optJSONArray("comicTags")?.let { list -> (0 until list.length()).map(list::getString) }.orEmpty()
+
         // everything parsed, only now write
         val dao = dao(context)
         val db = ExtrasDatabase.get(context)
@@ -443,6 +450,7 @@ object Extras {
         }
         context.config.characterTags = context.config.characterTags - notCharacters.toSet() + characters
         context.config.notCharacterTags = context.config.notCharacterTags - characters.toSet() + notCharacters
+        context.config.comicTags = context.config.comicTags + comicTags
         Folders.forget()
         return ImportResult(stories.size, tags.size, reactions.size)
     }

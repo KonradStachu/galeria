@@ -101,6 +101,7 @@ class AgentBellActivity : ExtrasListActivity() {
                 Agent.Job.CHECK_FOLDER -> R.string.agent_check_folder
                 Agent.Job.STORIES -> R.string.agent_stories
                 Agent.Job.EXPAND -> R.string.agent_expand
+                Agent.Job.COMICS -> R.string.agent_comics
                 Agent.Job.NEW -> R.string.new_photos
             }
         )
@@ -115,6 +116,7 @@ class AgentBellActivity : ExtrasListActivity() {
         Agent.Job.CHECK_FOLDER -> R.drawable.ic_folder_check_vector
         Agent.Job.STORIES -> R.drawable.ic_story_vector
         Agent.Job.EXPAND -> R.drawable.ic_tag_search_vector
+        Agent.Job.COMICS -> R.drawable.ic_comic_vector
         Agent.Job.NEW -> R.drawable.ic_agent_plain_vector
     }
 
@@ -122,6 +124,7 @@ class AgentBellActivity : ExtrasListActivity() {
         fun number(plural: Int, count: Int) = resources.getQuantityString(plural, count, count)
         val (what, rest) = when (note.job) {
             Agent.Job.TAGS, Agent.Job.ANALYZE -> number(R.plurals.bell_tags, waits.count) to number(R.plurals.bell_on_photos, waits.photos)
+            Agent.Job.COMICS -> number(R.plurals.bell_tags, waits.count) to number(R.plurals.bell_on_comics, waits.photos)
             Agent.Job.STORIES -> number(R.plurals.bell_stories, waits.count) to getString(R.string.bell_to_check)
             Agent.Job.SORT -> number(R.plurals.bell_photos, waits.count) to getString(R.string.bell_to_move)
             Agent.Job.CHECK_FOLDER -> number(R.plurals.bell_photos, waits.count) to getString(R.string.bell_wrong_folder)

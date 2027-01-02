@@ -401,6 +401,21 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getBoolean(TEMP_SKIP_RECYCLE_BIN, false)
         set(tempSkipRecycleBin) = prefs.edit().putBoolean(TEMP_SKIP_RECYCLE_BIN, tempSkipRecycleBin).apply()
 
+    /** Own tags for the plots of comics, next to PlotTags.LIBRARY. */
+    var comicTags: Set<String>
+        get() = prefs.getStringSet("comic_tags", emptySet())!!.toSet()
+        set(comicTags) = prefs.edit().putStringSet("comic_tags", comicTags).apply()
+
+    /** How long reading one comic took the last time, 0 if never. */
+    var plotSeconds: Int
+        get() = prefs.getInt("plot_seconds", 0)
+        set(plotSeconds) = prefs.edit().putInt("plot_seconds", plotSeconds).apply()
+
+    /** Where a part of the model for comics is, once its content was checked. */
+    fun plotModel(name: String) = prefs.getString("plot_model_$name", "")!!
+
+    fun setPlotModel(name: String, value: String) = prefs.edit().putString("plot_model_$name", value).apply()
+
     /** See Pace. */
     var agentPace: String
         get() = prefs.getString("agent_pace", "")!!

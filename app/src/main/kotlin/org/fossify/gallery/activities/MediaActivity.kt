@@ -1,5 +1,6 @@
 package org.fossify.gallery.activities
 
+import org.fossify.gallery.extras.showPlot
 import org.fossify.gallery.extras.isFavoritesOrBest
 import org.fossify.gallery.extras.BEST
 import android.app.WallpaperManager
@@ -368,6 +369,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             findItem(R.id.comic_tags).setTitle(if (mMedia.any { it is Medium }) R.string.comic_tags else R.string.comic_set_tags)
             findItem(R.id.comic_play).isVisible = isNormal && isComic && mMedia.any { it is Medium }
             findItem(R.id.comic_order).isVisible = isNormal && isComic
+            findItem(R.id.comic_plot).isVisible = isNormal && isComic && mMedia.any { it is Medium }
             // pages have their own order
             findItem(R.id.sort).isVisible = !isComic
             findItem(R.id.stories).isVisible = isNormal && !isComic
@@ -411,6 +413,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 R.id.column_count -> changeColumnCount()
                 R.id.comic_play -> RandomActivity.startComic(this, mPath, play = true)
                 R.id.comic_order -> chooseComicOrder()
+                R.id.comic_plot -> showPlot(mPath)
                 R.id.comic_tags -> TagsDialog(this, listOf(mPath)) {}
                 R.id.stories -> StoriesActivity.start(this, if (mShowAll || isFavoritesOrBest(mPath)) "" else mPath)
                 R.id.shuffle_order -> shuffleOrder()

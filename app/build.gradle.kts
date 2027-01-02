@@ -42,6 +42,13 @@ android {
         targetSdk = project.libs.versions.app.build.targetSDK.get().toInt()
         versionName = project.property("VERSION_NAME").toString()
         versionCode = baseVersionCode
+        externalNativeBuild {
+            cmake {
+                // only large models need it, and only such phones can run them
+                abiFilters("arm64-v8a")
+                arguments("-DANDROID_STL=c++_shared", "-DCMAKE_BUILD_TYPE=Release")
+            }
+        }
     }
 
     signingConfigs {
@@ -61,6 +68,14 @@ android {
             }
         } else {
             logger.warn("Warning: No signing config found. Build will be unsigned.")
+        }
+    }
+
+    ndkVersion = "29.0.14206865"
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.31.6"
         }
     }
 

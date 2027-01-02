@@ -87,11 +87,12 @@ class AgentPickActivity : ExtrasListActivity() {
                 for (i in minReached..maxReached) set(i, i in wanted)
             }
         })
-        binding.extrasPlaceholder.setText(R.string.agent_no_photos)
+        binding.extrasPlaceholder.setText(if (job == Agent.Job.COMICS) R.string.comics_none else R.string.agent_no_photos)
         onBackPressedDispatcher.addCallback(this, goUp)
         load({
-            Extras.visibleMedia(this, withVideos = true).sortedByDescending { it.modified }.groupBy({ it.parentPath }, { it.path }) to
-                if (canPickFolders && job != Agent.Job.CHECK_FOLDER && job != Agent.Job.STORIES) Extras.comics(this).associateBy { it.path } else emptyMap()
+            // comics have an agent of their own, and it reads nothing else
+            if (job == Agent.Job.COMICS) emptyMap<String, List<String>>() to Extras.comics(this).associateBy { it.path }
+            else Extras.visibleMedia(this, withVideos = true).sortedByDescending { it.modified }.groupBy({ it.parentPath }, { it.path }) to emptyMap()
         }) { (found, foundComics) ->
             photos = found
             comics = foundComics
@@ -281,6 +282,7 @@ class AgentPickActivity : ExtrasListActivity() {
             Agent.Job.CHECK_FOLDER -> R.string.agent_check_folder
             Agent.Job.STORIES -> R.string.agent_stories
             Agent.Job.EXPAND -> R.string.agent_expand
+            Agent.Job.COMICS -> R.string.agent_comics
             Agent.Job.NEW -> R.string.new_photos
         }
 

@@ -57,4 +57,9 @@
     <item name="tag_second_chance" type="id" />
     <item name="story_tabs" type="id" />
     <item name="ai_range" type="id" />
+    <item name="agent_comics" type="id" />
+    <item name="comics_file_1" type="id" />
+    <item name="comics_file_2" type="id" />
+    <item name="comics_download_1" type="id" />
+    <item name="comics_download_2" type="id" />
 </resources>

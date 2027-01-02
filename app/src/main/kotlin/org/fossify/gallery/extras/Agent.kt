@@ -22,6 +22,9 @@ object Agent {
     enum class Job {
         TAGS, SORT, ANALYZE, CHECK_TAGS, CHECK_FOLDER, STORIES, EXPAND,
 
+        /** The only one that is about comics. All others leave them alone. */
+        COMICS,
+
         /** Not work, only a question about photos that have come since. */
         NEW;
 
@@ -37,9 +40,12 @@ object Agent {
     /** New photos to go through for each chosen tag, and [strangers]: tags the agent cannot look for yet. [isWhole] unless it was stopped. */
     class Expansion(val found: List<TagCount>, val strangers: List<String>, val isWhole: Boolean = true)
 
+    /** [tags] given to [comics], [failed] of them could not be read. [secondsEach] is what reading one took. */
+    class ComicReport(val comics: Int, val tags: Int, val failed: Int, val secondsEach: Int)
+
     class State(
         val phase: Phase = Phase.IDLE, val done: Int = 0, val total: Int = 0, val secondsLeft: Long = -1,
-        val report: Report? = null, val sorted: Matching? = null, val checkedTags: TagCheck? = null, val stories: StoryFinding? = null, val expanded: Expansion? = null, val copies: Int = 0, val error: String? = null
+        val report: Report? = null, val sorted: Matching? = null, val checkedTags: TagCheck? = null, val stories: StoryFinding? = null, val comics: ComicReport? = null, val expanded: Expansion? = null, val copies: Int = 0, val error: String? = null
     ) {
         val isBusy get() = phase == Phase.LOOKING || phase == Phase.TAGGING
     }
@@ -103,10 +109,10 @@ object Agent {
         }
     }
 
-    fun work(context: Context, only: List<String>? = scope, job: Job = this.job, open: () -> Eyes = { ModelEyes(context) }) {
+    fun work(context: Context, only: List<String>? = scope, job: Job = this.job, openReader: () -> PlotReader = { readerOf(context) }, open: () -> Eyes = { ModelEyes(context) }) {
         isStopped = false
         state = State(Phase.LOOKING)
-        val result = run(context, only, job, open)
+        val result = run(context, only, job, open, openReader)
         // the message first, so that it is there when the screens hear about the end
         AgentNotes.add(context, job, result, tagged)
         state = result
@@ -114,7 +120,23 @@ object Agent {
 
     private var tagged = emptyList<String>()
 
-    private fun run(context: Context, only: List<String>?, job: Job, open: () -> Eyes): State {
+    private fun readerOf(context: Context): PlotReader = PlotModel.ready(context)?.let { (model, eyes) -> ModelReader(model, eyes) } ?: throw ModelReader.CannotRead("model")
+
+    /** Both agents work here: one reads the plot, the other one looks for characters and things on the pages. */
+    private fun tagComics(context: Context, only: List<String>, open: () -> Eyes, openReader: () -> PlotReader): State {
+        val everything = subjects(context, only, withComics = true)
+        val comics = Extras.comics(context).associateBy { it.path }
+        val targets = everything.filterValues { it.isTarget && it.path in comics }
+        look(context, targets.mapValues { it.value.files }, emptySet(), open)
+        state = State(Phase.LOOKING)
+        val failed = PlotTags.read(context, targets.mapValues { comics.getValue(it.value.path) }, openReader, { isStopped }) { done, total, left -> state = State(Phase.LOOKING, done, total, left) }
+        state = State(Phase.TAGGING, state.done, state.total)
+        val report = tag(context, everything, targets.keys, isBold = false, hasSecondChances = false, open, PlotTags.found(context, targets.keys))
+        tagged = targets.filterKeys(report.taggedKeys::contains).values.map { it.path }
+        return State(Phase.DONE, comics = ComicReport(report.photos, report.tags, failed, context.config.plotSeconds))
+    }
+
+    private fun run(context: Context, only: List<String>?, job: Job, open: () -> Eyes, openReader: () -> PlotReader): State {
         tagged = emptyList()
         return try {
             if (job.isAboutFolders) {
@@ -140,6 +162,7 @@ object Agent {
                 tagged = only.orEmpty().filter { tag -> dao.rowsWithTag(tag).any { it.source == TAG_FROM_AGENT } }
                 return State(Phase.DONE, expanded = result)
             }
+            if (job == Job.COMICS) return tagComics(context, only.orEmpty(), open, openReader)
             lookAgainAtGifs(context)
             val everything = subjects(context, only)
             val targets = if (only == null) everything else everything.filterValues { it.isTarget }
@@ -160,6 +183,8 @@ object Agent {
             val shown = if (only == null) report.taggedKeys else report.seenKeys
             tagged = targets.filterKeys(shown::contains).values.map { it.path }
             State(Phase.DONE, report = report)
+        } catch (e: ModelReader.CannotRead) {
+            State(Phase.FAILED, error = context.getString(if (e.reason == "memory") R.string.comics_no_memory else R.string.comics_no_model))
         } catch (e: FolderMatcher.TooFewFolders) {
             State(Phase.FAILED, error = context.getString(R.string.sort_too_few))
         } catch (e: UnsatisfiedLinkError) {
@@ -182,13 +207,13 @@ object Agent {
     /** A photo, or a comic with several of its pages to look at. */
     private class Subject(val path: String, val files: List<String>, val isTarget: Boolean, val isLesson: Boolean)
 
-    private fun subjects(context: Context, only: List<String>?): Map<String, Subject> {
+    private fun subjects(context: Context, only: List<String>?, withComics: Boolean = false): Map<String, Subject> {
         val folders = only.orEmpty().filter { File(it).isDirectory }
         val chosen = only.orEmpty().toHashSet()
         fun isTarget(path: String) = only == null || path in chosen || folders.any { with(FolderTree) { path.isInside(it) } }
         val media = Extras.visibleMedia(context, withVideos = true) + folders.flatMap { Extras.visibleMedia(context, it, withVideos = true) }
         val photos = (media.map { it.path } + (chosen - folders.toSet())).distinct()
-        val comics = Extras.comics(context)
+        val comics = if (withComics) Extras.comics(context) else emptyList()
         val keys = Extras.index(context, photos + comics.map { it.path })
         val result = LinkedHashMap<String, Subject>()
         // photos with own tags first, so that stopping early still leaves something to learn from
@@ -299,6 +324,8 @@ object Agent {
         val concepts: Concepts, val characters: Characters
     )
 
+    private fun comicKeys(context: Context): Set<String> = Extras.comics(context).map { it.path }.let { Extras.index(context, it).values.toHashSet() }
+
     /** Learns from everything in [present], all tags or [only] some. */
     private fun learn(context: Context, present: Set<String>, only: Set<String>? = null): Knowledge? {
         val dao = Extras.dao(context)
@@ -321,7 +348,10 @@ object Agent {
         val mean = FloatArray(photos[0].packed.size)
         photos.forEach { photo -> unpackFeatures(photo.packed).forEachIndexed { i, x -> mean[i] += x / photos.size } }
 
-        val main = (dao.mainTags() + concepts.names).distinct().filter { it !in FILE_TAGS && !isOffLimits(it) && "*" !in refused[it].orEmpty() && (only == null || it in only) }
+        // a comic shows different things on each page, so what it is tagged with teaches nothing about single photos
+        val comics = comicKeys(context)
+        val onlyForComics = PlotTags.onlyForComics(context, own.filterKeys { it !in comics }.values.flatten().toSet())
+        val main = (dao.mainTags() + concepts.names).distinct().filter { it !in onlyForComics && it !in FILE_TAGS && !isOffLimits(it) && "*" !in refused[it].orEmpty() && (only == null || it in only) }
 
         // accepting one guess on a photo does not mean that the owner has thought about all its other tags
         val accepted = dao.accepted().groupBy({ it.ckey }, { it.tag }).mapValues { it.value.toSet() }
@@ -335,6 +365,7 @@ object Agent {
                 (now.keys + cancelled.keys + passed.keys).associateWith { now[it].orEmpty() + cancelled[it].orEmpty() + passed[it].orEmpty() }
             }
 
+        val teachers = photos.filter { it.key !in comics }
         val characters = Characters.of(context)
         val learned = ArrayList<String>()
         val waiting = ArrayList<TagCount>()
@@ -346,10 +377,10 @@ object Agent {
             val isCharacter = tag in characters
             // somebody the model has never met, so what he looks like fits many others and only examples can tell
             val isUnique = isCharacter && !concepts.knowsCharacter(tag)
-            val yes = photos.count { tag in own[it.key].orEmpty() }
+            val yes = teachers.count { tag in own[it.key].orEmpty() }
             when {
                 yes >= TagRule.MIN_EXAMPLES -> {
-                    val lessons = lessons(photos, tag, meaning, own, refused[tag].orEmpty(), mean, gone, waitingFor[tag].orEmpty())
+                    val lessons = lessons(teachers, tag, meaning, own, refused[tag].orEmpty(), mean, gone, waitingFor[tag].orEmpty())
                     val study = studyTag(lessons, meaning != null, isStrict = meaning == null || isUnique)
                     val unseen = lessons.indices.associate { lessons[it].key to study.unseen[it] }
                     Rule(tag, meaning, study.rule, if (meaning != null && !isUnique) Int.MAX_VALUE else maxOf(20, yes * 3), unseen, study.doubt, study.belongs,
@@ -407,8 +438,9 @@ object Agent {
      * Gives tags to [targets] with what was learned from [everything]. When [isBold] the owner is going to look through these very photos,
      * and taking a wrong tag off is quicker for him than typing a missing one, so there are also some it is less sure of.
      */
-    private fun tag(context: Context, everything: Map<String, Subject>, targets: Set<String>, isBold: Boolean, hasSecondChances: Boolean, open: () -> Eyes): Report {
+    private fun tag(context: Context, everything: Map<String, Subject>, targets: Set<String>, isBold: Boolean, hasSecondChances: Boolean, open: () -> Eyes, plots: List<GuessScore> = emptyList()): Report {
         Extras.dao(context).closeLostChances()
+        val comics = comicKeys(context)
         val known = learn(context, everything.keys) ?: return Report(0, 0, emptyList(), emptyList(), emptyList())
         val dao = Extras.dao(context)
         val mean = known.mean
@@ -447,6 +479,8 @@ object Agent {
         val inUse = rows.filter { it.source == TAG_FROM_AGENT && it.ckey !in targets }.mapTo(HashSet()) { it.tag }
         val parts = Concepts.partsInUse(known.vocabulary, dao.recipes(), dao.bannedTags().toSet())
         val proposed = proposals(chosen, known.vocabulary, known.main.toSet(), own, refused, inUse, parts, isBold)
+            // what is on single pages says little about a comic, but who is there does
+            .filter { it.ckey !in comics || it.tag in known.characters }
         found.addAll(proposed)
         val numbers = known.vocabulary.associate { it.name to it.index }
         val guessesOf = chosen.associate { it.key to it.guesses }
@@ -458,9 +492,16 @@ object Agent {
         keepMain(context, known, everything, targets, null, found, sure, open)
         addCompanions(known.concepts, Companions(dao.recipes()), chosen, own, refused, found, sure)
 
-        val seen = chosen.mapTo(HashSet()) { it.key }
+        // the plot has the last word about its own tags
+        val there = found.mapTo(HashSet()) { it.ckey to it.tag }
+        plots.filter { (it.ckey to it.tag) !in there && isFree(it.ckey, it.tag, own, refused) }.forEach {
+            found.add(TagRow(it.ckey, it.tag, TAG_FROM_AGENT))
+            sure.add(it)
+        }
+        // also a comic whose pages could not be looked at
+        val seen = chosen.mapTo(HashSet()) { it.key } + plots.map { it.ckey }
         val asked = openChances(dao)
-        dao.replaceAgentTags(seen, found, sure, leastPhotos)
+        dao.replaceAgentTags(seen, found, sure, leastPhotos, comics)
         // whatever the agent thinks now, what has been asked waits for its answer
         dao.giveSecondChance(asked)
         if (hasSecondChances) dao.giveSecondChance(secondChances(dao, known, targets, MOST_CHANCES - asked.size))

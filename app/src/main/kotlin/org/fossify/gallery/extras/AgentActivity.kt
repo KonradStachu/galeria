@@ -40,6 +40,11 @@ fun describe(context: Context, state: Agent.State): String = when (state.phase) 
         } else {
             context.getString(R.string.sort_done, found.matches.count { it.folder != null }, found.matches.size)
         }
+    } ?: state.comics?.let {
+        listOfNotNull(
+            context.getString(R.string.comics_done, it.comics, it.tags), it.secondsEach.takeIf { one -> one > 0 }?.let { one -> context.getString(R.string.comics_pace, one / 60, one % 60) },
+            it.failed.takeIf { bad -> bad > 0 }?.let { bad -> context.getString(R.string.comics_failed, bad) }
+        ).joinToString("\n")
     } ?: state.stories?.let {
         listOfNotNull(
             if (it.stories.isNotEmpty()) context.getString(R.string.agent_stories_done, it.stories.size, it.seen) else if (it.more.isEmpty()) context.getString(R.string.agent_stories_none, it.seen) else null,
@@ -72,6 +77,7 @@ class AgentActivity : ExtrasListActivity() {
     private lateinit var stories: Card
     private lateinit var expand: Card
     private lateinit var analyze: Card
+    private lateinit var comics: Card
     private lateinit var oneSwitch: com.google.android.material.materialswitch.MaterialSwitch
     private var looked = -1
     private var wasTagging = false
@@ -113,6 +119,11 @@ class AgentActivity : ExtrasListActivity() {
         stories = card(R.id.agent_stories, R.drawable.ic_story_vector, R.string.agent_stories, R.string.agent_stories_help) {
             AgentPickActivity.start(this, Agent.Job.STORIES)
         }
+        comics = card(R.id.agent_comics, R.drawable.ic_comic_vector, R.string.agent_comics, R.string.agent_comics_help) {
+            load({ PlotModel.ready(this) != null }) { isReady ->
+                if (isReady) AgentPickActivity.start(this, Agent.Job.COMICS) else startActivity(android.content.Intent(this, PlotModelActivity::class.java))
+            }
+        }
         one = card(R.id.agent_one_character, R.drawable.ic_agent_plain_vector, R.string.one_character, R.string.one_character_help) { oneSwitch.toggle() }
         oneSwitch = com.google.android.material.materialswitch.MaterialSwitch(this).apply {
             id = R.id.agent_one_character_switch
@@ -125,7 +136,7 @@ class AgentActivity : ExtrasListActivity() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(margin, margin / 2, margin, margin)
-            listOf(status, progress, tags.view, expand.view, folders.view, checkTags.view, checkFolders.view, recipes.view, stories.view, analyze.view, one.view).forEach {
+            listOf(status, progress, tags.view, expand.view, folders.view, checkTags.view, checkFolders.view, recipes.view, stories.view, comics.view, analyze.view, one.view).forEach {
                 addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = margin })
             }
         }
@@ -212,7 +223,7 @@ class AgentActivity : ExtrasListActivity() {
     private fun refresh() {
         val state = Agent.state
         val isReady = config.wasGalleryAnalyzed
-        listOf(tags, folders, checkTags, checkFolders, recipes, stories, expand).forEach { paint(it, isReady && !state.isBusy) }
+        listOf(tags, folders, checkTags, checkFolders, recipes, stories, expand, comics).forEach { paint(it, isReady && !state.isBusy) }
         paint(one, !state.isBusy)
         oneSwitch.isEnabled = !state.isBusy
         paint(analyze, !state.isBusy, isGreen = !isReady && !state.isBusy)

@@ -3,7 +3,7 @@
 Prywatna galeria na Androida z historiami, komiksami, tagami i AI, które działa w całości na telefonie.
 Oparta na [Fossify Gallery](https://github.com/FossifyOrg/Gallery) 1.14.3.
 
-- **Nic nie wychodzi z telefonu.** Aplikacja nie ma uprawnienia do internetu, a model AI jest w środku.
+- **Nic nie wychodzi z telefonu.** Aplikacja nie ma uprawnienia do internetu, a model AI jest w środku. Tylko duży model do komiksów pobierasz osobno, przeglądarką.
 - **AI podpowiada, Ty decydujesz.** Rusza tylko wtedy, gdy je uruchomisz. Samo nie przenosi i nie usuwa zdjęć, a jego tagi czekają na Twoją akceptację.
 - **Uczy się na Twoich decyzjach.** Każdy przyjęty i każdy zdjęty tag to lekcja.
 
@@ -82,7 +82,7 @@ Historia to kilka zdjęć, które zawsze idą razem i po kolei.
 
 ## Dla Ciebie
 
-Przewijany zestaw zdjęć, GIF-ów i filmów z całej galerii. Filmy na ekranie grają same, bez dźwięku. Głośnik w rogu włącza dźwięk, a słychać wtedy film na środku ekranu, aż do ponownego otwarcia galerii, a stuknięcie filmu go powiększa.
+Przewijany zestaw zdjęć, GIF-ów i filmów z całej galerii. Zdjęcia z przyjętym tagiem `ai generated` pojawiają się rzadziej, chyba że mają serduszko. Filmy na ekranie grają same, bez dźwięku. Głośnik w rogu włącza dźwięk, a słychać wtedy film na środku ekranu, aż do ponownego otwarcia galerii, a stuknięcie filmu go powiększa.
 
 Pod zdjęciem widać od razu jego najrzadsze tagi. Stuknięcie tagu pozwala usunąć go z tego zdjęcia, a **+** dodaje nowe.
 
@@ -164,6 +164,8 @@ Cały wynik wyrzucisz przez **⋮ → Anuluj** po otwarciu powiadomienia. Znika 
 | **Składniki tagów** | Na podstawie Twoich zdjęć układa, z czego składają się tagi. |
 | **Tworzenie historii** | **Nowa historia** łączy zdjęcia, GIF-y i filmy ze wspólną fabułą i przy okazji pokazuje duplikaty. **Rozwinięcie historii** dobiera nowe zdjęcia do historii, które już masz (w zielonej ramce). |
 
+**Komiksy** mają osobnego agenta i zwykłe zadania z tej tabeli całkiem je pomijają. Opis jest niżej.
+
 **Przeglądanie wyników.** Stuknij tagi, które nie pasują, a resztę przyjmij przyciskiem **✓ Reszta pasuje**. Zdjęcie jest gotowe dopiero wtedy, gdy żaden tag nie czeka na decyzję. Wszystko zapisuje się od razu, więc można przerwać i wrócić.
 
 Z filmu AI ogląda kilka klatek, a z komiksu kilka stron. Po powiększeniu widać, które.
@@ -196,6 +198,18 @@ Poprawki zapisują się od razu, a AI korzysta z nich przy następnym uruchomien
 **Tempo.** Przed pierwszą dłuższą pracą AI przez kilka sekund sprawdza, przy jakich ustawieniach ten telefon jest najszybszy, i je zapamiętuje. Wynik widać w „Informacje o AI”. Kilka zdjęć ogląda naraz i kilku tagów uczy się jednocześnie. Na odpowiedzi AI to nie wpływa.
 
 Kilka etykiet modelu, które dotyczą seksualizowania dzieci, jest zablokowanych na stałe: AI ich nie nadaje, nie proponuje i się ich nie uczy.
+
+## Agent od komiksów
+
+Zwykła AI ocenia pojedyncze zdjęcia, a o czym jest komiks, widać dopiero po przeczytaniu. Dlatego **AI → Otaguj komiksy** uruchamia osobny, dużo większy model. Nigdzie indziej się nie włącza.
+
+1. **Pliki.** Model ma 3,3 GB i nie mieści się w aplikacji. Za pierwszym razem ekran poprowadzi przez pobranie dwóch plików przeglądarką. Galeria znajdzie je w folderze Pobrane i sprawdzi, czy są całe. Sama nadal nie łączy się z internetem.
+2. **Czytanie.** Model ogląda do 10 stron z całego komiksu i zapisuje po angielsku, o czym jest. Zobaczysz to w komiksie przez **⋮ → Fabuła według AI**. To trwa kilka minut na komiks, więc najlepiej zostawić go na noc na ładowarce. Można przerwać, gotowe komiksy zostają.
+3. **Tagi.** O każdy tag fabuły model jest pytany osobno, już tylko na podstawie opisu. Nowy tag nie wymaga więc czytania od nowa. Przy okazji zwykła AI dodaje postacie i inne Twoje tagi, które widać na stronach.
+
+Wyniki są w grupie **Komiks** w akceptacji, propozycjach i Twoich tagach. Gotowe tagi fabuły (`betrayal`, `revenge`...) są w Bibliotece w grupie **Komiks**, tam możesz je zbanować. Własny dodasz przyciskiem **+** w tej grupie albo przez **⋮ → Szukaj też w komiksach** przy tagu. Po kilku decyzjach AI podnosi lub obniża próg dla danego tagu.
+
+Model często myli, kto jest kim, więc traktuj jego tagi jako propozycje.
 
 ## Duplikaty
 
@@ -232,3 +246,5 @@ Model to [WD ViT Tagger v3](https://huggingface.co/SmilingWolf/wd-vit-tagger-v3)
 Zmiany: wagi zaokrąglone do 8 bitów i drugie wyjście z cechami obrazu. Działa na ONNX Runtime (MIT).
 
 Tag `ai generated` rozpoznaje [anime_ai_check](https://huggingface.co/deepghs/anime_ai_check) (wersja `mobilenetv3_sce_dist`) autorstwa deepghs, na licencji MIT.
+
+Komiksy czyta [Qwen3.5-4B](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF) na licencji Apache 2.0, uruchamiany przez [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT).

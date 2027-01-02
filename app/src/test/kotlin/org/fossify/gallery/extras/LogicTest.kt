@@ -100,6 +100,18 @@ class LogicTest {
     }
 
     @Test
+    fun theLineForATagFollowsTheAnswers() {
+        assertEquals(PlotTags.ENOUGH, PlotTags.enoughFor(emptyList(), emptyList()), 0f)
+        val stricter = PlotTags.enoughFor(emptyList(), listOf(1.2f, 1.6f, 2f))
+        val looser = PlotTags.enoughFor(listOf(1f, 1.1f, 1.2f, 1.4f), emptyList())
+        println("LINES $looser $stricter")
+        assertTrue(stricter > 1.3f && looser < 0.95f)
+        val between = PlotTags.enoughFor(listOf(2.5f, 2.6f, 3f, 2.8f), listOf(1.1f, 1.3f, 1.5f, 1.2f))
+        assertTrue("$between", between > 1.3f && between < 2.5f)
+        assertEquals("no tag twice", PlotTags.LIBRARY.size, PlotTags.LIBRARY.toSet().size)
+    }
+
+    @Test
     fun storiesGrowByWhatFitsThem() {
         val random = kotlin.random.Random(7)
         // two stories of three, then long after: two more pages of the first one, one of the second, and loose photos

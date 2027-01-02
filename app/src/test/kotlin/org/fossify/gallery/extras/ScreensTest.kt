@@ -4206,6 +4206,128 @@ class ScreensTest {
         assertEquals(listOf("akcja2"), search("zdrada"))
     }
 
+    /** Remembers what it was asked. The plot of "akcja1" is about revenge. */
+    private class FakeReader(private val log: ArrayList<String>) : PlotReader {
+        override fun read(pages: List<PageView>, question: String, progress: (Float) -> Unit): String? {
+            val comic = File(pages[0].path).parentFile!!.name
+            log.add("read $comic ${pages.size}")
+            progress(1f)
+            return "Plot of $comic"
+        }
+
+        override fun judge(text: String, questions: List<String>): FloatArray {
+            log.add("judge ${text.substringAfterLast(' ')} ${questions.size}")
+            return FloatArray(questions.size) { i ->
+                val isRevenge = "\"revenge\"" in questions[i]
+                if (isRevenge && "akcja1" in text) 3f else if (isRevenge) 1.2f else if ("\"betrayal\"" in questions[i]) 1.1f else -2f
+            }
+        }
+
+        override fun stop() = Unit
+
+        override fun close() {
+            log.add("close")
+        }
+    }
+
+    @Test
+    fun comicsHaveAnAgentOfTheirOwn() {
+        makeComics()
+        (1..20).forEach { picture("DCIM/komiksy/akcja/akcja1/${20 + it}.png", it, 40, 60) }
+        background { fillGalleryCache() }
+        val comics = listOf("komiksy/akcja/akcja1", "komiksy/akcja/akcja2").map(::path)
+        val eyes = LikenessEyes(background { knownTags(app) }.size)
+        val log = ArrayList<String>()
+        fun run(vararg chosen: String) = background { Agent.work(app, chosen.toList(), Agent.Job.COMICS, { FakeReader(log) }, { eyes }) }
+            .also { assertEquals(Agent.state.error, Agent.Phase.DONE, Agent.state.phase) }
+        fun tags(comic: String) = background { Extras.tagsOf(app, listOf(comic))[comic].orEmpty() }.associate { it.tag to it.source }
+
+        // the usual analysis leaves them alone
+        background { Agent.work(app, null, Agent.Job.ANALYZE) { eyes } }
+        val photos = background { Extras.dao(app).lookedAt() }.size
+        assertTrue(background { Extras.index(app, comics) }.values.none { it in background { Extras.dao(app).lookedAt() } })
+
+        run(path("komiksy"))
+        val words = PlotTags.LIBRARY.size
+        assertEquals(listOf("read akcja1 10", "judge akcja1 $words", "read akcja2"), log.take(3).mapIndexed { i, line -> if (i == 2) line.substringBeforeLast(' ') else line })
+        assertEquals("close", log.last())
+        assertEquals(mapOf("revenge" to TAG_FROM_AGENT, "betrayal" to TAG_FROM_AGENT), tags(comics[0]))
+        assertEquals(photos + 2, background { Extras.dao(app).lookedAt() }.size)
+        val note = background { AgentNotes.all(app) }.first()
+        assertEquals(Agent.Job.COMICS, note.job)
+        assertTrue(note.text, note.text.startsWith("Otagowane komiksy: 2, tagi: 4"))
+
+        // read once, and a new tag means only one more question
+        log.clear()
+        background {
+            Extras.dao(app).acceptTag("zemsta rodu", false)
+            app.config.comicTags = setOf("zemsta rodu")
+        }
+        run(comics[0])
+        assertEquals(listOf("judge akcja1 1", "close"), log)
+        assertEquals("the other one keeps its tags", 2, tags(comics[1]).size)
+        log.clear()
+        run(comics[0])
+        assertTrue("nothing left to ask", log.isEmpty())
+
+        // apart from photos in the list of tags
+        val screen = open(TagManagerActivity::class.java)
+        settle(1000)
+        screen.findViewById<com.google.android.material.tabs.TabLayout>(R.id.tag_tabs).getTabAt(1)!!.select()
+        settle(500)
+        fun sorts() = screen.findViewById<ViewGroup>(R.id.tag_sorts).let { group -> (0 until group.childCount).map { group.getChildAt(it) as TextView } }
+        assertEquals(listOf("Zwykłe (0)", "Postacie (0)", "Komiks (2)"), sorts().map { it.text.toString() })
+        sorts()[2].performClick()
+        settle(300)
+        shoot(screen, "tags_comics")
+        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
+        val revenge = (0 until list.childCount).map(list::getChildAt).first { it.findViewById<TextView>(R.id.tag_name).text == "revenge" }
+        revenge.findViewById<View>(R.id.tag_holder).performClick()
+        val waiting = open(TagPhotosActivity::class.java, shadowOf(screen).nextStartedActivity)
+        settle(1000)
+        val grid = waiting.findViewById<RecyclerView>(R.id.extras_list)
+        assertEquals("the surest first", listOf("akcja1", "akcja2"), (0 until grid.childCount).map { grid.getChildAt(it).contentDescription })
+        grid.getChildAt(1).performClick()
+        settle(300)
+        waiting.findViewById<View>(R.id.tag_accept_rest).performClick()
+        settle(1000)
+        assertEquals(TAG_FROM_USER to null, tags(comics[0])["revenge"] to tags(comics[1])["revenge"])
+        assertTrue("for comics only", "revenge" in app.config.comicTags)
+        run(path("komiksy"))
+        assertEquals("a no stays a no", null, tags(comics[1])["revenge"])
+
+        // the model is found in the downloads, or the way to it is shown
+        val ai = open(AgentActivity::class.java)
+        ai.findViewById<View>(R.id.agent_comics).performClick()
+        settle(500)
+        val next = shadowOf(ai).nextStartedActivity
+        assertEquals(PlotModelActivity::class.java.name, next.component!!.className)
+        val files = open(PlotModelActivity::class.java, next)
+        settle(800)
+        shoot(files, "comics_model")
+        assertTrue(texts(files.window.decorView).toString(), "Plik 1 z 2 (2,58 GB)" in texts(files.window.decorView).map { it.replace('\u00a0', ' ') })
+        files.findViewById<View>(R.id.comics_download_1).performClick()
+        val link = shadowOf(files).nextStartedActivity
+        assertEquals("huggingface.co", link.data!!.host)
+        assertEquals(Intent.ACTION_VIEW, link.action)
+    }
+
+    @Test
+    fun picturesMadeByAiComeUpLessOften() {
+        val (one, two) = listOf("Ninja/cien.png", "Samuraje/zbroja 1.png").map(::path)
+        fun item(path: String) = background { Extras.feedItems(app) }.first { path in it.unit.paths }
+        fun score(path: String) = item(path).let { FeedEngine(listOf(it), 0).score(it.copy(tags = emptySet(), liked = false)) to it }
+        background { Extras.index(app, listOf(one, two)).let { keys -> Extras.dao(app).replaceAgentTags(listOf(keys.getValue(one)), listOf(TagRow(keys.getValue(one), "ai generated", TAG_FROM_AGENT))) } }
+        assertTrue("only a guess", !item(one).madeByAi)
+        background { Extras.changeTags(app, listOf(one), setOf("ai generated"), emptySet()) }
+        assertTrue(item(one).madeByAi && !item(two).madeByAi)
+        assertEquals(0.8, score(two).first - score(one).first, 1e-6)
+        background { Extras.setReaction(app, one, LIKED) }
+        val liked = item(one)
+        val engine = FeedEngine(listOf(liked), 0)
+        assertEquals("a heart takes it back", engine.score(liked.copy(madeByAi = false)), engine.score(liked), 1e-9)
+    }
+
     @Test
     fun aSearchByTagIsShuffledAndCanPlay() {
         (100 until 130).forEach { picture("DCIM/Ninja/p$it.png", it, 40, 40) }

@@ -28,6 +28,7 @@ import org.fossify.commons.models.RadioItem
 import org.fossify.commons.views.MyRecyclerView
 import org.fossify.commons.views.MyTextView
 import org.fossify.gallery.R
+import org.fossify.gallery.extensions.config
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -51,6 +52,9 @@ class TagPhotosActivity : ExtrasListActivity() {
     private val wrong = LinkedHashSet<String>()
     private val isAccepting by lazy { intent.getBooleanExtra(ONLY_WAITING, false) }
     private var isOfficial = false
+
+    // only comics or everything but them, null for both
+    private val areComics by lazy { if (intent.hasExtra(COMICS)) intent.getBooleanExtra(COMICS, false) else null }
     private var seenCount = 0
 
     // refused once, and proposed for the second and last time
@@ -83,6 +87,7 @@ class TagPhotosActivity : ExtrasListActivity() {
         binding.extrasPlaceholder.setText(R.string.tag_photos_empty)
         accept = action(R.id.tag_accept, R.string.tag_accept, org.fossify.commons.R.drawable.ic_plus_vector) {
             acceptTag(tag, items.size) {
+                if (areComics == true) load({ tag in Characters.of(this) }) { isCharacter -> if (!isCharacter) config.comicTags = config.comicTags + tag }
                 showDecided()
                 reload()
             }
@@ -144,7 +149,7 @@ class TagPhotosActivity : ExtrasListActivity() {
             val paths = Extras.tagged(this).paths
             val index = Extras.index(this, paths)
             val decided = if (decision != 0L) dao.decisionPhotos(decision).mapTo(HashSet()) { it.ckey } else null
-            val all = paths.filter { if (decided != null) index[it] in decided else index[it] in sources }
+            val all = paths.filter { areComics == null || (it in comics) == areComics }.filter { if (decided != null) index[it] in decided else index[it] in sources }
             // the surest guesses first, then what is already decided
             val waiting = sources.filterValues { it == TAG_FROM_AGENT }.keys
             val sure = if (decided != null || waiting.isEmpty()) emptyMap() else Certainty.of(this, tag, waiting)
@@ -298,6 +303,8 @@ class TagPhotosActivity : ExtrasListActivity() {
             val dao = Extras.dao(this)
             if (!isOfficial) dao.acceptTag(tag, false)
             dao.acceptGuesses(tag, right.map { it.key }.distinct())
+            // nobody should look for it on photos only because of comics
+            if (areComics == true && !isOfficial && tag !in Characters.of(this)) config.comicTags = config.comicTags + tag
         }) {
             acceptRest.isEnabled = true
             toast(getString(R.string.tag_accepted_on, tag, right.size))
@@ -463,6 +470,7 @@ class TagPhotosActivity : ExtrasListActivity() {
     companion object {
         private const val TAG = "tag"
         private const val ONLY_WAITING = "only_waiting"
+        private const val COMICS = "comics"
         private const val COLUMNS = "columns"
         private const val MOST_COLUMNS = 5
         private const val DECISION = "decision"
@@ -478,7 +486,8 @@ class TagPhotosActivity : ExtrasListActivity() {
 
         fun waiting(context: Context, tag: String) = Intent(context, TagPhotosActivity::class.java).putExtra(TAG, tag).putExtra(ONLY_WAITING, true)
 
-        fun start(context: Context, tag: String, onlyWaiting: Boolean = false) =
-            context.startActivity(Intent(context, TagPhotosActivity::class.java).putExtra(TAG, tag).putExtra(ONLY_WAITING, onlyWaiting))
+        fun start(context: Context, tag: String, onlyWaiting: Boolean = false, comics: Boolean? = null) = context.startActivity(
+            Intent(context, TagPhotosActivity::class.java).putExtra(TAG, tag).putExtra(ONLY_WAITING, onlyWaiting).apply { if (comics != null) putExtra(COMICS, comics) }
+        )
     }
 }
