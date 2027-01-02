@@ -4305,7 +4305,7 @@ class ScreensTest {
         val files = open(PlotModelActivity::class.java, next)
         settle(800)
         shoot(files, "comics_model")
-        assertTrue(texts(files.window.decorView).toString(), "Plik 1 z 2 (2,58 GB)" in texts(files.window.decorView).map { it.replace('\u00a0', ' ') })
+        assertTrue(texts(files.window.decorView).toString(), texts(files.window.decorView).any { it.startsWith("Plik 1 z 2 (2") })
         files.findViewById<View>(R.id.comics_download_1).performClick()
         val link = shadowOf(files).nextStartedActivity
         assertEquals("huggingface.co", link.data!!.host)

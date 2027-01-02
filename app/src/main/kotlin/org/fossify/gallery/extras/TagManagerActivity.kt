@@ -259,7 +259,7 @@ class TagManagerActivity : ExtrasListActivity() {
 
     private fun drawKinds() {
         kinds.removeAllViews()
-        Kind.entries.forEach { one ->
+        Kind.entries.filter { it != Kind.COMICS || areComics }.forEach { one ->
             kinds.addView(makeChip(getString(one.title), if (one == kind) ChipLook.ON else ChipLook.OFF).apply {
                 setOnClickListener {
                     kind = one
@@ -478,6 +478,7 @@ class TagManagerActivity : ExtrasListActivity() {
         // the tag just looked for may be on the other side
         if (!isLoaded && searched.isNotEmpty()) it.filter { row -> row.tag in searched && row.waiting > 0 }.map { row -> row.side }.distinct().singleOrNull()?.let { one -> side = one }
         isLoaded = true
+        drawKinds()
         show()
     }
 
