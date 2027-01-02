@@ -417,6 +417,13 @@
     <string name="comics_done">Otagowane komiksy: %1$d, tagi: %2$d</string>
     <string name="comics_pace">Czytanie jednego: %1$d min %2$d s</string>
     <string name="comics_refused">AI nie chciało opisać: %1$d (%2$s). Możesz dać im tagi sam albo spróbować jeszcze raz, wybierając jeden komiks.</string>
+    <string name="comic_move_where">Dokąd przenieść całe komiksy?</string>
+    <string name="comic_copy_where">Dokąd skopiować całe komiksy?</string>
+    <string name="comic_moved">Przeniesione komiksy: %1$d, do „%2$s”</string>
+    <string name="comic_copied">Skopiowane komiksy: %1$d, do „%2$s”</string>
+    <string name="comic_move_failed">Udało się z %1$d z %2$d. Pozostałe są tam, gdzie były</string>
+    <string name="comic_move_same">Komiks już tam jest albo to folder w nim samym</string>
+    <string name="comic_move_mixed">Zaznacz same komiksy albo same zwykłe foldery</string>
     <string name="comics_failed">Nie udało się przeczytać: %d</string>
     <string name="comics_no_memory">za mało wolnej pamięci na model do komiksów</string>
     <string name="comics_no_processor">silnik modelu nie działa na tym telefonie</string>

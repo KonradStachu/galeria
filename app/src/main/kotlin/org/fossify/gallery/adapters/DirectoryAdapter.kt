@@ -104,6 +104,7 @@ import org.fossify.gallery.extras.Folders
 import org.fossify.gallery.extras.RandomActivity
 import org.fossify.gallery.extras.ClearTagsDialog
 import org.fossify.gallery.extras.TagsDialog
+import org.fossify.gallery.extras.moveComics
 import org.fossify.gallery.extras.load
 import org.fossify.gallery.helpers.DIRECTORY
 import org.fossify.gallery.helpers.FOLDER_MEDIA_CNT_BRACKETS
@@ -570,15 +571,28 @@ class DirectoryAdapter(
 
     private fun copyFilesTo() {
         handleLockedFolderOpeningForFolders(getSelectedPaths()) {
-            copyMoveTo(it, true)
+            takeTo(it, true)
         }
     }
 
     private fun moveFilesTo() {
         activity.handleDeletePasswordProtection {
             handleLockedFolderOpeningForFolders(getSelectedPaths()) {
-                copyMoveTo(it, false)
+                takeTo(it, false)
             }
+        }
+    }
+
+    /** Comics go with their folders, of others only the files do. */
+    private fun takeTo(paths: Collection<String>, isCopy: Boolean) {
+        val comics = paths.filter(Folders::isAboutComicsLoaded)
+        when (comics.size) {
+            0 -> copyMoveTo(paths, isCopy)
+            paths.size -> activity.moveComics(comics, isCopy) {
+                finishActMode()
+                listener?.refreshItems()
+            }
+            else -> activity.toast(R.string.comic_move_mixed, android.widget.Toast.LENGTH_LONG)
         }
     }
 
@@ -851,7 +865,10 @@ class DirectoryAdapter(
                     }
                 )
 
-                (dirThumbnail as? CoverImageView)?.isCover = Folders.isComicLoaded(directory.path)
+                val isComic = Folders.isComicLoaded(directory.path)
+                (dirThumbnail as? CoverImageView)?.isCover = isComic
+                // it would show next to a narrower cover
+                if (isComic) dirThumbnail.background = null
                 activity.loadImage(
                     type = thumbnailType,
                     path = cover,
@@ -861,6 +878,7 @@ class DirectoryAdapter(
                     cropThumbnails = cropThumbnails,
                     roundCorners = roundedCorners,
                     signature = directory.getKey(),
+                    isCover = isComic,
                     onError = {
                         dirThumbnail.scaleType = ImageView.ScaleType.CENTER
                         dirThumbnail.setImageDrawable(AppCompatResources.getDrawable(activity, R.drawable.ic_vector_warning_colored))

@@ -79,6 +79,8 @@ import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.helpers.sumByLong
 import org.fossify.commons.views.MySquareImageView
 import org.fossify.gallery.R
+import org.fossify.gallery.extras.CoverImageView
+import org.fossify.gallery.extras.WholeCover
 import org.fossify.gallery.asynctasks.GetMediaAsynctask
 import org.fossify.gallery.databases.GalleryDatabase
 import org.fossify.gallery.extras.Extras
@@ -430,6 +432,7 @@ fun Context.loadImage(
     roundCorners: Int,
     signature: ObjectKey,
     skipMemoryCacheAtPaths: ArrayList<String>? = null,
+    isCover: Boolean = false,
     onError: (() -> Unit)? = null
 ) {
     target.isHorizontalScrolling = horizontalScroll
@@ -451,6 +454,7 @@ fun Context.loadImage(
             skipMemoryCacheAtPaths = skipMemoryCacheAtPaths,
             animate = animateGifs,
             tryLoadingWithPicasso = type == TYPE_IMAGES && path.isPng(),
+            isCover = isCover,
             onError = onError
         )
     }
@@ -500,6 +504,7 @@ fun Context.loadImageBase(
     animate: Boolean = false,
     tryLoadingWithPicasso: Boolean = false,
     crossFadeDuration: Int = THUMBNAIL_FADE_DURATION_MS,
+    isCover: Boolean = false,
     onError: (() -> Unit)? = null
 ) {
     val options = RequestOptions()
@@ -509,11 +514,13 @@ fun Context.loadImageBase(
         .diskCacheStrategy(DiskCacheStrategy.RESOURCE)
         .format(DecodeFormat.PREFER_ARGB_8888)
 
-    if (cropThumbnails) {
-        options.optionalTransform(CenterCrop())
+    (target as? CoverImageView)?.takeIf { it.nextHeight > 0 }?.let { options.override(it.width, it.nextHeight) }
+    val shape = if (isCover) WholeCover() else CenterCrop()
+    if (cropThumbnails || isCover) {
+        options.optionalTransform(shape)
         options.optionalTransform(
             WebpDrawable::class.java,
-            WebpDrawableTransformation(CenterCrop())
+            WebpDrawableTransformation(shape)
         )
     } else {
         options.optionalTransform(FitCenter())
@@ -535,11 +542,11 @@ fun Context.loadImageBase(
             if (roundCorners == ROUNDED_CORNERS_SMALL) org.fossify.commons.R.dimen.rounded_corner_radius_small else org.fossify.commons.R.dimen.rounded_corner_radius_big
         val cornerRadius = resources.getDimension(cornerSize).toInt()
         val roundedCornersTransform = RoundedCorners(cornerRadius)
-        options.optionalTransform(MultiTransformation(CenterCrop(), roundedCornersTransform))
+        options.optionalTransform(MultiTransformation(shape, roundedCornersTransform))
         options.optionalTransform(
             WebpDrawable::class.java,
             MultiTransformation(
-                WebpDrawableTransformation(CenterCrop()),
+                WebpDrawableTransformation(shape),
                 WebpDrawableTransformation(roundedCornersTransform)
             )
         )
@@ -560,7 +567,7 @@ fun Context.loadImageBase(
             isFirstResource: Boolean
         ): Boolean {
             if (tryLoadingWithPicasso) {
-                tryLoadingWithPicasso(path, target, cropThumbnails, roundCorners, signature)
+                tryLoadingWithPicasso(path, target, cropThumbnails && !isCover, roundCorners, signature)
             } else {
                 onError?.invoke()
             }

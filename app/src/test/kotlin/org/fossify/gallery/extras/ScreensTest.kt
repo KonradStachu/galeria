@@ -4278,7 +4278,7 @@ class ScreensTest {
         val key = background { Extras.index(app, listOf(comics[0])).getValue(comics[0]) }
         background { Extras.dao(app).forgetPlot(key) }
         refusing(path("komiksy"))
-        assertEquals(listOf("read akcja1 10", "close"), log)
+        assertEquals(listOf("judge akcja2 1", "read akcja1 10", "close"), log)
         assertEquals(listOf("akcja1"), Agent.state.comics!!.refused)
         assertTrue(background { Extras.dao(app).plotsOf(listOf(key)) + Extras.dao(app).plotOdds(listOf(key)) }.isEmpty())
         refusing(path("komiksy"))
@@ -4414,6 +4414,40 @@ class ScreensTest {
         val link = shadowOf(files).nextStartedActivity
         assertEquals("huggingface.co", link.data!!.host)
         assertEquals(Intent.ACTION_VIEW, link.action)
+    }
+
+    @Test
+    fun comicsAreMovedWhole() {
+        makeComics()
+        background {
+            val one = path("komiksy/akcja/akcja1")
+            Extras.changeTags(app, listOf(one), setOf("sword"), emptySet())
+            ComicOrder.set(app, one, ComicOrder.NEWEST)
+            File(path("komiksy/inne")).mkdirs()
+            Folders.setType(app, path("komiksy/inne"), Folders.COMIC_SET)
+            assertTrue(path("komiksy/inne") in ComicMove.places(app, listOf(one)) && path("komiksy/akcja") !in ComicMove.places(app, listOf(one)))
+            assertEquals(1, ComicMove.run(app, listOf(one), path("komiksy/inne"), false))
+            val there = path("komiksy/inne/akcja1")
+            assertTrue(!File(one).exists())
+            assertEquals(listOf("1.png", "10.png", "2.png"), File(there).list()!!.sorted())
+            fillGalleryCache()
+            assertEquals("with its tags and order", listOf("sword") to ComicOrder.NEWEST, Extras.tagsOf(app, listOf(there)).values.flatten().map { it.tag } to ComicOrder.of(app, there))
+            // outside of folders of comics it is still one, and a taken name is not written over
+            File(path("zwykly/akcja1")).mkdirs()
+            assertEquals(1, ComicMove.run(app, listOf(there), path("zwykly"), false))
+            assertTrue(Folders.isComic(app, path("zwykly/akcja1_1")) && File(path("zwykly/akcja1_1/1.png")).exists())
+            assertEquals(1, ComicMove.run(app, listOf(path("zwykly/akcja1_1")), path("komiksy/inne"), true))
+            assertTrue(File(path("zwykly/akcja1_1/1.png")).exists() && File(path("komiksy/inne/akcja1_1/1.png")).exists())
+            assertTrue("not into itself", !ComicMove.canGo(listOf(path("komiksy")), path("komiksy/inne")))
+        }
+    }
+
+    @Test
+    fun theWholeCoverIsShown() {
+        fun shape(width: Int, height: Int) = WholeCover().transform(app, com.bumptech.glide.load.resource.SimpleResource(Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)).let { it as com.bumptech.glide.load.engine.Resource<Bitmap> }, 200, 290).get().let { it.width to it.height }
+        assertEquals("narrower", 188 to 290, shape(650, 1000))
+        assertEquals("wider", 200 to 267, shape(750, 1000))
+        assertEquals("the beginning of a strip", 200 to 290, shape(800, 8000))
     }
 
     @Test
