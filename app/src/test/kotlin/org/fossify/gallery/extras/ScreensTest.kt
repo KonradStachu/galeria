@@ -2431,6 +2431,7 @@ class ScreensTest {
         android.database.sqlite.SQLiteDatabase.openDatabase(file.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
             it.execSQL("DROP TABLE tag_log_photos")
             it.execSQL("DROP TABLE guess_scores")
+            it.execSQL("DROP TABLE plots")
             it.version = 11
         }
         background {
@@ -3026,6 +3027,7 @@ class ScreensTest {
         ExtrasDatabase.closeForTests()
         android.database.sqlite.SQLiteDatabase.openDatabase(app.getDatabasePath("extras.db").path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
             it.execSQL("DROP TABLE held_tags")
+            it.execSQL("DROP TABLE plots")
             it.version = 13
         }
         Agent.leastPhotos = 10
@@ -3723,6 +3725,20 @@ class ScreensTest {
     }
 
     @Test
+    fun updatingTheAppKeepsPlots() {
+        background { Extras.dao(app).putPlot(Plot("comic:a", "Plot")) }
+        ExtrasDatabase.closeForTests()
+        // the database as version 1.8.2 left it
+        android.database.sqlite.SQLiteDatabase.openDatabase(app.getDatabasePath("extras.db").path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
+            it.execSQL("DROP TABLE plots")
+            it.execSQL("CREATE TABLE `plots` (`ckey` TEXT NOT NULL, `text` TEXT NOT NULL, PRIMARY KEY(`ckey`))")
+            it.execSQL("INSERT INTO plots VALUES ('comic:a', 'A knight')")
+            it.version = 18
+        }
+        assertEquals(Plot("comic:a", "A knight", ""), background { Extras.dao(app).plotsOf(listOf("comic:a")) }.single())
+    }
+
+    @Test
     fun updatingTheAppKeepsAllTags() {
         background { Extras.changeTags(app, listOf(path("Ninja/dach.png")), setOf("samurai"), emptySet()) }
         ExtrasDatabase.closeForTests()
@@ -3735,6 +3751,7 @@ class ScreensTest {
             it.execSQL("DROP TABLE folder_bans")
             it.execSQL("DROP TABLE tag_log_photos")
             it.execSQL("DROP TABLE guess_scores")
+            it.execSQL("DROP TABLE plots")
             it.version = 6
         }
         assertEquals(listOf("samurai"), background { Extras.tagsOf(app, listOf(path("Ninja/dach.png"))) }.values.flatten().map { it.tag })
@@ -3750,6 +3767,7 @@ class ScreensTest {
             it.execSQL("DROP TABLE guess_scores")
             it.execSQL("CREATE TABLE `recipes` (`tag` TEXT NOT NULL, `part` TEXT NOT NULL, `kind` INTEGER NOT NULL, PRIMARY KEY(`tag`, `part`))")
             it.execSQL("INSERT INTO recipes VALUES ('samurai', 'katana', 1), ('samurai', 'naginata', 1), ('samurai', 'knight', 2)")
+            it.execSQL("DROP TABLE plots")
             it.version = 9
         }
         assertEquals("katana / naginata \u2212 knight", recipeText(background { Extras.dao(app).recipes() }))
@@ -4881,6 +4899,7 @@ class ScreensTest {
         val file = app.getDatabasePath("extras.db").path
         android.database.sqlite.SQLiteDatabase.openDatabase(file, null, 0).use { db ->
             listOf("folder_types", "photo_order", "liked_tags", "main_tags", "looks", "rejected_tags", "agent_before", "placed", "tag_log", "confirmed_tags", "reviewed", "recipes", "accepted_tags", "folder_bans", "tag_log_photos").forEach { db.execSQL("DROP TABLE $it") }
+            db.execSQL("DROP TABLE plots")
             db.version = 1
         }
         background {
