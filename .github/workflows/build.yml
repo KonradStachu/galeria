@@ -26,6 +26,12 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
+      # the tests download the systems they run on, and that sometimes breaks halfway
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: test-systems-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: test-systems-
       - name: Get the native toolkit
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "cmake;3.31.6" "ndk;29.0.14206865" > /dev/null
       - name: Prepare signing key
