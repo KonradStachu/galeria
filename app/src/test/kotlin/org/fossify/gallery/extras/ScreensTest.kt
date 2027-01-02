@@ -4302,7 +4302,7 @@ class ScreensTest {
         settle(1000)
         library.findViewById<com.google.android.material.tabs.TabLayout>(R.id.tag_tabs).getTabAt(2)!!.select()
         settle(500)
-        find(library.findViewById(R.id.tag_kinds), TextView::class.java) { it.text == "Komiks" }!!.performClick()
+        find(library.findViewById(R.id.tag_kinds), TextView::class.java) { it.text.toString() == "Komiks" }!!.performClick()
         settle(500)
         shoot(library, "library_comics")
         val known = library.findViewById<RecyclerView>(R.id.extras_list)
