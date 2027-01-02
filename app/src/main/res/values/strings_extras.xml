@@ -422,6 +422,7 @@
     <string name="comics_pace">Reading one took %1$d min %2$d s</string>
     <string name="comics_failed">Could not be read: %d</string>
     <string name="comics_no_memory">too little free memory for the model for comics</string>
+    <string name="comics_no_processor">the engine of the model does not work on this phone</string>
     <string name="comics_no_model">the files of the model for comics are missing or broken</string>
     <string name="comics_model_help">This agent needs a large model that does not fit in the app. Download two files with your browser, best over Wi-Fi, and leave them in the Download folder. The gallery finds them by itself. It still does not connect to the internet.</string>
     <string name="comics_little_memory">This phone has little memory, so the system may stop this agent in the middle of its work.</string>

@@ -422,6 +422,7 @@
     <string name="comics_pace">Czytanie jednego: %1$d min %2$d s</string>
     <string name="comics_failed">Nie udało się przeczytać: %d</string>
     <string name="comics_no_memory">za mało wolnej pamięci na model do komiksów</string>
+    <string name="comics_no_processor">silnik modelu nie działa na tym telefonie</string>
     <string name="comics_no_model">nie ma plików modelu do komiksów albo są uszkodzone</string>
     <string name="comics_model_help">Ten agent potrzebuje dużego modelu, który nie mieści się w aplikacji. Pobierz dwa pliki przeglądarką, najlepiej przez Wi-Fi, i zostaw je w folderze Pobrane. Galeria sama je znajdzie. Nadal nie łączy się z internetem.</string>
     <string name="comics_little_memory">Ten telefon ma mało pamięci, więc system może przerwać pracę tego agenta.</string>

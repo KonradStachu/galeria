@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "ggml-backend.h"
 #include "llama.h"
 #include "mtmd-helper.h"
 #include "mtmd.h"
@@ -37,6 +38,11 @@ struct Batch {
 
 std::unique_ptr<Reader> Reader::open(const std::string & path, const std::string & eyes_path, int threads, std::string & error) {
     std::unique_ptr<Reader> reader(new Reader());
+    // without the part for this processor nothing can be loaded
+    if (!ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU)) {
+        error = "processor";
+        return nullptr;
+    }
     auto model_params = llama_model_default_params();
     model_params.n_gpu_layers = 0;
     reader->model = llama_model_load_from_file(path.c_str(), model_params);

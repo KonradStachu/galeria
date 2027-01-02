@@ -117,7 +117,7 @@ class ModelReader(model: File, eyes: File) : PlotReader {
         if (handle == 0L) throw CannotRead(error[0].orEmpty())
     }
 
-    /** [reason] is "model", "eyes" or "memory". */
+    /** [reason] is "model", "eyes", "memory" or "processor". */
     class CannotRead(val reason: String) : Exception(reason)
 
     override fun read(pages: List<PageView>, question: String, progress: (Float) -> Unit): String? {

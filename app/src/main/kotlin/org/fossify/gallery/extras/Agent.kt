@@ -190,7 +190,11 @@ object Agent {
             tagged = targets.filterKeys(shown::contains).values.map { it.path }
             State(Phase.DONE, report = report)
         } catch (e: ModelReader.CannotRead) {
-            State(Phase.FAILED, error = context.getString(if (e.reason == "memory") R.string.comics_no_memory else R.string.comics_no_model))
+            State(Phase.FAILED, error = context.getString(when (e.reason) {
+                "memory" -> R.string.comics_no_memory
+                "processor" -> R.string.comics_no_processor
+                else -> R.string.comics_no_model
+            }))
         } catch (e: FolderMatcher.TooFewFolders) {
             State(Phase.FAILED, error = context.getString(R.string.sort_too_few))
         } catch (e: UnsatisfiedLinkError) {
