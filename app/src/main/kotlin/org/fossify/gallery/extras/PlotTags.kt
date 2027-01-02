@@ -20,7 +20,8 @@ object PlotTags {
 
     val KNOWN = LIBRARY.toHashSet()
 
-    const val PAGES = 10
+    // ten were read twice as long, and on real comics the tags were no better
+    const val PAGES = 6
 
     // found on real comics: below it there are more mistakes than right guesses
     const val ENOUGH = 1f
@@ -157,18 +158,43 @@ object PlotTags {
     }
 }
 
-/** The two files of the model for comics. They are too large for the app, so the owner downloads them with a browser and the app finds them. */
+/** The files of the model for comics. They are too large for the app, so the owner downloads them with a browser and the app finds them. */
 object PlotModel {
-    class Part(val name: String, val size: Long, val sha256: String) {
-        val address get() = "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/$name?download=true"
+    /** [name] is what the file is called once moved, unlike where it comes from: both models have eyes of the same name there. */
+    class Part(val name: String, val size: Long, val sha256: String, private val place: String) {
+        val address get() = "https://huggingface.co/unsloth/$place?download=true"
     }
 
-    val WORDS = Part("Qwen3.5-4B-Q4_0.gguf", 2_583_221_408, "298fcb5fe7a77ccc79745ae24751560c5ac56874caff4bb39b1f2055bd72b8bb")
-    val EYES = Part("mmproj-F16.gguf", 672_423_616, "cd88edcf8d031894960bb0c9c5b9b7e1fea6ebee02b9f7ce925a00d12891f864")
-    val parts = listOf(WORDS, EYES)
+    /**
+     * The small one reads smaller pages, about three times as fast as the large one. Tags it is the surest of were as often right, but it
+     * mixes up who is who. It says yes more carefully, so [shift] makes both as strict. Measured on four comics, against what people wrote.
+     */
+    enum class Kind(val words: Part, val eyes: Part, val height: Int, val shift: Float, val leastMemory: Long) {
+        SMALL(
+            Part("Qwen3.5-2B-Q4_0.gguf", 1_214_873_856, "cd70221bebaee0503e0f6717e174250cd7825aa88438b3aabec9ad55731d9bb1", "Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_0.gguf"),
+            Part("Qwen3.5-2B-mmproj-F16.gguf", 668_227_264, "7035e9cb8d7c6a9681d07eef9a364783e86ea4cd73faab2eabb4f43a101830c7", "Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/mmproj-F16.gguf"),
+            720, 1.2f, 5_000_000_000L
+        ),
+        LARGE(
+            Part("Qwen3.5-4B-Q4_0.gguf", 2_583_221_408, "298fcb5fe7a77ccc79745ae24751560c5ac56874caff4bb39b1f2055bd72b8bb", "Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_0.gguf"),
+            Part("mmproj-F16.gguf", 672_423_616, "cd88edcf8d031894960bb0c9c5b9b7e1fea6ebee02b9f7ce925a00d12891f864", "Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/mmproj-F16.gguf"),
+            1000, 0f, 7_000_000_000L
+        );
 
-    /** With less the system would close the app in the middle of the work. */
-    const val LEAST_MEMORY = 7_000_000_000L
+        val parts get() = listOf(words, eyes)
+    }
+
+    /** The one chosen last, or the only one that is there. */
+    fun kind(context: Context): Kind = Kind.entries.firstOrNull { it.name == context.config.plotKind } ?: Kind.entries.firstOrNull { isReady(context, it) } ?: Kind.SMALL
+
+    fun isReady(context: Context, kind: Kind) = kind.parts.all { part -> find(context, part)?.let { isChecked(context, part, it) } == true }
+
+    fun choose(context: Context, kind: Kind) {
+        if (context.config.plotKind == kind.name) return
+        context.config.plotKind = kind.name
+        // how long one takes was about the other model
+        context.config.plotSeconds = 0
+    }
 
     private fun places(context: Context) = listOf(
         android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOCUMENTS),
@@ -202,14 +228,14 @@ object PlotModel {
     /** Found among downloads, where they are easily deleted with everything else. */
     fun isInDownloads(context: Context): Boolean {
         val downloads = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS).path
-        return parts.any { part -> find(context, part)?.path?.startsWith("$downloads/") == true }
+        return kind(context).parts.any { part -> find(context, part)?.path?.startsWith("$downloads/") == true }
     }
 
     /** To the folder of backups. The content stays the same, so it is not checked again. False when some file is still where it was. */
     fun move(context: Context): Boolean {
         val folder = AutoBackup.folder(context)
         if (!folder.isDirectory && !folder.mkdirs()) return false
-        return parts.all { part ->
+        return kind(context).parts.all { part ->
             val old = find(context, part) ?: return@all false
             val new = File(folder, part.name)
             if (old.parentFile == folder) return@all true
@@ -221,9 +247,8 @@ object PlotModel {
         }
     }
 
-    /** Both files, already checked. */
-    fun ready(context: Context): Pair<File, File>? {
-        val (words, eyes) = parts.map { part -> find(context, part)?.takeIf { isChecked(context, part, it) } ?: return null }
-        return words to eyes
-    }
+    /** The model to read with, when both its files are there and checked. */
+    fun ready(context: Context): Ready? = kind(context).let { kind -> if (isReady(context, kind)) Ready(kind, find(context, kind.words)!!, find(context, kind.eyes)!!) else null }
+
+    class Ready(val kind: Kind, val words: File, val eyes: File)
 }

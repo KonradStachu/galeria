@@ -26,13 +26,14 @@ interface PlotReader : AutoCloseable {
 /** A page, or one of the [parts] that a very tall one is cut into. */
 class PageView(val path: String, val part: Int = 0, val parts: Int = 1) {
     /** Small enough to be read quickly, large enough for its text. */
-    fun open(): Bitmap? = try {
+    fun open(tallest: Int = HEIGHT): Bitmap? = try {
+        val widest = tallest * WIDTH / HEIGHT
         val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, size)
         val height = size.outHeight / parts
         val options = BitmapFactory.Options().apply {
             inSampleSize = 1
-            while (size.outWidth / (inSampleSize * 2) >= WIDTH && height / (inSampleSize * 2) >= HEIGHT) inSampleSize *= 2
+            while (size.outWidth / (inSampleSize * 2) >= widest && height / (inSampleSize * 2) >= tallest) inSampleSize *= 2
         }
         val picture = when {
             size.outWidth <= 0 || size.outHeight <= 0 -> null
@@ -44,7 +45,7 @@ class PageView(val path: String, val part: Int = 0, val parts: Int = 1) {
             }
         }
         picture?.let {
-            val scale = minOf(WIDTH.toFloat() / it.width, HEIGHT.toFloat() / it.height, 1f)
+            val scale = minOf(widest.toFloat() / it.width, tallest.toFloat() / it.height, 1f)
             val small = it.scale((it.width * scale).roundToInt().coerceAtLeast(32), (it.height * scale).roundToInt().coerceAtLeast(32))
             // what can be seen through would be black
             Bitmap.createBitmap(small.width, small.height, Bitmap.Config.ARGB_8888).also { page ->
@@ -108,7 +109,7 @@ internal object NativeReader {
     external fun close(handle: Long)
 }
 
-class ModelReader(model: File, eyes: File) : PlotReader {
+class ModelReader(model: File, eyes: File, private val kind: PlotModel.Kind) : PlotReader {
     private val handle: Long
 
     init {
@@ -123,7 +124,7 @@ class ModelReader(model: File, eyes: File) : PlotReader {
     override fun read(pages: List<PageView>, question: String, progress: (Float) -> Unit): String? {
         val sizes = ArrayList<Int>()
         val pixels = pages.mapNotNull { view ->
-            view.open()?.let { page ->
+            view.open(kind.height)?.let { page ->
                 sizes.add(page.width)
                 sizes.add(page.height)
                 colorsOf(page).also { page.recycle() }
@@ -149,7 +150,7 @@ class ModelReader(model: File, eyes: File) : PlotReader {
     }
 
     override fun judge(text: String, questions: List<String>): FloatArray? =
-        NativeReader.judge(handle, text.toByteArray(), Array(questions.size) { questions[it].toByteArray() }).takeIf { it.size == questions.size }
+        NativeReader.judge(handle, text.toByteArray(), Array(questions.size) { questions[it].toByteArray() }).takeIf { it.size == questions.size }?.also { odds -> odds.indices.forEach { odds[it] += kind.shift } }
 
     override fun stop() = NativeReader.stop(handle)
 

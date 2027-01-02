@@ -4249,7 +4249,7 @@ class ScreensTest {
 
         run(path("komiksy"))
         val words = PlotTags.LIBRARY.size
-        assertEquals(listOf("read akcja1 10", "judge akcja1 $words", "read akcja2"), log.take(3).mapIndexed { i, line -> if (i == 2) line.substringBeforeLast(' ') else line })
+        assertEquals(listOf("read akcja1 6", "judge akcja1 $words", "read akcja2"), log.take(3).mapIndexed { i, line -> if (i == 2) line.substringBeforeLast(' ') else line })
         assertEquals("close", log.last())
         assertEquals(mapOf("revenge" to TAG_FROM_AGENT, "betrayal" to TAG_FROM_AGENT), tags(comics[0]))
         assertEquals(photos + 2, background { Extras.dao(app).lookedAt() }.size)
@@ -4278,13 +4278,13 @@ class ScreensTest {
         val key = background { Extras.index(app, listOf(comics[0])).getValue(comics[0]) }
         background { Extras.dao(app).forgetPlot(key) }
         refusing(path("komiksy"))
-        assertEquals(listOf("judge akcja2 1", "read akcja1 10", "close"), log)
+        assertEquals(listOf("judge akcja2 1", "read akcja1 6", "close"), log)
         assertEquals(listOf("akcja1"), Agent.state.comics!!.refused)
         assertTrue(background { Extras.dao(app).plotsOf(listOf(key)) + Extras.dao(app).plotOdds(listOf(key)) }.isEmpty())
         refusing(path("komiksy"))
         assertTrue("not again with others", log.isEmpty() && Agent.state.comics!!.refused == listOf("akcja1"))
         refusing(comics[0])
-        assertEquals(listOf("read akcja1 10", "close"), log)
+        assertEquals(listOf("read akcja1 6", "close"), log)
         run(comics[0])
         assertTrue("described in the end", app.config.refusedComics.isEmpty() && background { Extras.dao(app).plotsOf(listOf(key)) }.size == 1)
 
@@ -4389,15 +4389,15 @@ class ScreensTest {
 
         // files among downloads can be moved to the backups
         val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).apply { mkdirs() }
-        PlotModel.parts.forEach { part -> java.io.RandomAccessFile(File(downloads, part.name), "rw").use { it.setLength(part.size) } }
+        PlotModel.Kind.LARGE.parts.forEach { part -> java.io.RandomAccessFile(File(downloads, part.name), "rw").use { it.setLength(part.size) } }
         background {
-            assertTrue(PlotModel.isInDownloads(app) && PlotModel.ready(app) == null)
-            PlotModel.parts.forEach { app.config.setPlotModel(it.name, File(downloads, it.name).let { file -> "${file.path}|${file.lastModified()}" }) }
-            assertTrue(PlotModel.ready(app) != null)
+            assertTrue(PlotModel.ready(app) == null)
+            PlotModel.Kind.LARGE.parts.forEach { app.config.setPlotModel(it.name, File(downloads, it.name).let { file -> "${file.path}|${file.lastModified()}" }) }
+            assertTrue(PlotModel.ready(app)?.kind == PlotModel.Kind.LARGE && PlotModel.isInDownloads(app))
             assertTrue(PlotModel.move(app))
             assertTrue(!PlotModel.isInDownloads(app))
-            assertEquals("not checked again", AutoBackup.folder(app), PlotModel.ready(app)!!.first.parentFile)
-            PlotModel.parts.forEach { File(AutoBackup.folder(app), it.name).delete() }
+            assertEquals("not checked again", AutoBackup.folder(app), PlotModel.ready(app)!!.words.parentFile)
+            PlotModel.Kind.LARGE.parts.forEach { File(AutoBackup.folder(app), it.name).delete() }
         }
 
         // the model is found in the downloads, or the way to it is shown
@@ -4409,7 +4409,10 @@ class ScreensTest {
         val files = open(PlotModelActivity::class.java, next)
         settle(800)
         shoot(files, "comics_model")
-        assertTrue(texts(files.window.decorView).toString(), texts(files.window.decorView).any { it.startsWith("Plik 1 z 2 (2") })
+        assertTrue(texts(files.window.decorView).toString(), texts(files.window.decorView).any { it.startsWith("Plik 1 z 2 (1") })
+        files.findViewById<ViewGroup>(R.id.comics_kinds).getChildAt(1).performClick()
+        settle(300)
+        assertTrue("the large one", texts(files.window.decorView).any { it.startsWith("Plik 1 z 2 (2") })
         files.findViewById<View>(R.id.comics_download_1).performClick()
         val link = shadowOf(files).nextStartedActivity
         assertEquals("huggingface.co", link.data!!.host)

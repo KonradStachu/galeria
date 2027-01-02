@@ -72,6 +72,11 @@ class AgentPickActivity : ExtrasListActivity() {
             }
         }
         setupButtons()
+        if (job == Agent.Job.COMICS) binding.extrasToolbar.menu.add(0, R.id.comics_kinds, 1, R.string.comics_which_model).setOnMenuItemClickListener {
+            startActivity(Intent(this, PlotModelActivity::class.java))
+            finish()
+            true
+        }
         val adapter = Adapter()
         binding.extrasList.layoutManager = GridLayoutManager(this, SPAN).apply {
             spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {

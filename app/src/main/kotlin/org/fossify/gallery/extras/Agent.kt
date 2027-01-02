@@ -129,7 +129,7 @@ object Agent {
     @Volatile
     private var learningTime = 0L
 
-    private fun readerOf(context: Context): PlotReader = PlotModel.ready(context)?.let { (model, eyes) -> ModelReader(model, eyes) } ?: throw ModelReader.CannotRead("model")
+    private fun readerOf(context: Context): PlotReader = PlotModel.ready(context)?.let { ModelReader(it.words, it.eyes, it.kind) } ?: throw ModelReader.CannotRead("model")
 
     /** Both agents work here: one reads the plot, the other one looks for characters and things on the pages. */
     private fun tagComics(context: Context, only: List<String>, open: () -> Eyes, openReader: () -> PlotReader): State {

@@ -425,6 +425,11 @@
     <string name="comic_move_failed">Udało się z %1$d z %2$d. Pozostałe są tam, gdzie były</string>
     <string name="comic_move_same">Komiks już tam jest albo to folder w nim samym</string>
     <string name="comic_move_mixed">Zaznacz same komiksy albo same zwykłe foldery</string>
+    <string name="comics_which_model">Model do komiksów</string>
+    <string name="comics_small">Szybki</string>
+    <string name="comics_large">Dokładny</string>
+    <string name="comics_small_about">Mniejszy model. Czyta około 3 razy szybciej, a tagi, których jest najbardziej pewny, były w próbie równie trafne. Częściej myli, kto jest kim, więc opis fabuły bywa gorszy.</string>
+    <string name="comics_large_about">Większy model. Lepiej opisuje fabułę, ale czyta dużo dłużej. Dobry dla kilku wybranych komiksów.</string>
     <string name="comics_failed">Nie udało się przeczytać: %d</string>
     <string name="comics_no_memory">za mało wolnej pamięci na model do komiksów</string>
     <string name="comics_no_processor">silnik modelu nie działa na tym telefonie</string>

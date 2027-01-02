@@ -20,11 +20,17 @@ import java.io.File
  * found, and checked once whether they are the right ones.
  */
 class PlotModelActivity : ExtrasListActivity() {
-    private class Row(val part: PlotModel.Part, val state: MyTextView, val download: MaterialButton)
+    private class Row(val title: MyTextView, val state: MyTextView, val download: MaterialButton)
 
     private enum class Found { NO, CHECKING, WRONG, YES }
 
     private lateinit var rows: List<Row>
+    private lateinit var kinds: LinearLayout
+    private lateinit var about: MyTextView
+    private lateinit var littleMemory: MyTextView
+    private var kind = PlotModel.Kind.SMALL
+    private val parts get() = kind.parts
+    private val isReady get() = parts.all { found[it] == Found.YES }
     private val found = HashMap<PlotModel.Part, Found>()
 
     // leaving for the browser and coming back must not start a second check
@@ -41,24 +47,27 @@ class PlotModelActivity : ExtrasListActivity() {
             setPadding(margin, margin / 2, margin, 0)
         }
         binding.extrasHeader.addView(line().apply { setText(R.string.comics_model_help) })
-        val memory = android.app.ActivityManager.MemoryInfo().also { getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(it) }
-        if (memory.totalMem < PlotModel.LEAST_MEMORY) binding.extrasHeader.addView(line().apply { setText(R.string.comics_little_memory) })
-        rows = PlotModel.parts.mapIndexed { i, part ->
-            val title = line(18f).apply { text = getString(R.string.comics_file, i + 1, android.text.format.Formatter.formatShortFileSize(this@PlotModelActivity, part.size)) }
+        kinds = LinearLayout(this).apply { id = R.id.comics_kinds }
+        binding.extrasHeader.addView(kinds, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(margin, margin, margin, 0) })
+        about = line().also(binding.extrasHeader::addView)
+        littleMemory = line().apply { setText(R.string.comics_little_memory) }.also(binding.extrasHeader::addView)
+        rows = listOf(0, 1).map { i ->
+            val title = line(18f)
             val state = line().apply { id = if (i == 0) R.id.comics_file_1 else R.id.comics_file_2 }
             val download = MaterialButton(this).apply {
                 id = if (i == 0) R.id.comics_download_1 else R.id.comics_download_2
                 setText(R.string.comics_download)
-                setOnClickListener { download(part) }
+                setOnClickListener { download(parts[i]) }
             }
             binding.extrasHeader.addView(title)
             binding.extrasHeader.addView(state)
             binding.extrasHeader.addView(download, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(margin, margin / 2, margin, margin / 2) })
-            Row(part, state, download)
+            Row(title, state, download)
         }
         binding.extrasHeader.beVisible()
         binding.extrasButton.setOnClickListener {
-            if (rows.all { found[it.part] == Found.YES }) {
+            if (isReady) {
+                PlotModel.choose(this, kind)
                 AgentPickActivity.start(this, Agent.Job.COMICS)
                 finish()
             } else {
@@ -66,7 +75,10 @@ class PlotModelActivity : ExtrasListActivity() {
             }
         }
         binding.extrasButton.beVisible()
-        show()
+        load({ PlotModel.kind(this) }) {
+            kind = it
+            show()
+        }
     }
 
     override fun onResume() {
@@ -83,7 +95,8 @@ class PlotModelActivity : ExtrasListActivity() {
     private fun look() {
         if (isChecking) return
         isChecking = true
-        load({ rows.associate { it.part to PlotModel.find(this, it.part)?.let { file -> file to PlotModel.isChecked(this, it.part, file) } } }) { files ->
+        // of both, one may have been downloaded already
+        load({ PlotModel.Kind.entries.flatMap { it.parts }.associateWith { part -> PlotModel.find(this, part)?.let { file -> file to PlotModel.isChecked(this, part, file) } } }) { files ->
             files.forEach { (part, file) -> found[part] = if (file == null) Found.NO else if (file.second) Found.YES else Found.CHECKING }
             show()
             check(files.filterValues { it != null && !it.second }.mapValues { it.value!!.first }.toList())
@@ -101,8 +114,18 @@ class PlotModelActivity : ExtrasListActivity() {
     }
 
     private fun show() {
-        rows.forEach { row ->
-            val state = found[row.part]
+        fillSegments(kinds, PlotModel.Kind.entries.map { one ->
+            Segment(getString(if (one == PlotModel.Kind.SMALL) R.string.comics_small else R.string.comics_large), one == kind, TagKind.COMIC.color(this)) {
+                kind = one
+                show()
+            }
+        })
+        about.setText(if (kind == PlotModel.Kind.SMALL) R.string.comics_small_about else R.string.comics_large_about)
+        val memory = android.app.ActivityManager.MemoryInfo().also { getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(it) }
+        littleMemory.beVisibleIf(memory.totalMem < kind.leastMemory)
+        rows.forEachIndexed { i, row ->
+            val state = found[parts[i]]
+            row.title.text = getString(R.string.comics_file, i + 1, android.text.format.Formatter.formatShortFileSize(this, parts[i].size))
             row.state.setText(
                 when (state) {
                     Found.YES -> R.string.comics_file_ready
@@ -114,6 +137,6 @@ class PlotModelActivity : ExtrasListActivity() {
             row.state.setTextColor(if (state == Found.YES) TagManagerActivity.ACCEPT_COLOR else if (state == Found.WRONG) TagManagerActivity.BAN_COLOR else getProperTextColor())
             row.download.beVisibleIf(state == null || state == Found.NO || state == Found.WRONG)
         }
-        binding.extrasButton.setText(if (rows.all { found[it.part] == Found.YES }) R.string.comics_choose else R.string.comics_look_again)
+        binding.extrasButton.setText(if (isReady) R.string.comics_choose else R.string.comics_look_again)
     }
 }

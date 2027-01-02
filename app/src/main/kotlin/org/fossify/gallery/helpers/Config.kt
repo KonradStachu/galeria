@@ -426,6 +426,11 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getBoolean("keeps_plot_model", false)
         set(keepsPlotModel) = prefs.edit().putBoolean("keeps_plot_model", keepsPlotModel).apply()
 
+    /** Which model reads comics, empty until chosen. */
+    var plotKind: String
+        get() = prefs.getString("plot_kind", "")!!
+        set(plotKind) = prefs.edit().putString("plot_kind", plotKind).apply()
+
     /** Where a part of the model for comics is, once its content was checked. */
     fun plotModel(name: String) = prefs.getString("plot_model_$name", "")!!
 
