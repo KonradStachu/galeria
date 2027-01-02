@@ -261,6 +261,59 @@ class ScreensTest {
     }
 
     @Test
+    fun photosAreDeletedFromTheListOfStories() {
+        makeStoryAndTags()
+        app.config.useRecycleBin = true
+        val screen = open(StoriesActivity::class.java)
+        settle(1000)
+        fun dialog() = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+        val photos = screen.findViewById<RecyclerView>(R.id.extras_list).getChildAt(0).findViewById<RecyclerView>(R.id.story_photos)
+        val button = screen.findViewById<TextView>(R.id.photos_delete)
+        assertTrue("nothing marked", !button.isShown && "Przytrzymaj zdjęcie, aby zaznaczyć je do usunięcia." in texts(screen.window.decorView))
+        photos.getChildAt(0).performLongClick()
+        settle(200)
+        assertEquals("Usuń 1 zdjęcie" to true, button.text.toString() to button.isShown)
+        // now a tap marks as well, and does not open the story
+        photos.getChildAt(1).performClick()
+        settle(200)
+        assertEquals("Usuń 2 zdjęcia", button.text.toString())
+        assertTrue(photos.getChildAt(0).isSelected && photos.getChildAt(1).isSelected && !photos.getChildAt(2).isSelected && shadowOf(screen).nextStartedActivity == null)
+        shoot(screen, "stories_marked")
+        photos.getChildAt(1).performClick()
+        button.performClick()
+        settle(300)
+        assertTrue("${texts(dialog().window!!.decorView)}", "Przenieść to zdjęcie do kosza? Zniknie też z historii." in texts(dialog().window!!.decorView))
+        // a copy of the photo keeps its place in the story, without one the story is shorter
+        fun size() = background { Extras.dao(app).allStoryItems() }.size
+        val first = path("rynek_02.png")
+        background {
+            val key = Extras.index(app, listOf(first)).getValue(first)
+            File(first).copyTo(File(path("Ninja/kopia rynku.png")))
+            Extras.index(app, listOf(path("Ninja/kopia rynku.png")))
+            File(first).delete()
+            screen.forgetInStories(setOf(key))
+            assertEquals(3, Extras.dao(app).allStoryItems().size)
+            File(path("Ninja/kopia rynku.png")).delete()
+            screen.forgetInStories(setOf(key))
+        }
+        assertEquals(2, size())
+
+        // on the full screen, but not among pages of a comic
+        val story = background { Extras.dao(app).allStories() }.single().id
+        RandomActivity.startStory(screen, story)
+        val viewer = open(RandomActivity::class.java, shadowOf(screen).nextStartedActivity)
+        settle(800)
+        shoot(viewer, "story_delete")
+        viewer.findViewById<View>(R.id.random_delete).let { assertTrue(it.isShown && it.hasOnClickListeners()) }
+        assertEquals("1/2", viewer.findViewById<TextView>(R.id.random_title).text.toString())
+        makeComics()
+        RandomActivity.startComic(screen, path("komiksy/akcja/akcja1"))
+        val comic = open(RandomActivity::class.java, shadowOf(screen).nextStartedActivity)
+        settle(800)
+        assertTrue(!comic.findViewById<View>(R.id.random_delete).isShown)
+    }
+
+    @Test
     fun appOpensTheOnlyFolderByItself() {
         val main = open(MainActivity::class.java)
         settle(2500)

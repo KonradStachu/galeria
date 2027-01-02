@@ -71,4 +71,5 @@
     <item name="plot_repeat" type="id" />
     <item name="plot_delete" type="id" />
     <item name="plot_ok" type="id" />
+    <item name="photos_delete" type="id" />
 </resources>

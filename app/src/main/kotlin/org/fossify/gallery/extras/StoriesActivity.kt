@@ -23,12 +23,22 @@ class StoriesActivity : ExtrasListActivity() {
     private val photoPool = RecyclerView.RecycledViewPool()
     private var stories = emptyList<ResolvedStory>()
     private val storiesAdapter = StoriesAdapter()
+    private val marks: PhotoMarks by lazy { PhotoMarks(this, binding.extrasHolder) { reload() } }
+    private lateinit var hint: org.fossify.commons.views.MyTextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding.extrasToolbar.setTitle(if (added.isEmpty()) R.string.stories else R.string.add_to_story)
         binding.extrasList.layoutManager = LinearLayoutManager(this)
         binding.extrasList.adapter = storiesAdapter
+        val margin = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.activity_margin)
+        hint = org.fossify.commons.views.MyTextView(this).apply {
+            setText(R.string.photos_hold)
+            setTextColor(getProperTextColor())
+            alpha = 0.7f
+            setPadding(margin, 0, margin, margin / 2)
+        }
+        binding.extrasHeader.addView(hint)
         if (folder.isNotEmpty()) binding.extrasToolbar.title = "${getString(R.string.stories)}: ${folder.getFilenameFromPath()}"
     }
 
@@ -45,6 +55,8 @@ class StoriesActivity : ExtrasListActivity() {
         all.filter { story -> folder.isEmpty() || story.paths.any { with(FolderTree) { it.isInside(folder) } } } to all.isEmpty()
     }) { (it, areNone) ->
         stories = it
+        marks.keepOnly(it.flatMap { story -> story.paths }.toSet())
+        binding.extrasHeader.beVisibleIf(it.isNotEmpty() && added.isEmpty())
         binding.extrasPlaceholder.setText(if (areNone) R.string.stories_empty else R.string.stories_empty_here)
         storiesAdapter.notifyDataSetChanged()
         binding.extrasPlaceholder.beVisibleIf(it.isEmpty())
@@ -117,10 +129,13 @@ class StoriesActivity : ExtrasListActivity() {
         override fun onBindViewHolder(holder: PhotoHolder, position: Int) {
             holder.image.contentDescription = "${position + 1}/${item.paths.size}"
             holder.image.showPhoto(item.paths[position], 300)
-            holder.image.setOnClickListener { open(item) }
+            if (added.isEmpty()) marks.follow(holder.image, item.paths[position]) { open(item) } else holder.image.setOnClickListener { open(item) }
         }
 
-        override fun onViewRecycled(holder: PhotoHolder) = holder.image.showPhoto(null)
+        override fun onViewRecycled(holder: PhotoHolder) {
+            marks.drop(holder.image)
+            holder.image.showPhoto(null)
+        }
     }
 
     companion object {

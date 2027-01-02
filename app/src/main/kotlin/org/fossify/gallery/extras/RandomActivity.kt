@@ -76,11 +76,14 @@ class RandomActivity : SimpleActivity() {
             hide(WindowInsetsCompat.Type.statusBars())
             isAppearanceLightNavigationBars = false
         }
-        listOf(binding.randomBack, binding.randomAuto, binding.randomLike, binding.randomFire, binding.randomTags, binding.randomFilmPlay, binding.randomFilmSound)
+        listOf(binding.randomBack, binding.randomAuto, binding.randomLike, binding.randomFire, binding.randomTags, binding.randomDelete, binding.randomFilmPlay, binding.randomFilmSound)
             .forEach { it.applyColorFilter(Color.WHITE) }
 
         binding.randomPager.isVertical = comic != null
         binding.randomStory.beVisibleIf(comic == null)
+        // without a page the numbers of the others would change, and with them what a comic is
+        binding.randomDelete.beVisibleIf(comic == null)
+        binding.randomDelete.setOnClickListener { deleteCurrent() }
         binding.randomPager.adapter = pagesAdapter
         binding.randomPager.addOnPageChangeListener(object : ViewPager.SimpleOnPageChangeListener() {
             override fun onPageSelected(position: Int) = pageShown(position)
@@ -276,6 +279,41 @@ class RandomActivity : SimpleActivity() {
         binding.randomFire.showFire(fire)
         binding.randomLike.setImageResource(if (value) R.drawable.ic_heart_filled_vector else R.drawable.ic_heart_outline_vector)
         binding.randomLike.applyColorFilter(if (value) LIKED_COLOR else Color.WHITE)
+    }
+
+    private fun deleteCurrent() {
+        val path = current()?.path ?: return
+        pause()
+        deletePhotos(listOf(path), before = {
+            // it is read from its file all the time
+            film?.release()
+            film = null
+        }) {
+            if (isDestroyed) return@deletePhotos
+            if (File(path).exists()) showFilm() else forget(path)
+        }
+    }
+
+    /** The next one takes its place, and a story gets shorter. */
+    private fun forget(path: String) {
+        shownPath = null
+        val at = binding.randomPager.currentItem
+        val changed = HashMap<PlayUnit, PlayUnit>()
+        val left = pages.filter { it.path != path }.map { page ->
+            val unit = if (path in page.unit.paths) changed.getOrPut(page.unit) { page.unit.copy(paths = page.unit.paths - path) } else page.unit
+            Page(page.path, unit, unit.paths.indexOf(page.path), page.round)
+        }
+        val before = pages.take(at).count { it.path == path }
+        pages.clear()
+        pages.addAll(left)
+        if (pages.isEmpty() && bag != null) append(bag?.next() ?: return finish())
+        if (pages.isEmpty()) return finish()
+        binding.randomPager.adapter = null
+        binding.randomPager.adapter = pagesAdapter
+        val now = (at - before).coerceIn(0, pages.lastIndex)
+        binding.randomPager.setCurrentItem(now, false)
+        pageShown(now)
+        showBars(true)
     }
 
     private fun toggleFire() {

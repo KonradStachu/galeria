@@ -324,6 +324,9 @@ abstract class ExtrasDao {
     @Query("SELECT * FROM story_items ORDER BY storyId, position")
     abstract fun allStoryItems(): List<StoryItem>
 
+    @Query("DELETE FROM story_items WHERE ckey IN (:keys)")
+    abstract fun forgetInStories(keys: List<String>)
+
     @Query("SELECT * FROM story_items WHERE ckey = :key")
     abstract fun storyItemsWith(key: String): List<StoryItem>
 

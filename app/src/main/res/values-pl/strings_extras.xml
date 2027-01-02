@@ -622,4 +622,24 @@
     <string name="plot_delete_question">Usunąć opis fabuły? Tagi zostaną. AI napisze nowy opis, gdy następnym razem otagujesz ten komiks.</string>
     <string name="plot_deleted">Usunięto opis fabuły</string>
     <string name="plot_repeating">AI czyta ten komiks od nowa. Postęp widać w zakładce AI.</string>
+    <plurals name="photos_delete">
+        <item quantity="one">Usuń %d zdjęcie</item>
+        <item quantity="few">Usuń %d zdjęcia</item>
+        <item quantity="many">Usuń %d zdjęć</item>
+        <item quantity="other">Usuń %d zdjęcia</item>
+    </plurals>
+    <plurals name="photos_delete_bin">
+        <item quantity="one">Przenieść to zdjęcie do kosza? Zniknie też z historii.</item>
+        <item quantity="few">Przenieść %d zdjęcia do kosza? Znikną też z historii.</item>
+        <item quantity="many">Przenieść %d zdjęć do kosza? Znikną też z historii.</item>
+        <item quantity="other">Przenieść %d zdjęcia do kosza? Znikną też z historii.</item>
+    </plurals>
+    <plurals name="photos_delete_forever">
+        <item quantity="one">Usunąć to zdjęcie na stałe? Kosz jest wyłączony, więc nie da się tego cofnąć.</item>
+        <item quantity="few">Usunąć %d zdjęcia na stałe? Kosz jest wyłączony, więc nie da się tego cofnąć.</item>
+        <item quantity="many">Usunąć %d zdjęć na stałe? Kosz jest wyłączony, więc nie da się tego cofnąć.</item>
+        <item quantity="other">Usunąć %d zdjęcia na stałe? Kosz jest wyłączony, więc nie da się tego cofnąć.</item>
+    </plurals>
+    <string name="photos_deleted">Usunięto</string>
+    <string name="photos_hold">Przytrzymaj zdjęcie, aby zaznaczyć je do usunięcia.</string>
 </resources>

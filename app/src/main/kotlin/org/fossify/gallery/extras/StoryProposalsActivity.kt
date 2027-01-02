@@ -32,6 +32,7 @@ class StoryProposalsActivity : ExtrasListActivity() {
     private var copies = emptyList<List<String>>()
     private lateinit var allCopies: MaterialButton
     private val photoPool = RecyclerView.RecycledViewPool()
+    private val marks: PhotoMarks by lazy { PhotoMarks(this, binding.extrasHolder) { reload() } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -39,7 +40,7 @@ class StoryProposalsActivity : ExtrasListActivity() {
         addCancel(binding.extrasToolbar)
         val margin = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.activity_margin)
         binding.extrasHeader.addView(MyTextView(this).apply {
-            setText(R.string.agent_stories_check)
+            text = getString(R.string.agent_stories_check) + "\n" + getString(R.string.photos_hold)
             setTextColor(getProperTextColor())
             alpha = 0.7f
             setPadding(margin, 0, margin, margin / 2)
@@ -68,6 +69,7 @@ class StoryProposalsActivity : ExtrasListActivity() {
     private fun reload() = load({ StoryFinder.last(this) }) { found ->
         stories = found?.stories.orEmpty()
         more = found?.more.orEmpty()
+        marks.keepOnly((stories.flatten() + more.flatMap { it.whole }).toSet())
         // straight to where something is
         if (!isOpened && stories.isEmpty() && more.isNotEmpty()) isMore = true
         isOpened = true
@@ -211,11 +213,14 @@ class StoryProposalsActivity : ExtrasListActivity() {
             holder.image.contentDescription = "${position + 1}/${story.size}"
             holder.image.showPhoto(story[position], 300)
             // what would be new in the story
-            holder.image.foreground = if (story[position] in added) GradientDrawable().apply { setStroke((3 * dp).toInt(), TagManagerActivity.ACCEPT_COLOR) } else null
-            holder.image.setOnClickListener { RandomActivity.startList(this@StoryProposalsActivity, story, position) }
+            val isNew = if (story[position] in added) GradientDrawable().apply { setStroke((3 * dp).toInt(), TagManagerActivity.ACCEPT_COLOR) } else null
+            marks.follow(holder.image, story[position], isNew) { RandomActivity.startList(this@StoryProposalsActivity, story, holder.bindingAdapterPosition.coerceAtLeast(0)) }
         }
 
-        override fun onViewRecycled(holder: PhotoHolder) = holder.image.showPhoto(null)
+        override fun onViewRecycled(holder: PhotoHolder) {
+            marks.drop(holder.image)
+            holder.image.showPhoto(null)
+        }
     }
 
     private companion object {

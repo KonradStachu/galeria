@@ -63,6 +63,16 @@
                 android:textColor="@android:color/white"
                 android:textStyle="bold"
                 android:visibility="gone" />
+
+            <ImageView
+                android:id="@+id/random_delete"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/delete"
+                android:padding="12dp"
+                android:src="@drawable/ic_delete_vector"
+                android:visibility="gone" />
         </LinearLayout>
     </LinearLayout>
 

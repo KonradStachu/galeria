@@ -606,4 +606,18 @@
     <string name="plot_delete_question">Delete the plot? Tags stay. AI will write a new one the next time you tag this comic.</string>
     <string name="plot_deleted">The plot is deleted</string>
     <string name="plot_repeating">AI reads this comic anew. See the AI tab for progress.</string>
+    <plurals name="photos_delete">
+        <item quantity="one">Delete %d photo</item>
+        <item quantity="other">Delete %d photos</item>
+    </plurals>
+    <plurals name="photos_delete_bin">
+        <item quantity="one">Move this photo to the recycle bin? It will also be gone from stories.</item>
+        <item quantity="other">Move %d photos to the recycle bin? They will also be gone from stories.</item>
+    </plurals>
+    <plurals name="photos_delete_forever">
+        <item quantity="one">Delete this photo forever? The recycle bin is off, so this cannot be undone.</item>
+        <item quantity="other">Delete %d photos forever? The recycle bin is off, so this cannot be undone.</item>
+    </plurals>
+    <string name="photos_deleted">Deleted</string>
+    <string name="photos_hold">Hold a photo to mark it for deletion.</string>
 </resources>
