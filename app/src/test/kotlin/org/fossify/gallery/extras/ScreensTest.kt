@@ -4445,7 +4445,7 @@ class ScreensTest {
     @Test
     fun theWholeCoverIsShown() {
         fun shape(width: Int, height: Int) = WholeCover().transform(app, com.bumptech.glide.load.resource.SimpleResource(Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)).let { it as com.bumptech.glide.load.engine.Resource<Bitmap> }, 200, 290).get().let { it.width to it.height }
-        assertEquals("narrower", 188 to 290, shape(650, 1000))
+        assertEquals("narrower", 186 to 290, shape(640, 1000))
         assertEquals("wider", 200 to 267, shape(750, 1000))
         assertEquals("the beginning of a strip", 200 to 290, shape(800, 8000))
     }

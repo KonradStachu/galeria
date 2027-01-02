@@ -144,6 +144,7 @@
     <string name="order_newest">Newest first</string>
     <string name="tags_expand">Show tags</string>
     <string name="agent">AI agent</string>
+    <string name="agent_stopping">Stopping… What is done already will be saved</string>
     <string name="agent_stop">Stop</string>
     <string name="agent_preparing">Preparing…</string>
     <string name="agent_looking">Looking at photos: %1$d of %2$d</string>

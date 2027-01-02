@@ -95,6 +95,9 @@ object Agent {
         ContextCompat.startForegroundService(context, Intent(context, AgentService::class.java))
     }
 
+    /** Told to stop, but what it is in the middle of has to end first. */
+    val isStopping get() = isStopped && state.isBusy
+
     /** Whatever has been looked at so far still gets its tags. The next run goes on from there. */
     fun stop() {
         isStopped = true

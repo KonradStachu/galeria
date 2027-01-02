@@ -74,6 +74,12 @@ std::unique_ptr<Reader> Reader::open(const std::string & path, const std::string
     eyes_params.print_timings = false;
     eyes_params.n_threads = threads;
     eyes_params.warmup = false;
+    // looking at a page takes long and cannot be given up otherwise. Asked about each step, and only some are waited for, which costs nothing
+    eyes_params.cb_eval = [](ggml_tensor *, bool is_asking, void * self) {
+        auto * reader = static_cast<Reader *>(self);
+        return is_asking ? ++reader->steps % 32 == 0 : !reader->stopped.load();
+    };
+    eyes_params.cb_eval_user_data = reader.get();
     reader->eyes = mtmd_init_from_file(eyes_path.c_str(), reader->model, eyes_params);
     if (!reader->eyes || !mtmd_support_vision(reader->eyes)) {
         error = "eyes";
@@ -128,6 +134,8 @@ std::string Reader::read(const std::vector<Page> & pages, const std::string & qu
     const size_t count = mtmd_input_chunks_size(chunks.get());
     for (size_t i = 0; i < count; i++) {
         if (stopped || mtmd_helper_eval_chunk_single(eyes, context, mtmd_input_chunks_get(chunks.get(), i), place, 0, BATCH, i + 1 == count, &place)) return "";
+        // what was seen of a page given up is worth nothing
+        if (stopped) return "";
         progress((float) (i + 1) / count);
     }
 

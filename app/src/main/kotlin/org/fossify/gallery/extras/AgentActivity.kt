@@ -28,7 +28,7 @@ import org.fossify.gallery.extensions.config
 
 const val GREEN = 0xFF2E7D32.toInt()
 
-fun describe(context: Context, state: Agent.State): String = when (state.phase) {
+fun describe(context: Context, state: Agent.State): String = if (Agent.isStopping && state.isBusy) context.getString(R.string.agent_stopping) else when (state.phase) {
     Agent.Phase.IDLE -> ""
     Agent.Phase.LOOKING -> when {
         state.total == 0 -> context.getString(R.string.agent_preparing)
@@ -150,6 +150,7 @@ class AgentActivity : ExtrasListActivity() {
         binding.extrasButton.setOnClickListener {
             Agent.stop()
             binding.extrasButton.isEnabled = false
+            status.text = describe(this, Agent.state)
         }
     }
 

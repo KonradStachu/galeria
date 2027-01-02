@@ -144,6 +144,7 @@
     <string name="order_newest">Od najnowszych</string>
     <string name="tags_expand">Pokaż tagi</string>
     <string name="agent">Agent AI</string>
+    <string name="agent_stopping">Zatrzymuję… To, co już zrobione, zostanie zapisane</string>
     <string name="agent_stop">Zatrzymaj</string>
     <string name="agent_preparing">Przygotowuję się…</string>
     <string name="agent_looking">Oglądam zdjęcia: %1$d z %2$d</string>

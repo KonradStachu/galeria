@@ -48,4 +48,5 @@ private:
     mtmd_context * eyes = nullptr;
     const llama_vocab * words = nullptr;
     std::atomic<bool> stopped{false};
+    int steps = 0;
 };
