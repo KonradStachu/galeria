@@ -47,6 +47,9 @@ class TagManagerActivity : ExtrasListActivity() {
     private var byTag = emptyMap<String, Row>()
     private var banned = emptySet<String>()
     private var meanings = emptyMap<String, String>()
+
+    // on how many photos of this phone each tag was refused
+    private var refusals = emptyMap<String, Int>()
     private var recipes = emptyList<RecipePart>()
 
     // own tags that a banned word of the AI stands for
@@ -439,6 +442,8 @@ class TagManagerActivity : ExtrasListActivity() {
         val given = Extras.tagsOf(this, tagged.paths).values.flatten().distinct()
         val counts = given.groupingBy { it.tag }.eachCount()
         val undecided = given.filter { it.source == TAG_FROM_AGENT }.groupingBy { it.tag }.eachCount()
+        val here = Extras.index(this, tagged.paths).values.toHashSet()
+        refusals = dao.rejected().filter { it.ckey in here }.groupingBy { it.tag }.eachCount()
         recipes = dao.recipes()
         meanings = recipes.groupBy { it.tag }.mapValues { recipeText(it.value) }
         if (library.isEmpty()) library = Library.read(this)
@@ -465,7 +470,8 @@ class TagManagerActivity : ExtrasListActivity() {
         if (row.isLiked) dao.unlikeTag(row.tag) else dao.likeTags(listOf(LikedTag(row.tag)))
     }) { reload() }
 
-    private fun showMenu(view: View, row: Row) = load({ RefusedActivity.count(this, row.tag) }) { refused ->
+    private fun showMenu(view: View, row: Row) {
+        val refused = refusals[row.tag] ?: 0
         PopupMenu(this, view).apply {
             menu.add(0, 6, 0, R.string.tag_photos)
             menu.add(0, 1, 1, org.fossify.commons.R.string.rename)

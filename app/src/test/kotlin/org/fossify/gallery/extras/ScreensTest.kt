@@ -2690,7 +2690,7 @@ class ScreensTest {
         assertTrue("12 z 20" in screen.findViewById<TextView>(R.id.ai_summary).text)
         val facts = screen.findViewById<TextView>(R.id.ai_facts).text.toString()
         assertTrue(facts, "czekające na decyzję: 1" in facts && "czekających: 60%" in facts && "przykładami: 1" in facts)
-        assertEquals("the weakest first", listOf("hood", "trafne: 3 z 10", "30%", "sword", "trafne: 9 z 10", "90%"), texts(list))
+        assertEquals("the weakest first", listOf("hood", "trafne: 3 z 10, odrzucone: 7", "30%", "sword", "trafne: 9 z 10, odrzucone: 1", "90%"), texts(list))
         screen.findViewById<ViewGroup>(R.id.ai_order).getChildAt(1).performClick()
         settle(500)
         assertEquals("sword", texts(list)[0])
@@ -4820,6 +4820,13 @@ class ScreensTest {
         }
         background { Extras.changeTags(app, mine.map { path(it.removePrefix("DCIM/")) }, setOf("moje"), emptySet()) }
         refuse(sure, no1, no2)
+        // in the menu of the tag, with how many there are
+        val manager = open(TagManagerActivity::class.java)
+        settle(1000)
+        find(manager.window.decorView, View::class.java) { it.id == R.id.tag_menu && it.isShown }!!.performClick()
+        settle(300)
+        val popup = org.robolectric.shadows.ShadowPopupMenu.getLatestPopupMenu().menu
+        assertTrue((0 until popup.size()).any { popup.getItem(it).title.toString() == "Odrzucone (3)" })
         val eyes = LikenessEyes(background { knownTags(app) }.size)
         fun run() = background { Agent.work(app, null, Agent.Job.ANALYZE) { eyes } }.also { assertEquals(Agent.state.error, Agent.Phase.DONE, Agent.state.phase) }
         fun sourceOn(path: String) = background { Extras.tagsOf(app, listOf(path))[path].orEmpty() }.firstOrNull { it.tag == "moje" }?.source

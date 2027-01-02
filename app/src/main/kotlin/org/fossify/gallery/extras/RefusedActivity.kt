@@ -175,7 +175,5 @@ class RefusedActivity : ExtrasListActivity() {
             val index = Extras.index(context, paths)
             return paths.filter { index[it] in refused }.distinctBy(index::get).map { Triple(it, comics[it] ?: it, index.getValue(it)) }
         }
-
-        fun count(context: Context, tag: String) = read(context, tag).size
     }
 }
