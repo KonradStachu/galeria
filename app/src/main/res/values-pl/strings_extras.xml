@@ -426,6 +426,11 @@
     <string name="comics_no_model">nie ma plików modelu do komiksów albo są uszkodzone</string>
     <string name="comics_model_help">Ten agent potrzebuje dużego modelu, który nie mieści się w aplikacji. Pobierz dwa pliki przeglądarką, najlepiej przez Wi-Fi, i zostaw je w folderze Pobrane. Galeria sama je znajdzie. Nadal nie łączy się z internetem.</string>
     <string name="comics_little_memory">Ten telefon ma mało pamięci, więc system może przerwać pracę tego agenta.</string>
+    <string name="comics_move_question">Pliki modelu do komiksów leżą w Pobranych, gdzie łatwo je przypadkiem usunąć. Przenieść je do folderu kopii (%s)?</string>
+    <string name="comics_move">Przenieś</string>
+    <string name="comics_keep">Zostaw</string>
+    <string name="comics_moved">Pliki przeniesione</string>
+    <string name="comics_not_moved">Nie udało się przenieść plików, zostają w Pobranych</string>
     <string name="comics_file">Plik %1$d z 2 (%2$s)</string>
     <string name="comics_download">Pobierz w przeglądarce</string>
     <string name="comics_file_ready">Gotowy</string>

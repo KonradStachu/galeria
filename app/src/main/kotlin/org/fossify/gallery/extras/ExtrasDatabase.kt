@@ -207,6 +207,10 @@ abstract class ExtrasDao {
     @Query("SELECT tag FROM main_tags UNION SELECT DISTINCT tag FROM tags WHERE source <> 1")
     abstract fun mainTags(): List<String>
 
+    /** Accepted as official, without those only given by hand somewhere. */
+    @Query("SELECT tag FROM main_tags")
+    abstract fun acceptedTags(): List<String>
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     abstract fun addMainTags(tags: List<MainTag>)
 
@@ -1074,6 +1078,7 @@ abstract class ExtrasDatabase : RoomDatabase() {
         fun closeForTests() = synchronized(this) {
             db?.close()
             db = null
+            Extras.forgetSeen()
         }
     }
 }

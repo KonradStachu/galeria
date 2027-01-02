@@ -19,6 +19,8 @@ import org.fossify.commons.extensions.beGone
 import org.fossify.commons.extensions.beVisible
 import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.getProperTextColor
+import org.fossify.commons.extensions.toast
+import org.fossify.commons.extensions.getAlertDialogBuilder
 import org.fossify.commons.models.RadioItem
 import org.fossify.commons.views.MyTextView
 import org.fossify.gallery.R
@@ -120,8 +122,10 @@ class AgentActivity : ExtrasListActivity() {
             AgentPickActivity.start(this, Agent.Job.STORIES)
         }
         comics = card(R.id.agent_comics, R.drawable.ic_comic_vector, R.string.agent_comics, R.string.agent_comics_help) {
-            load({ PlotModel.ready(this) != null }) { isReady ->
-                if (isReady) AgentPickActivity.start(this, Agent.Job.COMICS) else startActivity(android.content.Intent(this, PlotModelActivity::class.java))
+            load({ (PlotModel.ready(this) != null) to PlotModel.isInDownloads(this) }) { (isReady, isInDownloads) ->
+                if (!isReady) startActivity(android.content.Intent(this, PlotModelActivity::class.java))
+                else if (isInDownloads && !config.keepsPlotModel) askToMove()
+                else AgentPickActivity.start(this, Agent.Job.COMICS)
             }
         }
         one = card(R.id.agent_one_character, R.drawable.ic_agent_plain_vector, R.string.one_character, R.string.one_character_help) { oneSwitch.toggle() }
@@ -186,6 +190,23 @@ class AgentActivity : ExtrasListActivity() {
         card.icon.applyColorFilter(ink)
         card.title.setTextColor(ink)
         card.text.setTextColor(ink)
+    }
+
+    /** Asked until the answer is no. */
+    private fun askToMove() {
+        val question = getString(R.string.comics_move_question, AutoBackup.folder(this).path.substringAfter("/0/"))
+        getAlertDialogBuilder().setMessage(question)
+            .setPositiveButton(R.string.comics_move) { _, _ ->
+                load({ PlotModel.move(this) }) { isMoved ->
+                    toast(if (isMoved) R.string.comics_moved else R.string.comics_not_moved, android.widget.Toast.LENGTH_LONG)
+                    AgentPickActivity.start(this, Agent.Job.COMICS)
+                }
+            }
+            .setNegativeButton(R.string.comics_keep) { _, _ ->
+                config.keepsPlotModel = true
+                AgentPickActivity.start(this, Agent.Job.COMICS)
+            }
+            .show()
     }
 
     private fun chooseAnalysis() {

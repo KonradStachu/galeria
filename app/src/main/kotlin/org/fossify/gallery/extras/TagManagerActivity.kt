@@ -65,6 +65,11 @@ class TagManagerActivity : ExtrasListActivity() {
 
     private var side = Side.WORDS
     private var areComics = false
+    private var plotWords = emptyList<String>()
+
+    // the files, which take the longest. They do not change because of what is done to tags here
+    private var files: Extras.Tagged? = null
+    private var filesAt = 0L
     private val Row.side get() = if (isComic) Side.COMICS else if (isCharacter) Side.CHARACTERS else Side.WORDS
     private lateinit var sorts: ChipGroup
 
@@ -252,7 +257,7 @@ class TagManagerActivity : ExtrasListActivity() {
     private fun acceptEverywhere(row: Row) = ConfirmationDialog(this, getString(R.string.tag_accept_everywhere, row.tag, row.waiting), positive = R.string.tag_accept) {
         load({
             val dao = Extras.dao(this)
-            val comics = comicKeys()
+            val comics = files?.comicKeys ?: Extras.tagged(this).comicKeys
             dao.acceptGuesses(row.tag, dao.rowsWithTag(row.tag).filter { it.source == TAG_FROM_AGENT && (it.ckey in comics) == row.isComic }.map { it.ckey })
         }) { reload() }
     }
@@ -275,7 +280,7 @@ class TagManagerActivity : ExtrasListActivity() {
         val all = when (kind) {
             Kind.ALL -> library
             Kind.CHARACTERS -> library.filter { it.isCharacter }
-            Kind.COMICS -> PlotTags.words(this).map { LibraryTag(it, 0, false) }
+            Kind.COMICS -> plotWords.map { LibraryTag(it, 0, false) }
             // also own words, which the library does not have
             Kind.BANNED -> library.filter { it.tag in banned }.associateBy { it.tag }.let { known -> banned.map { known[it] ?: LibraryTag(it, 0, false) } }
         }
@@ -444,14 +449,23 @@ class TagManagerActivity : ExtrasListActivity() {
         val liked = dao.likedTags().toSet()
         val main = dao.mainTags().toSet()
         // only what is on this phone, a tag may also belong to photos deleted long ago
-        val tagged = Extras.tagged(this)
+        val now = android.os.SystemClock.elapsedRealtime()
+        val tagged = files?.takeIf { now - filesAt < FILES_TIME } ?: Extras.tagged(this).also {
+            files = it
+            filesAt = now
+        }
         closed = tagged.closed
-        val comics = comicKeys()
+        val comics = tagged.comicKeys
         areComics = comics.isNotEmpty()
-        val (onComics, given) = Extras.tagsOf(this, tagged.paths).values.flatten().distinct().partition { it.ckey in comics }
+        plotWords = PlotTags.words(this)
+        val here = tagged.keys.values.toHashSet()
+        val everywhere = dao.allTags()
+        val (onComics, given) = everywhere.filter { it.ckey in here }.partition { it.ckey in comics }
+        // a word only put on comics is still a proposal when the agent sees it on photos
+        val onPhotos = everywhere.filter { it.source != TAG_FROM_AGENT && it.ckey !in comics }.mapTo(HashSet()) { it.tag }
+        val mainOfPhotos = onPhotos + (dao.acceptedTags() - PlotTags.onlyForComics(this, onPhotos))
         val counts = given.groupingBy { it.tag }.eachCount()
         val undecided = given.filter { it.source == TAG_FROM_AGENT }.groupingBy { it.tag }.eachCount()
-        val here = Extras.index(this, tagged.paths).values.toHashSet()
         refusals = dao.rejected().filter { it.ckey in here }.groupingBy { it.tag }.eachCount()
         recipes = dao.recipes()
         meanings = recipes.groupBy { it.tag }.mapValues { recipeText(it.value) }
@@ -464,7 +478,7 @@ class TagManagerActivity : ExtrasListActivity() {
         // what is only on comics would be there with a zero
         val elsewhere = comicRows.mapTo(HashSet()) { it.tag }
         (dao.tagCounts().map { it.tag } + liked + main).distinct().filter { it in counts || it !in elsewhere }
-            .map { Row(it, counts[it] ?: 0, it in liked, it in main, meanings[it], undecided[it] ?: 0, it in characters) }.plus(comicRows)
+            .map { Row(it, counts[it] ?: 0, it in liked, it in mainOfPhotos, meanings[it], undecided[it] ?: 0, it in characters) }.plus(comicRows)
             .also { list ->
                 byTag = list.sortedBy { !it.isComic }.associateBy { it.tag }
                 banned = dao.bannedTags().toSet()
@@ -481,8 +495,6 @@ class TagManagerActivity : ExtrasListActivity() {
         drawKinds()
         show()
     }
-
-    private fun comicKeys(): Set<String> = Extras.index(this, Extras.comics(this).map { it.path }).values.toHashSet()
 
     /** A word accepted on comics is not looked for on photos. */
     private fun keepForComics(tag: String) {
@@ -715,6 +727,7 @@ class TagManagerActivity : ExtrasListActivity() {
 
     companion object {
         private const val SEARCHED = "searched"
+        private const val FILES_TIME = 60_000L
 
         fun toAccept(context: android.content.Context, tags: List<String>) =
             android.content.Intent(context, TagManagerActivity::class.java).putExtra(SEARCHED, tags.toTypedArray())

@@ -360,8 +360,10 @@ object Agent {
 
         // a comic shows different things on each page, so what it is tagged with teaches nothing about single photos
         val comics = comicKeys(context)
-        val onlyForComics = PlotTags.onlyForComics(context, own.filterKeys { it !in comics }.values.flatten().toSet())
-        val main = (dao.mainTags() + concepts.names).distinct().filter { it !in onlyForComics && it !in FILE_TAGS && !isOffLimits(it) && "*" !in refused[it].orEmpty() && (only == null || it in only) }
+        val types = Folders.types(context)
+        val onPhotos = own.filterKeys { it !in comics && !(it.startsWith(Folders.FOLDER_KEY) && Folders.isAboutComics(it.removePrefix(Folders.FOLDER_KEY), types)) }.values.flatten().toSet()
+        val onlyForComics = PlotTags.onlyForComics(context, onPhotos)
+        val main = (dao.acceptedTags() + onPhotos + concepts.names).distinct().filter { it !in onlyForComics && it !in FILE_TAGS && !isOffLimits(it) && "*" !in refused[it].orEmpty() && (only == null || it in only) }
 
         // accepting one guess on a photo does not mean that the owner has thought about all its other tags
         val accepted = dao.accepted().groupBy({ it.ckey }, { it.tag }).mapValues { it.value.toSet() }

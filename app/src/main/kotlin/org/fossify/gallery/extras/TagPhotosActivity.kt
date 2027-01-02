@@ -145,9 +145,10 @@ class TagPhotosActivity : ExtrasListActivity() {
             val dao = Extras.dao(this)
             chances = dao.openChances().filter { it.tag == tag }.mapTo(HashSet()) { it.ckey }
             val sources = dao.rowsWithTag(tag).filter { !isAccepting || it.source == TAG_FROM_AGENT }.associate { it.ckey to it.source }
-            val comics = Extras.comics(this).associate { it.path to it.pages.first().path }
-            val paths = Extras.tagged(this).paths
-            val index = Extras.index(this, paths)
+            val tagged = Extras.tagged(this)
+            val comics = tagged.comics.associate { it.path to it.pages.first().path }
+            val paths = tagged.paths.filter(tagged.keys::containsKey)
+            val index = tagged.keys
             val decided = if (decision != 0L) dao.decisionPhotos(decision).mapTo(HashSet()) { it.ckey } else null
             val all = paths.filter { areComics == null || (it in comics) == areComics }.filter { if (decided != null) index[it] in decided else index[it] in sources }
             // the surest guesses first, then what is already decided

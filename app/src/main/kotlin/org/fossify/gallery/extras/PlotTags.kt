@@ -177,6 +177,28 @@ object PlotModel {
         return isRight
     }
 
+    /** Found among downloads, where they are easily deleted with everything else. */
+    fun isInDownloads(context: Context): Boolean {
+        val downloads = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS).path
+        return parts.any { part -> find(context, part)?.path?.startsWith("$downloads/") == true }
+    }
+
+    /** To the folder of backups. The content stays the same, so it is not checked again. False when some file is still where it was. */
+    fun move(context: Context): Boolean {
+        val folder = AutoBackup.folder(context)
+        if (!folder.isDirectory && !folder.mkdirs()) return false
+        return parts.all { part ->
+            val old = find(context, part) ?: return@all false
+            val new = File(folder, part.name)
+            if (old.parentFile == folder) return@all true
+            val wasChecked = isChecked(context, part, old)
+            // within one storage this only changes the address, without copying gigabytes
+            val isMoved = !new.exists() && old.renameTo(new)
+            if (isMoved && wasChecked) context.config.setPlotModel(part.name, mark(new))
+            isMoved
+        }
+    }
+
     /** Both files, already checked. */
     fun ready(context: Context): Pair<File, File>? {
         val (words, eyes) = parts.map { part -> find(context, part)?.takeIf { isChecked(context, part, it) } ?: return null }

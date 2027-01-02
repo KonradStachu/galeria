@@ -210,9 +210,10 @@ class RefusedActivity : ExtrasListActivity() {
         private fun read(context: Context, tag: String): List<Triple<String, String, String>> {
             val refused = Extras.dao(context).refusedOn(tag).toHashSet()
             if (refused.isEmpty()) return emptyList()
-            val comics = Extras.comics(context).associate { it.path to it.pages.first().path }
-            val paths = Extras.tagged(context).paths
-            val index = Extras.index(context, paths)
+            val tagged = Extras.tagged(context)
+            val comics = tagged.comics.associate { it.path to it.pages.first().path }
+            val paths = tagged.paths
+            val index = tagged.keys
             return paths.filter { index[it] in refused }.distinctBy(index::get).map { Triple(it, comics[it] ?: it, index.getValue(it)) }
         }
     }

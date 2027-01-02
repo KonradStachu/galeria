@@ -50,7 +50,12 @@ private val OFF_LIMITS = Regex("\\b(loli|shota)(s|con)?\\b")
 fun isOffLimits(tag: String) = OFF_LIMITS.containsMatchIn(tag.lowercase())
 
 /** Each stands at the number that the model has for it. Those off limits have no name. */
-fun knownTags(context: Context): List<KnownTag> = context.assets.open("agent/tags.tsv").bufferedReader().useLines { lines ->
+fun knownTags(context: Context): List<KnownTag> = knownTags?.get() ?: readKnownTags(context).also { knownTags = java.lang.ref.SoftReference(it) }
+
+@Volatile
+private var knownTags: java.lang.ref.SoftReference<List<KnownTag>>? = null
+
+private fun readKnownTags(context: Context): List<KnownTag> = context.assets.open("agent/tags.tsv").bufferedReader().useLines { lines ->
     lines.mapIndexed { i, line ->
         val (name, category, count, use) = line.split('\t')
         KnownTag(i, if (isOffLimits(name)) "" else name, category == "4", count.toInt(), use == "1")

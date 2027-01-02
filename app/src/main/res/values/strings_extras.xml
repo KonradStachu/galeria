@@ -426,6 +426,11 @@
     <string name="comics_no_model">the files of the model for comics are missing or broken</string>
     <string name="comics_model_help">This agent needs a large model that does not fit in the app. Download two files with your browser, best over Wi-Fi, and leave them in the Download folder. The gallery finds them by itself. It still does not connect to the internet.</string>
     <string name="comics_little_memory">This phone has little memory, so the system may stop this agent in the middle of its work.</string>
+    <string name="comics_move_question">The files of the model for comics are among downloads, where they are easily deleted by mistake. Move them to the folder of backups (%s)?</string>
+    <string name="comics_move">Move</string>
+    <string name="comics_keep">Leave</string>
+    <string name="comics_moved">Files moved</string>
+    <string name="comics_not_moved">The files could not be moved and stay among downloads</string>
     <string name="comics_file">File %1$d of 2 (%2$s)</string>
     <string name="comics_download">Download in a browser</string>
     <string name="comics_file_ready">Ready</string>

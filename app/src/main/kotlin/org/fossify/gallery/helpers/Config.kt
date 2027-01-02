@@ -411,6 +411,11 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getInt("plot_seconds", 0)
         set(plotSeconds) = prefs.edit().putInt("plot_seconds", plotSeconds).apply()
 
+    /** The owner wants the model to stay among downloads. */
+    var keepsPlotModel: Boolean
+        get() = prefs.getBoolean("keeps_plot_model", false)
+        set(keepsPlotModel) = prefs.edit().putBoolean("keeps_plot_model", keepsPlotModel).apply()
+
     /** Where a part of the model for comics is, once its content was checked. */
     fun plotModel(name: String) = prefs.getString("plot_model_$name", "")!!
 

@@ -4296,6 +4296,46 @@ class ScreensTest {
         run(path("komiksy"))
         assertEquals("a no stays a no", null, tags(comics[1])["revenge"])
 
+        // what the agent can be asked about is in the library, with words added and without banned ones
+        background { Extras.removeTag(app, "heist") }
+        val library = open(TagManagerActivity::class.java)
+        settle(1000)
+        library.findViewById<com.google.android.material.tabs.TabLayout>(R.id.tag_tabs).getTabAt(2)!!.select()
+        settle(500)
+        find(library.findViewById(R.id.tag_kinds), com.google.android.material.chip.Chip::class.java) { it.text == "Komiks" }!!.performClick()
+        settle(500)
+        shoot(library, "library_comics")
+        val known = library.findViewById<RecyclerView>(R.id.extras_list)
+        assertEquals(words, known.adapter!!.itemCount)
+        assertTrue("fabuła komiksu" in texts(known))
+
+        // a word put only on a comic does not become an official one on photos
+        val photo = path("Ninja/cien.png")
+        background {
+            Extras.changeTags(app, listOf(comics[0]), setOf("armor"), emptySet())
+            val key = Extras.index(app, listOf(photo)).getValue(photo)
+            Extras.dao(app).replaceAgentTags(listOf(key), listOf(TagRow(key, "armor", TAG_FROM_AGENT)))
+        }
+        val after = open(TagManagerActivity::class.java)
+        settle(1000)
+        after.findViewById<com.google.android.material.tabs.TabLayout>(R.id.tag_tabs).getTabAt(1)!!.select()
+        settle(500)
+        val parts = texts(after.window.decorView)
+        assertTrue("$parts", "Propozycje (1)" in parts && "Akceptacja (1)" !in parts)
+
+        // files among downloads can be moved to the backups
+        val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).apply { mkdirs() }
+        PlotModel.parts.forEach { part -> java.io.RandomAccessFile(File(downloads, part.name), "rw").use { it.setLength(part.size) } }
+        background {
+            assertTrue(PlotModel.isInDownloads(app) && PlotModel.ready(app) == null)
+            PlotModel.parts.forEach { app.config.setPlotModel(it.name, File(downloads, it.name).let { file -> "${file.path}|${file.lastModified()}" }) }
+            assertTrue(PlotModel.ready(app) != null)
+            assertTrue(PlotModel.move(app))
+            assertTrue(!PlotModel.isInDownloads(app))
+            assertEquals("not checked again", AutoBackup.folder(app), PlotModel.ready(app)!!.first.parentFile)
+            PlotModel.parts.forEach { File(AutoBackup.folder(app), it.name).delete() }
+        }
+
         // the model is found in the downloads, or the way to it is shown
         val ai = open(AgentActivity::class.java)
         ai.findViewById<View>(R.id.agent_comics).performClick()
@@ -4310,6 +4350,29 @@ class ScreensTest {
         val link = shadowOf(files).nextStartedActivity
         assertEquals("huggingface.co", link.data!!.host)
         assertEquals(Intent.ACTION_VIEW, link.action)
+    }
+
+    @Test
+    fun keysOfManyFilesAreRememberedUntilTheGalleryLoads() {
+        (100 until 160).forEach { picture("DCIM/Ninja/p$it.png", it, 40, 40) }
+        background {
+            fillGalleryCache()
+            Extras.refresh(app)
+            val many = Extras.visibleMedia(app).map { it.path }
+            val one = path("Ninja/p100.png")
+            val first = Extras.index(app, many)
+            assertEquals(many.toSet(), first.keys)
+            File(one).writeBytes(File(path("Ninja/p101.png")).readBytes() + 1)
+            File(one).setLastModified(1_000_000_000_000)
+            assertEquals("not read again", first[one], Extras.index(app, many)[one])
+            val now = Extras.index(app, listOf(one)).getValue(one)
+            assertTrue("a few are always checked", now != first[one])
+            assertEquals(now, Extras.index(app, many)[one])
+            File(one).writeBytes(File(path("Ninja/p102.png")).readBytes() + 2)
+            File(one).setLastModified(1_100_000_000_000)
+            Extras.refresh(app)
+            assertTrue("and all of them when the gallery loads", Extras.index(app, many)[one] != now)
+        }
     }
 
     @Test

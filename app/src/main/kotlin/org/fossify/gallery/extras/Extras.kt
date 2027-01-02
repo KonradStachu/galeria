@@ -29,17 +29,19 @@ object Extras {
     fun dao(context: Context) = ExtrasDatabase.get(context).dao()
 
     /** Photos and GIFs the gallery may show, never from locked, hidden or excluded folders, except [folder] once it is opened. */
-    fun visibleMedia(context: Context, folder: String = "", withVideos: Boolean = false, withComics: Boolean = false): List<Medium> {
+    fun visibleMedia(context: Context, folder: String = "", withVideos: Boolean = false, withComics: Boolean = false, folders: List<String>? = null): List<Medium> {
         val config = context.config
         val media = if (isFavoritesOrBest(folder)) {
             val best = if (folder == BEST) bestPaths(context).toHashSet() else null
             context.mediaDB.getFavorites().filter { !config.isFolderProtected(it.path.getParentPath()) && (best == null || it.path in best) }
         } else {
-            MediaFetcher(context).getFoldersToScan()
+            val wanted = (folders ?: MediaFetcher(context).getFoldersToScan())
                 .filter { folder.isEmpty() || it.isInside(folder) }
                 .filter { it.equals(folder, true) || !config.isFolderProtected(it) }
                 .filter { withComics || it.equals(folder, true) || !Folders.isComic(context, it) }
-                .flatMap { folderMedia(context, it) }
+            // asking about one folder goes through the whole list, so for many it is read once
+            val all = if (wanted.size > 3) context.mediaDB.getAllMedia().groupBy { it.parentPath.lowercase() } else null
+            wanted.flatMap { folderMedia(it, if (all != null) all[it.lowercase()].orEmpty() else context.mediaDB.getMediaFromPath(it)) }
         }
         val showHidden = config.shouldShowHidden
         return media
@@ -49,8 +51,7 @@ object Extras {
     }
 
     /** The gallery's own list can be behind, e.g. right after copying a photo, so the files on disk decide. */
-    private fun folderMedia(context: Context, folder: String): List<Medium> {
-        val known = context.mediaDB.getMediaFromPath(folder)
+    private fun folderMedia(folder: String, known: List<Medium>): List<Medium> {
         val files = File(folder).listFiles() ?: return known
         val byPath = known.associateBy { it.path }
         return files.mapNotNull { file ->
@@ -68,9 +69,41 @@ object Extras {
         }
     }
 
-    /** Makes sure every given file has an up to date content key. Returns path to key. */
+    // keys of files looked at since [seenSince]. Asking the disk about thousands of files takes seconds
+    private val seen = HashMap<String, String>()
+    private var seenSince = 0L
+    private val comicKeys = HashMap<String, Pair<Long, String>>()
+
     @Synchronized
-    fun index(context: Context, paths: List<String>): Map<String, String> {
+    fun forgetSeen() {
+        seen.clear()
+        comicKeys.clear()
+    }
+
+    /**
+     * Makes sure every given file has an up to date content key. Returns path to key. For many files those seen a moment ago are not
+     * checked again, unless [isFresh]: a file changed since then keeps its old key, and its tags, until the gallery is loaded again.
+     */
+    @Synchronized
+    fun index(context: Context, paths: List<String>, isFresh: Boolean = false): Map<String, String> {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (isFresh || now - seenSince > SEEN_TIME) {
+            seen.clear()
+            seenSince = now
+        }
+        if (paths.size <= FEW) return check(context, paths).also { found ->
+            seen.keys.removeAll(paths.toSet())
+            seen.putAll(found)
+        }
+        val (before, left) = paths.partition { it in seen }
+        if (left.isNotEmpty()) seen.putAll(check(context, left))
+        val result = HashMap<String, String>(paths.size * 2)
+        before.forEach { result[it] = seen.getValue(it) }
+        left.forEach { path -> seen[path]?.let { result[path] = it } }
+        return result
+    }
+
+    private fun check(context: Context, paths: List<String>): Map<String, String> {
         val dao = dao(context)
         val known = dao.allKeys().associateBy { it.path }
         val result = HashMap<String, String>(paths.size * 2)
@@ -104,7 +137,12 @@ object Extras {
     }
 
     /** A comic is recognised by its first page, so its tags survive renaming the folder. */
-    private fun comicKey(folder: File) = pagesOf(folder).firstOrNull()?.let { contentKey(it) }?.let { "comic:$it" }
+    private fun comicKey(folder: File): String? {
+        // a page that comes or goes changes the time of the folder
+        val changed = folder.lastModified()
+        comicKeys[folder.path]?.takeIf { it.first == changed }?.let { return it.second }
+        return pagesOf(folder).firstOrNull()?.let { contentKey(it) }?.let { "comic:$it" }?.also { comicKeys[folder.path] = changed to it }
+    }
 
     /** By names, whatever order they are read in: the first one identifies the comic, so it must not change. */
     fun pagesOf(folder: File): List<File> {
@@ -113,7 +151,7 @@ object Extras {
             .sortedWith { a, b -> names.compare(a.name.lowercase(), b.name.lowercase()) }
     }
 
-    fun comics(context: Context): List<Comic> = MediaFetcher(context).getFoldersToScan()
+    fun comics(context: Context, folders: List<String>? = null): List<Comic> = (folders ?: MediaFetcher(context).getFoldersToScan())
         .filter { Folders.isComic(context, it) && !context.config.isFolderProtected(it) }
         .map { Comic(it, ComicOrder.pages(context, it)) }
         .filter { it.pages.isNotEmpty() }
@@ -132,7 +170,7 @@ object Extras {
     /** Runs after the gallery has loaded: notices moved files and brings their hearts back. */
     fun refresh(context: Context) {
         val paths = visibleMedia(context, withVideos = true).map { it.path }
-        val keys = index(context, paths)
+        val keys = index(context, paths, isFresh = true)
         markFiles(context, keys)
         val dao = dao(context)
         val current = paths.toHashSet()
@@ -174,12 +212,17 @@ object Extras {
      * Files and comics whose tags can be gone through. The agent also tags what it is shown one by one, like pages of a comic, and
      * those have to be found too. [closed] counts the photos with guesses in locked, hidden or excluded folders.
      */
-    class Tagged(val paths: List<String>, val closed: Int)
+    class Tagged(val paths: List<String>, val closed: Int, val keys: Map<String, String>, val comics: List<Comic>) {
+        /** Keys of comics. */
+        val comicKeys = comics.mapNotNullTo(HashSet()) { keys[it.path] }
+    }
 
     fun tagged(context: Context): Tagged {
         val config = context.config
         val dao = dao(context)
-        val usual = visibleMedia(context, withVideos = true).map { it.path } + comics(context).map { it.path }
+        val folders = MediaFetcher(context).getFoldersToScan()
+        val comics = comics(context, folders)
+        val usual = visibleMedia(context, withVideos = true, folders = folders).map { it.path } + comics.map { it.path }
         val shown = usual.toHashSet()
         val main = dao.mainTags().toHashSet()
         val guessed = dao.agentTags()
@@ -192,8 +235,10 @@ object Extras {
                 (!config.temporarilyShowExcluded && config.excludedFolders.any { row.path.isInside(it) })
         }
         val waiting = guessed.filter { it.tag in main }.mapTo(HashSet()) { it.ckey }
-        val reachable = index(context, usual + open.map { it.path }).values.toHashSet()
-        return Tagged(usual + open.map { it.path }, closed.map { it.ckey }.distinct().count { it in waiting && it !in reachable })
+        val paths = usual + open.map { it.path }
+        val keys = index(context, paths)
+        val reachable = keys.values.toHashSet()
+        return Tagged(paths, closed.map { it.ckey }.distinct().count { it in waiting && it !in reachable }, keys, comics)
     }
 
     /** All photos or none, and nobody reads the tags in the middle of it. */
@@ -459,5 +504,7 @@ object Extras {
 
     data class ImportResult(val stories: Int, val tags: Int, val reactions: Int)
 
+    private const val FEW = 50
+    private const val SEEN_TIME = 15 * 60_000L
     private const val EXPORT_FORMAT = "galeria-extras"
 }
