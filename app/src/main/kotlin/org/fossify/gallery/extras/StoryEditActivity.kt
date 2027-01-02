@@ -73,7 +73,7 @@ open class StoryEditActivity : ExtrasListActivity() {
         val keys = savedInstanceState?.getStringArrayList(KEYS)
         val added = intent.getStringArrayListExtra(PATHS).orEmpty()
         load({
-            val media = Extras.visibleMedia(this).map { it.path }
+            val media = Extras.visibleMedia(this, withVideos = true).map { it.path }
             val index = Extras.index(this, (media + added).distinct())
             val pathByKey = HashMap<String, String>()
             index.forEach { (path, key) -> pathByKey.putIfAbsent(key, path) }

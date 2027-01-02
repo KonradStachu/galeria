@@ -17,7 +17,7 @@ object AgentCancel {
     fun count(context: Context, note: AgentNote): Int = when {
         note.job.isAboutFolders -> FolderMatcher.last(context)?.matches.orEmpty().size
         note.job == Agent.Job.CHECK_TAGS -> TagCheck.last(context).doubts.size
-        note.job == Agent.Job.STORIES -> StoryFinder.last(context)?.stories.orEmpty().size
+        note.job == Agent.Job.STORIES -> StoryFinder.last(context)?.count ?: 0
         else -> guesses(context, note).size
     }
 

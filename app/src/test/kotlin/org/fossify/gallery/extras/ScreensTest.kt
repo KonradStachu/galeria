@@ -1725,10 +1725,10 @@ class ScreensTest {
         }
     }
 
-    @Test
-    fun theAgentPutsPhotosIntoStories() {
+    /** Photos with "plot1" in their name show one thing, and those with "plot2" another. */
+    private fun plotEyes(): Eyes {
         val names = background { knownTags(app) }.map { it.name }
-        val eyes = object : Eyes {
+        return object : Eyes {
             override fun look(path: String): Sight {
                 val random = kotlin.random.Random(path.substringAfter("/DCIM/").hashCode())
                 val at = Regex("plot(\\d)").find(path)?.groupValues?.get(1)?.toInt()
@@ -1740,6 +1740,69 @@ class ScreensTest {
 
             override fun close() = Unit
         }
+    }
+
+    @Test
+    fun theAgentFindsMoreForStoriesAlsoFilms() {
+        val eyes = plotEyes()
+        listOf("luz x", "plot1 b", "plot1 a", "plot1 c", "luz y", "plot2 b", "plot2 a").forEachIndexed { i, name -> picture("DCIM/Pobrane/$name.png", 40 + i, 300, 200 + 10 * i) }
+        val film = File(path("Pobrane/plot1 film.mp4")).apply { writeText("film") }.path
+        fun here(vararg names: String) = names.map { path("Pobrane/$it") }
+        val (a, b, c) = here("plot1 a.png", "plot1 b.png", "plot1 c.png")
+        background {
+            fillGalleryCache()
+            val keys = Extras.index(app, listOf(a, b))
+            Extras.saveStory(app, null, "", listOf(keys.getValue(a), keys.getValue(b)))
+        }
+        fun run() = background { Agent.work(app, listOf(path("Pobrane")), Agent.Job.STORIES) { eyes } }.also { assertEquals(Agent.state.error, Agent.Phase.DONE, Agent.state.phase) }
+        fun found() = background { StoryFinder.last(app)!! }
+        fun story() = background {
+            val at = Extras.dao(app).allKeys().associate { it.ckey to File(it.path).name }
+            Extras.dao(app).allStoryItems().sortedBy { it.position }.map { at[it.ckey] }
+        }
+        run()
+        assertEquals(listOf(here("plot2 a.png", "plot2 b.png")), found().stories)
+        assertEquals(listOf(listOf(c, film) to listOf(a, b, c, film)), found().more.map { it.photos to it.whole })
+        assertTrue(background { AgentNotes.all(app) }.first().text, "Historie do rozwinięcia: 1, nowe zdjęcia: 2" in background { AgentNotes.all(app) }.first().text)
+
+        val screen = open(StoryProposalsActivity::class.java)
+        settle(800)
+        val tabs = screen.findViewById<ViewGroup>(R.id.story_tabs)
+        assertEquals(listOf("Nowa historia (1)", "Rozwinięcie historii (1)"), texts(tabs))
+        tabs.getChildAt(1).performClick()
+        settle(500)
+        shoot(screen, "ai_stories_more")
+        val list = screen.findViewById<RecyclerView>(R.id.extras_list)
+        assertTrue(texts(list).toString(), "Nowe zdjęcia: 2, teraz w historii: 2" in texts(list))
+        // refused, it is not proposed there again
+        list.getChildAt(0).findViewById<View>(R.id.story_no).performClick()
+        settle(1000)
+        assertTrue(screen.findViewById<View>(R.id.extras_placeholder).isShown)
+        assertEquals("the other tab stays", 1, found().stories.size)
+        run()
+        assertTrue(found().more.isEmpty())
+        // asked about a third time as if nothing had been said
+        File(app.filesDir, "agent_stories_not_joining.json").delete()
+        run()
+        val again = open(StoryProposalsActivity::class.java)
+        settle(800)
+        again.findViewById<ViewGroup>(R.id.story_tabs).getChildAt(1).performClick()
+        settle(500)
+        again.findViewById<RecyclerView>(R.id.extras_list).getChildAt(0).findViewById<View>(R.id.story_yes).performClick()
+        settle(1000)
+        assertEquals(listOf("plot1 a.png", "plot1 b.png", "plot1 c.png", "plot1 film.mp4"), story())
+        assertTrue(found().more.isEmpty())
+        // the film is drawn with its story, and no other film is
+        File(path("Pobrane/inny.mp4")).writeText("inny")
+        background { fillGalleryCache() }
+        val units = background { Extras.playUnits(app, path("Pobrane")) }
+        assertEquals(listOf(a, b, c, film), units.single { it.isStory }.paths)
+        assertTrue(units.none { "inny" in it.paths[0] })
+    }
+
+    @Test
+    fun theAgentPutsPhotosIntoStories() {
+        val eyes = plotEyes()
         // saved one after another, the last page first
         listOf("plot1 c", "plot1 b", "plot1 a", "luz x", "luz y", "plot2 b", "plot2 a", "luz z").forEachIndexed { i, name -> picture("DCIM/Pobrane/$name.png", 40 + i, 300, 200 + 10 * i) }
         background {

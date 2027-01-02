@@ -41,7 +41,10 @@ fun describe(context: Context, state: Agent.State): String = when (state.phase) 
             context.getString(R.string.sort_done, found.matches.count { it.folder != null }, found.matches.size)
         }
     } ?: state.stories?.let {
-        if (it.stories.isEmpty()) context.getString(R.string.agent_stories_none, it.seen) else context.getString(R.string.agent_stories_done, it.stories.size, it.seen)
+        listOfNotNull(
+            if (it.stories.isNotEmpty()) context.getString(R.string.agent_stories_done, it.stories.size, it.seen) else if (it.more.isEmpty()) context.getString(R.string.agent_stories_none, it.seen) else null,
+            it.more.takeIf { more -> more.isNotEmpty() }?.let { more -> context.getString(R.string.agent_more_done, more.size, more.sumOf { one -> one.photos.size }) }
+        ).joinToString("\n")
     } ?: state.expanded?.let { result ->
         listOfNotNull(
             result.found.filter { it.cnt == 0 }.takeIf { it.isNotEmpty() }?.let { none ->

@@ -124,7 +124,7 @@ class RandomActivity : SimpleActivity() {
                 }
 
                 storyId != null -> {
-                    val media = Extras.visibleMedia(this)
+                    val media = Extras.visibleMedia(this, withVideos = true)
                     val keys = Extras.index(this, media.map { it.path })
                     Extras.stories(this, media, keys).filter { it.story.id == storyId }
                         .map { PlayUnit("s:$storyId", it.story.name, it.paths) }

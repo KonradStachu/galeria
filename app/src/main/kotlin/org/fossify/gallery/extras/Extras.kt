@@ -305,13 +305,20 @@ object Extras {
 
     /** Units to draw from in [folder] and its subfolders, or in the whole gallery. */
     fun playUnits(context: Context, folder: String): List<PlayUnit> {
-        val everything = visibleMedia(context)
-        val inFolder = if (folder.isEmpty()) everything else visibleMedia(context, folder)
+        // films are drawn only as a part of their story
+        val inStories = dao(context).allStoryItems().mapTo(HashSet()) { it.ckey }
+        val films = HashSet<String>()
+        fun media(folder: String) = visibleMedia(context, folder, withVideos = true).also { all -> all.filter { it.isVideo() }.mapTo(films) { it.path } }
+        val all = media("")
+        val here = if (folder.isEmpty()) all else media(folder)
+        val keys = index(context, (all + here).map { it.path }.distinct())
+        fun List<Medium>.drawable() = filter { it.path !in films || keys[it.path] in inStories }
+        val everything = all.drawable()
+        val inFolder = here.drawable()
         val media = (everything + inFolder).distinctBy { it.path }
-        val keys = index(context, media.map { it.path })
-        val here = inFolder.map { it.path }
-        val stories = stories(context, media, keys, here.toHashSet())
-        return buildUnits(withoutCopies(here, stories, keys), stories)
+        val paths = inFolder.map { it.path }
+        val stories = stories(context, media, keys, paths.toHashSet())
+        return buildUnits(withoutCopies(paths, stories, keys), stories)
     }
 
     /** A second copy of a photo from a story would come up alone, without the rest of it. */

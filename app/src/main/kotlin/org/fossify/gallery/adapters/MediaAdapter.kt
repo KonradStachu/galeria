@@ -395,7 +395,7 @@ class MediaAdapter(
 
     // selected items are kept in the order they were tapped, which is the order of the story
     private fun createStory() {
-        val paths = getSelectedItems().filter { it.isImage() || it.isGIF() }.map { it.path }
+        val paths = getSelectedItems().filter { it.isImage() || it.isGIF() || it.isVideo() }.map { it.path }
         StoryEditActivity.startWithPhotos(activity, paths)
         finishActMode()
     }

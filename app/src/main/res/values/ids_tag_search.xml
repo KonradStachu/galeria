@@ -55,4 +55,5 @@
     <item name="feed_sound" type="id" />
     <item name="refused_fits" type="id" />
     <item name="tag_second_chance" type="id" />
+    <item name="story_tabs" type="id" />
 </resources>

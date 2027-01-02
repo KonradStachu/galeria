@@ -93,10 +93,33 @@ class LogicTest {
         assertEquals(setOf("/x/1", "/z/3"), Folders.spareCopies(setOf("/x/1", "/y/1", "/y/2", "/y/3", "/z/3", "/q"), listOf(story)))
     }
 
-    private fun page(i: Int, look: Int, time: Long, random: kotlin.random.Random, name: String = "$i-${random.nextInt(100000, 999999)}x"): StoryPage {
-        val x = FloatArray(768) { random.nextFloat() - 0.5f + if (it in look * 60 until look * 60 + 60) 0.45f else 0f }.also(::normalize)
+    private fun page(i: Int, look: Int, time: Long, random: kotlin.random.Random, name: String = "$i-${random.nextInt(100000, 999999)}x", much: Float = 0.45f): StoryPage {
+        val x = FloatArray(768) { random.nextFloat() - 0.5f + if (it in look * 60 until look * 60 + 60) much else 0f }.also(::normalize)
         val guesses = (0..7).associate { look * 10 + it to 0.4f + random.nextFloat() / 2 }.filterKeys { random.nextFloat() < 0.8f } + (900 + random.nextInt(50) to 0.5f)
         return StoryPage("$i", "/d/$name.jpg", time, i, x, guesses, emptySet(), if (look % 2 == 0) 1.41f else 1.5f + random.nextFloat())
+    }
+
+    @Test
+    fun storiesGrowByWhatFitsThem() {
+        val random = kotlin.random.Random(7)
+        // two stories of three, then long after: two more pages of the first one, one of the second, and loose photos
+        val looks = listOf(0, 0, 0, 1, 1, 1) + List(200) { 4 + it % 8 } + listOf(0, 0, 1, 2, 3)
+        val pages = looks.mapIndexed { i, look -> page(i, look, i * 20_000L, random, much = 0.8f) }
+        val stories = listOf(pages.subList(0, 3), pages.subList(3, 6))
+        val usual = StoryFinder.learn(emptyList(), emptyList())
+        val chanceOf = { a: StoryPage, b: StoryPage -> StoryFinder.chance(usual, StoryFinder.anyTime(StoryFinder.clues(a, b) { 5f })) }
+        val late = pages.takeLast(5)
+        val groups = listOf(late.take(2)) + late.drop(2).map { listOf(it) }
+        fun found(isRefused: (Int, StoryPage) -> Boolean) = StoryFinder.extend(groups, stories, isRefused, chanceOf).mapValues { (_, list) -> list.map { it.rank } }
+        println("GROW " + groups.map { g -> stories.map { s -> g.flatMap { a -> s.map { b -> chanceOf(a, b) } }.let { (it.average() + it.max()) / 2 } } })
+        assertEquals(mapOf(0 to listOf(206, 207), 1 to listOf(208)), found { _, _ -> false })
+        assertEquals("a no to one page is a no to its group there", mapOf(1 to listOf(208)), found { story, page -> story == 0 && page.rank == 207 })
+
+        // pages saved from the last to the first: the new ones, saved later, come before
+        val story = listOf(pages[2], pages[1], pages[0])
+        assertEquals(listOf(207, 206, 2, 1, 0), StoryFinder.insert(story, late.take(2), true).map { it.rank })
+        val own = listOf(pages[1], pages[2], pages[0])
+        assertEquals("the owner's own order stays", listOf(1, 2, 0, 207, 206), StoryFinder.insert(own, late.take(2), true).map { it.rank })
     }
 
     @Test

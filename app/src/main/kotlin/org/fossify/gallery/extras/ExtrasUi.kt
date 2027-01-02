@@ -1,5 +1,6 @@
 package org.fossify.gallery.extras
 
+import android.media.MediaMetadataRetriever
 import android.content.res.ColorStateList
 import android.net.Uri
 import android.os.Bundle
@@ -145,5 +146,21 @@ object ExtrasTransfer {
         } else {
             activity.toast(activity.getString(R.string.extras_imported, result.stories, result.tags, result.reactions), android.widget.Toast.LENGTH_LONG)
         }
+    }
+}
+
+/** Height to width, the way the film is shown. */
+fun filmRatio(path: String): Float {
+    val film = MediaMetadataRetriever()
+    return try {
+        film.setDataSource(path)
+        fun number(key: Int) = film.extractMetadata(key)?.toFloatOrNull() ?: 0f
+        val (width, height) = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH) to number(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+        val isTurned = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION).toInt() % 180 != 0
+        if (width <= 0 || height <= 0) 1f else if (isTurned) width / height else height / width
+    } catch (_: Exception) {
+        1f
+    } finally {
+        film.release()
     }
 }

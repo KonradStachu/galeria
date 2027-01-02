@@ -2,6 +2,7 @@ package org.fossify.gallery.extras
 
 import android.content.Context
 import android.graphics.BitmapFactory
+import org.fossify.commons.extensions.isVideoFast
 import org.fossify.commons.helpers.AlphanumericComparator
 import org.json.JSONArray
 import org.json.JSONObject
@@ -23,8 +24,13 @@ class StoryPage(
     val place = number?.groupValues?.get(2)?.toLongOrNull() ?: 0L
 }
 
-/** Stories the agent has put together, waiting for the owner. */
-class StoryFinding(val stories: List<List<String>>, val seen: Int)
+/** [photos] that seem to belong to the story with this [id]. [whole] is the story with them, in order. */
+class StoryMore(val id: String, val photos: List<String>, val whole: List<String>)
+
+/** Stories the agent has put together, and photos it has found for those that exist, waiting for the owner. */
+class StoryFinding(val stories: List<List<String>>, val seen: Int, val more: List<StoryMore> = emptyList()) {
+    val count get() = stories.size + more.size
+}
 
 /**
  * Puts photos with a common plot together. How much each clue counts is learned from the stories the owner has made and from
@@ -39,6 +45,10 @@ object StoryFinder {
     private const val MOST_COMPARED = 1500
     private const val WINDOW = 60
     private const val NEIGHBOURS = 12
+
+    private const val SURE_ENOUGH_TO_JOIN = 0.6f
+    private const val HARDLY_ALIKE = 0.15f
+    private const val MOST_JOINING = 20
 
     /** A constant, then: looks, contents, characters, order of downloading, time, shape, numbered names, folder. */
     private val USUAL = floatArrayOf(-5f, 4f, 4f, 1.2f, 1.5f, 1f, 1f, 3.5f, 0.3f)
@@ -59,6 +69,15 @@ object StoryFinder {
             dot(a.x, b.x), if (total > 0) shared / total else 0f, people, exp(-abs(a.rank - b.rank) / 8f), exp(-abs(a.time - b.time) / 600_000f),
             if (abs(a.ratio - b.ratio) < 0.03f * a.ratio) 1f else 0f, if (isSeries) 1f else 0f, if (a.folder == b.folder) 1f else 0f
         )
+    }
+
+    /**
+     * For photos that may join a story long after it was made. The time between them is no evidence then, neither for nor against, so
+     * the looks decide. Tried on pages of real comics: about a third of the missing ones are found, and hardly anything unrelated.
+     */
+    fun anyTime(clues: FloatArray) = clues.copyOf().also {
+        it[3] = maxOf(it[3], 0.5f)
+        it[4] = maxOf(it[4], 0.5f)
     }
 
     fun chance(weights: FloatArray, clues: FloatArray): Float {
@@ -136,6 +155,35 @@ object StoryFinder {
         return members.filter { it.size > 1 }.map { list -> list.sorted().map(sorted::get) }.sortedByDescending { it.size }
     }
 
+    /**
+     * Finds the story each of [groups] belongs to, by its place among [stories]. A group is taken as a whole or not at all. It has to be
+     * surer than with a new story, since photos from any time are compared, see [anyTime].
+     */
+    fun extend(groups: List<List<StoryPage>>, stories: List<List<StoryPage>>, isRefused: (Int, StoryPage) -> Boolean, chanceOf: (StoryPage, StoryPage) -> Float): Map<Int, List<StoryPage>> {
+        class Fit(val story: Int, val group: List<StoryPage>, val score: Float)
+
+        val fits = groups.mapNotNull { group ->
+            stories.indices.mapNotNull { i ->
+                val story = stories[i]
+                if (story.isEmpty() || group.any { isRefused(i, it) }) return@mapNotNull null
+                // what is neither alike nor saved at a similar time is not worth a closer look
+                if (group.none { a -> story.any { b -> abs(a.rank - b.rank) <= WINDOW || dot(a.x, b.x) > HARDLY_ALIKE } }) return@mapNotNull null
+                var sum = 0f
+                var best = 0f
+                group.forEach { a -> story.forEach { b -> chanceOf(a, b).let { sum += it; best = maxOf(best, it) } } }
+                Fit(i, group, (sum / (group.size * story.size) + best) / 2).takeIf { it.score >= SURE_ENOUGH_TO_JOIN }
+            }.maxByOrNull { it.score }
+        }
+        return fits.groupBy { it.story }.mapValues { (story, list) ->
+            var size = stories[story].size
+            list.sortedByDescending { it.score }.flatMap { fit -> if (size + fit.group.size > minOf(MAX_STORY_PHOTOS, stories[story].size + MOST_JOINING)) emptyList() else fit.group.also { size += it.size } }
+        }.filterValues { it.isNotEmpty() }
+    }
+
+    /** The order the owner has chosen stays. New photos go between the others only if the whole story is in the usual order. */
+    fun insert(story: List<StoryPage>, added: List<StoryPage>, isNewestFirst: Boolean): List<StoryPage> =
+        if (arrange(story, isNewestFirst) == story) arrange(story + added, isNewestFirst) else story + arrange(added, isNewestFirst)
+
     /** Whether the owner saves the pages of his stories from the last to the first. Assumed until his stories say otherwise. */
     fun isNewestFirst(stories: List<List<Long>>): Boolean {
         val steps = stories.flatMap { it.zipWithNext { a, b -> b.compareTo(a) } }
@@ -155,30 +203,31 @@ object StoryFinder {
 
     /** Photos to look at first: the chosen ones and the lessons. */
     fun lessons(context: Context): List<String> {
-        val here = Extras.visibleMedia(context).mapTo(HashSet()) { it.path }
+        val here = Extras.visibleMedia(context, withVideos = true).mapTo(HashSet()) { it.path }
         return Folders.storyGroups(context).flatMap { it.within(here) }
     }
 
-    /** The photos among [only], folders with everything inside. Films have no place in stories. */
+    /** The photos among [only], folders with everything inside. */
     fun targets(context: Context, only: List<String>): List<String> {
         val folders = only.filter { File(it).isDirectory }
         val chosen = only.toHashSet()
-        val media = Extras.visibleMedia(context) + folders.flatMap { Extras.visibleMedia(context, it) }
+        val media = Extras.visibleMedia(context, withVideos = true) + folders.flatMap { Extras.visibleMedia(context, it, withVideos = true) }
         return media.map { it.path }.distinct().filter { path -> path in chosen || folders.any { with(FolderTree) { path.isInside(it) } } }
     }
 
     fun find(context: Context, paths: List<String>): StoryFinding {
         val dao = Extras.dao(context)
         val vocabulary = knownTags(context)
-        val everything = (Extras.visibleMedia(context).map { it.path } + paths).distinct()
+        val everything = (Extras.visibleMedia(context, withVideos = true).map { it.path } + paths).distinct()
         val keys = Extras.index(context, everything)
         val times = dao.allKeys().associate { it.path to it.modified }
         val names = AlphanumericComparator()
         val order = everything.filter { it in keys }.sortedWith(compareBy<String> { times[it] ?: 0L }.thenComparator { a, b -> names.compare(a.lowercase(), b.lowercase()) })
         val rank = order.withIndex().associate { it.value to it.index }
-        val stories = Folders.storyGroups(context).map { it.within(rank.keys) }.filter { it.size > 1 }
+        val (ids, stories) = Folders.storyGroups(context).map { it.id to it.within(rank.keys) }.filter { it.second.size > 1 }.unzip()
         val taken = dao.allStoryItems().mapTo(HashSet()) { it.ckey }
         val refused = refused(context)
+        val notJoining = notJoining(context)
         val pathOf = HashMap<String, String>()
         order.forEach { pathOf.putIfAbsent(keys.getValue(it), it) }
 
@@ -187,7 +236,7 @@ object StoryFinder {
         val storyOf = HashMap<String, Int>()
         stories.forEachIndexed { i, story -> story.forEach { storyOf[it] = i } }
         val around = stories.flatten().flatMap { path -> rank.getValue(path).let { order.subList(maxOf(0, it - NEIGHBOURS), minOf(order.size, it + NEIGHBOURS + 1)) } }
-        val needed = (chosen + stories.flatten() + around + refused.flatten().mapNotNull(pathOf::get)).toHashSet()
+        val needed = (chosen + stories.flatten() + around + (refused.flatten() + notJoining.map { it.second }).mapNotNull(pathOf::get)).toHashSet()
         val pages = pages(context, needed.toList(), keys, times, rank, vocabulary)
         val rarity = FloatArray(vocabulary.maxOf { it.index } + 1)
         vocabulary.forEach { rarity[it.index] = ln(1e7f / it.count.coerceAtLeast(1)) }
@@ -200,17 +249,35 @@ object StoryFinder {
         val apart = stories.flatten().flatMap { path ->
             val here = pages[path] ?: return@flatMap emptyList()
             order.subList(maxOf(0, here.rank - NEIGHBOURS), minOf(order.size, here.rank + NEIGHBOURS + 1))
-                .filter { storyOf[it] != storyOf[path] && keys[it] != here.key }.mapNotNull(pages::get).map { cluesOf(here, it) }
+                .filter { storyOf[it] != storyOf[path] && keys[it] != here.key }.mapNotNull(pages::get).map { it to cluesOf(here, it) }
+                // a free photo this close may simply not have been added yet, so it teaches nothing
+                .filterNot { (page, clues) -> page.key !in taken && chance(USUAL, clues) >= SURE_ENOUGH_TO_JOIN }.map { it.second }
         }.shuffled(kotlin.random.Random(1)).take(4000)
         val wrong = refused.flatMap { group ->
             val list = group.mapNotNull { pathOf[it]?.let(pages::get) }
             list.zipWithNext().map { (a, b) -> cluesOf(a, b) }
         }
-        val weights = learn(together, apart + wrong)
-        val found = group(chosen.mapNotNull(pages::get)) { a, b -> chance(weights, cluesOf(a, b)) }
+        // a photo refused in a story differs from all of it, but the closest one says the most
+        val strangers = notJoining.mapNotNull { (id, key) ->
+            val page = pathOf[key]?.let(pages::get) ?: return@mapNotNull null
+            val story = ids.indexOf(id).takeIf { it >= 0 }?.let { stories[it] }?.mapNotNull(pages::get).orEmpty()
+            story.maxByOrNull { dot(it.x, page.x) }?.let { cluesOf(page, it) }
+        }
+        val weights = learn(together, apart + wrong + strangers)
+        val chanceOf = { a: StoryPage, b: StoryPage -> chance(weights, cluesOf(a, b)) }
+        val free = chosen.mapNotNull(pages::get)
+        val groups = group(free, chanceOf)
+        // photos that belong together also join a story together
+        val alone = groups.flatten().mapTo(HashSet()) { it.key }.let { grouped -> free.filter { it.key !in grouped }.map { listOf(it) } }
+        val no = notJoining.toHashSet()
+        val inStories = stories.map { it.mapNotNull(pages::get) }
+        val joining = extend(groups + alone, inStories, { i, page -> (ids[i] to page.key) in no }) { a, b -> chance(weights, anyTime(cluesOf(a, b))) }
+        val joined = joining.values.flatten().mapTo(HashSet()) { it.key }
+        val found = groups.filter { it[0].key !in joined }
             .filterNot { story -> refused.any { isSame(it, story.map { page -> page.key }) } }
         val isNewestFirst = isNewestFirst(stories.map { story -> story.map { times[it] ?: 0L } })
-        return StoryFinding(found.map { story -> arrange(story, isNewestFirst).map { it.path } }, chosen.size).also { save(context, it) }
+        val more = joining.map { (i, added) -> StoryMore(ids[i], arrange(added, isNewestFirst).map { it.path }, insert(inStories[i], added, isNewestFirst).map { it.path }) }
+        return StoryFinding(found.map { story -> arrange(story, isNewestFirst).map { it.path } }, chosen.size, more).also { save(context, it) }
     }
 
     /** Refused once, even if a photo more or less is in it now. */
@@ -247,6 +314,7 @@ object StoryFinder {
     }
 
     private fun ratioOf(path: String): Float {
+        if (path.isVideoFast()) return filmRatio(path)
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, options)
         return if (options.outWidth > 0 && options.outHeight > 0) options.outHeight.toFloat() / options.outWidth else 1f
@@ -264,7 +332,9 @@ object StoryFinder {
 
     @Synchronized
     fun save(context: Context, finding: StoryFinding) =
-        file(context).writeText(JSONObject().put("seen", finding.seen).put("stories", write(finding.stories)).toString())
+        file(context).writeText(JSONObject().put("seen", finding.seen).put("stories", write(finding.stories)).put("more", JSONArray().apply {
+            finding.more.forEach { put(JSONObject().put("id", it.id).put("photos", JSONArray(it.photos)).put("whole", JSONArray(it.whole))) }
+        }).toString())
 
     /**
      * Photos inside the waiting stories that look the same, although their files differ. The best one of each group is first.
@@ -295,9 +365,19 @@ object StoryFinder {
             return null
         }
         val stories = read(saved.getJSONArray("stories")).map { story -> story.filter { File(it).exists() } }
-        val keys = Extras.index(context, stories.flatten())
-        val taken = Extras.dao(context).allStoryItems().mapTo(HashSet()) { it.ckey }
-        return StoryFinding(stories.map { story -> story.filter { keys[it] != null && keys[it] !in taken } }.filter { it.size > 1 }, saved.getInt("seen"))
+        val more = saved.optJSONArray("more")?.let { rows -> (0 until rows.length()).map(rows::getJSONObject) }.orEmpty().map { row ->
+            fun paths(name: String) = row.getJSONArray(name).let { list -> (0 until list.length()).map(list::getString) }.filter { File(it).exists() }
+            StoryMore(row.getString("id"), paths("photos"), paths("whole"))
+        }
+        val keys = Extras.index(context, (stories.flatten() + more.flatMap { it.photos }).distinct())
+        val dao = Extras.dao(context)
+        val taken = dao.allStoryItems().mapTo(HashSet()) { it.ckey }
+        val ids = dao.allStories().mapTo(HashSet()) { it.id }
+        fun isFree(path: String) = keys[path] != null && keys[path] !in taken
+        return StoryFinding(stories.map { it.filter(::isFree) }.filter { it.size > 1 }, saved.getInt("seen"), more.filter { it.id in ids }.mapNotNull { one ->
+            val (free, gone) = one.photos.partition(::isFree)
+            StoryMore(one.id, free, one.whole - gone.toSet()).takeIf { free.isNotEmpty() }
+        })
     }
 
     fun create(context: Context, story: List<String>) {
@@ -310,8 +390,37 @@ object StoryFinder {
         val keys = Extras.index(context, story)
         refusedFile(context).writeText(write((listOf(story.mapNotNull(keys::get)) + refused(context)).take(200)).toString())
         val same = lookAlikes(context)
-        last(context)?.let { now -> save(context, StoryFinding(now.stories.filter { it.none(story::contains) }, now.seen)) }
+        last(context)?.let { now -> save(context, StoryFinding(now.stories.filter { it.none(story::contains) }, now.seen, now.more)) }
         file(context).takeIf { it.exists() }?.let { it.writeText(JSONObject(it.readText()).put("same", write(same)).toString()) }
+    }
+
+    /** The story grows by [more]. If the owner has changed it since, the photos go to its end. */
+    fun join(context: Context, more: StoryMore) {
+        val dao = Extras.dao(context)
+        val story = dao.allStories().firstOrNull { it.id == more.id } ?: return
+        val now = dao.allStoryItems().filter { it.storyId == more.id }.sortedBy { it.position }.map { it.ckey }
+        val keys = Extras.index(context, (more.whole + more.photos).distinct())
+        val added = more.photos.mapNotNull(keys::get).distinct() - now.toSet()
+        val whole = more.whole.mapNotNull(keys::get).distinct()
+        Extras.saveStory(context, story.id, story.name, if (whole - added.toSet() == now) whole else now + added)
+    }
+
+    /** These photos do not belong to that story. They may still be proposed for another one. */
+    @Synchronized
+    fun refuse(context: Context, more: StoryMore) {
+        val keys = Extras.index(context, more.photos)
+        val rows = more.photos.mapNotNull(keys::get).distinct().map { more.id to it } + notJoining(context)
+        notJoiningFile(context).writeText(write(rows.distinct().take(1000).map { listOf(it.first, it.second) }).toString())
+        last(context)?.let { now -> save(context, StoryFinding(now.stories, now.seen, now.more.filter { it.id != more.id })) }
+    }
+
+    private fun notJoiningFile(context: Context) = File(context.filesDir, "agent_stories_not_joining.json")
+
+    /** Ids of stories with keys of photos refused there. */
+    private fun notJoining(context: Context): List<Pair<String, String>> = try {
+        read(JSONArray(notJoiningFile(context).readText())).map { it[0] to it[1] }
+    } catch (_: Exception) {
+        emptyList()
     }
 
     fun refused(context: Context): List<List<String>> = try {

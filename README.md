@@ -69,7 +69,8 @@ Historia to kilka zdjęć, które zawsze idą razem i po kolei.
 - Zaznacz zdjęcia w wybranej kolejności i użyj **Połącz w historię**.
 - Kolejność zmienisz, przytrzymując i przeciągając zdjęcie, albo ułożysz ją według nazw plików.
 - Historia ma jedno serduszko i wspólne miejsce w „Dla Ciebie”, w „Tagach” i w folderze.
-- AI potrafi samo zaproponować historie (zobacz [Agent AI](#agent-ai)).
+- W historii mogą być też GIF-y i filmy.
+- AI potrafi samo zaproponować nowe historie i dalsze części tych, które już masz (zobacz [Agent AI](#agent-ai)).
 
 ## Komiksy
 
@@ -161,7 +162,7 @@ Cały wynik wyrzucisz przez **⋮ → Anuluj** po otwarciu powiadomienia. Znika 
 | **Sprawdź tagi** | Wskazuje tagi, które nie pasują albo których brakuje. |
 | **Sprawdź folder** | Wskazuje zdjęcia, które chyba leżą w złym miejscu. |
 | **Składniki tagów** | Na podstawie Twoich zdjęć układa, z czego składają się tagi. |
-| **Tworzenie historii** | Łączy zdjęcia ze wspólną fabułą i przy okazji pokazuje duplikaty. |
+| **Tworzenie historii** | **Nowa historia** łączy zdjęcia, GIF-y i filmy ze wspólną fabułą i przy okazji pokazuje duplikaty. **Rozwinięcie historii** dobiera nowe zdjęcia do historii, które już masz (w zielonej ramce). |
 
 **Przeglądanie wyników.** Stuknij tagi, które nie pasują, a resztę przyjmij przyciskiem **✓ Reszta pasuje**. Zdjęcie jest gotowe dopiero wtedy, gdy żaden tag nie czeka na decyzję. Wszystko zapisuje się od razu, więc można przerwać i wrócić.
 

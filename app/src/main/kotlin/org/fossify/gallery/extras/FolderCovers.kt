@@ -48,6 +48,8 @@ class CoverChoice(val mode: Mode, val paths: List<String> = emptyList()) {
  * and only looked up when a tile is drawn. Comics always show their first page.
  */
 object FolderCovers {
+    private const val BEST_CHANCE = 3
+
     private const val LASTS = 60 * 60 * 1000L
     private const val SIDE = 720
     private const val COMIC_TAG = "comic"
@@ -128,7 +130,9 @@ object FolderCovers {
 
         val onFire by lazy { bestPaths(context).toHashSet() }
 
-        fun likedPhoto(folder: String, isBest: Boolean = false) = liked.filter { (!isBest || it.path in onFire) && it.parentPath.isInside(folder) && !isLocked(context, it.parentPath, folder) }.map { it.path }
+        fun likedPhoto(folder: String, isBest: Boolean = false) = liked.filter { (!isBest || it.path in onFire) && it.parentPath.isInside(folder) && !isLocked(context, it.parentPath, folder) }
+            // three tickets in the draw for each of the best
+            .flatMap { photo -> List(if (!isBest && photo.path in onFire) BEST_CHANCE else 1) { photo.path } }
             .takeIf { it.isNotEmpty() }?.let { pick(folder, it) }
 
         // what a set or comic shows on its own tile

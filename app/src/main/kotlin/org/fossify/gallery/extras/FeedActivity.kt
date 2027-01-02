@@ -4,7 +4,6 @@ import android.content.res.ColorStateList
 import android.graphics.BitmapFactory
 import android.graphics.drawable.Animatable
 import android.graphics.drawable.GradientDrawable
-import android.media.MediaMetadataRetriever
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
@@ -176,21 +175,6 @@ class FeedActivity : ExtrasListActivity() {
         }
         val ratio = options.outHeight.toFloat() / options.outWidth
         return if (turned) 1 / ratio else ratio
-    }
-
-    private fun filmRatio(path: String): Float {
-        val film = MediaMetadataRetriever()
-        return try {
-            film.setDataSource(path)
-            fun number(key: Int) = film.extractMetadata(key)?.toFloatOrNull() ?: 0f
-            val (width, height) = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH) to number(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
-            val isTurned = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION).toInt() % 180 != 0
-            if (width <= 0 || height <= 0) 1f else if (isTurned) width / height else height / width
-        } catch (_: Exception) {
-            1f
-        } finally {
-            film.release()
-        }
     }
 
     // ---- films ----
@@ -545,19 +529,20 @@ class FeedActivity : ExtrasListActivity() {
             val image = ImageView(parent.context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
             val sound = ImageView(parent.context).apply {
                 id = R.id.feed_sound
-                val inside = (14 * dp).toInt()
-                setPadding(inside, inside, inside, inside)
                 // seen over any picture
                 background = android.graphics.drawable.InsetDrawable(GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
                     setColor(0x99000000.toInt())
-                }, (6 * dp).toInt())
+                }, (8 * dp).toInt())
+                // only now, since the background brings its own
+                val inside = (14 * dp).toInt()
+                setPadding(inside, inside, inside, inside)
                 applyColorFilter(0xFFFFFFFF.toInt())
                 setOnClickListener { switchSound() }
             }
             val page = FrameLayout(parent.context).apply {
                 addView(image, FrameLayout.LayoutParams(full, full))
-                addView(sound, FrameLayout.LayoutParams((52 * dp).toInt(), (52 * dp).toInt(), android.view.Gravity.BOTTOM or android.view.Gravity.END))
+                addView(sound, FrameLayout.LayoutParams((44 * dp).toInt(), (44 * dp).toInt(), android.view.Gravity.BOTTOM or android.view.Gravity.END))
                 layoutParams = RecyclerView.LayoutParams(full, full)
             }
             return PhotoHolder(page, image, sound)
